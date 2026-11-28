@@ -34,6 +34,8 @@ here no longer matches, fix this file.
 | a fix is "saved on the watch runner" | `cat <run dir>/fix.patch`, then `open-fix` | the diff in the PR |
 | an app watch (`mobile--<slug>`) "day 0 looks wrong", 0 production users fired the event | `~/.local/state/sideshift-watches/state.json` → `launch.platformDay0`; versions per day in PostHog 202481 (`$app_version`, `$os`) | Android shipped 2.39 on 11-11, then the shared version went back to 2.31, so `release: android 2.32.0` matched 2.39. Fixed in #12369: a higher version counts only if first seen on or after the first day 3 users ran the release version |
 
+| accepted-creator accounts watch: reminders sent but "0 lapses", "matches ACCOUNTS_DEADLINE_RELEASE off" | `git show origin/main:lib/campaign-join/accounts-reminders.usecase.ts` (`accountsDeadlineReleaseOn`), PR #12422 body | deliberate hold (11-28): the day-7 end runs only when that Vercel env is `on`; Liam chose to keep it off (only ~11 of 285 brands were seat-capped). Reminder state is Firestore `accountsReminders/<contractId>` (`lastDaySent`, `clockStartedAt`, `lastSentAt`); bells are `users/<uid>/notifications/accounts-reminder-<contract>-<clock>-<day>`. Bells must be `program_update` (#12516): as `handle_approved` every app showed "was approved" |
+
 A launch readout ("Day N · At risk") comes from `~/.local/state/sideshift-watches/runs/<slug>-<ts>/`: `evidence.md`
 has the guardrail SQL and `result.json` `details` has the daily numbers and the agent's question. Its
 "recommendation" can reverse the approved spec. Before you build it, split the guardrail into its parts by day
