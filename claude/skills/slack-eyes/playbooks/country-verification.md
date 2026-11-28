@@ -1,0 +1,39 @@
+# Country verification (verified country of residence)
+
+Use when: a brand or creator says a creator's "country verification" is stuck on the wrong country, a creator
+"verified with my US license but it still says <other country>", a creator cannot accept or apply to a campaign
+that needs a verified country ("Your ID was issued in …", "Verify with another ID"), or asks to "reset her country
+verification". Brands never see the ID country; the creator sees it on `/verify-residence`.
+
+## Facts (proved 11-28, catalyst: country verification stuck)
+
+- The verified country is `users.verifiedCountry` / `verifiedCountryReason` / `whopIdentityDocument`
+  (Postgres `account_kyc_profiles.verified_country`, `verified_country_reason`, `id_document_country`,
+  `id_document_type`). Rule: `lib/kyc/identity-evidence.ts` `resolveVerifiedCountry` (approved ID from the address
+  country + live selfie). Display: `lib/kyc/residence.ts` `getResidenceVerification`.
+- Whop's current truth: `GET https://api.whop.com/api/v1/verifications?account_id=<biz>&first=100` with
+  `Api-Version-Date: 2026-08-05-1` and the repo `.env.local` `WHOP_API_KEY`. `identity_document.{type,country,status}`.
+  The biz id is Firestore `users/<uid>.whop_Id`.
+- **Stale stored result:** the 11-21 ID-document backfill stored wrong ID countries (e.g. NI residence permit, IN,
+  ML, HT, JM) for ~1,040 creators whose Whop record holds an approved ID from the address country (mostly US driver's
+  licenses). Whop sends no webhook when an approved profile's ID result changes. Before #12519 the residence GET
+  never re-read a stored mismatch. 11-28: all 5,531 stored no-country rows were resynced
+  (script and manifests in `~/Documents/cs/sideshift/ops-manifests/2026-11-28-residence-resync/`; copy the
+  script into a fresh worktree's `scripts/` to run it). Since #12519, opening the residence page
+  re-reads Whop (10 min throttle per instance).
+- A creator can have two accounts with the same name; the one with the brand's contracts/applications is the one
+  to fix (`job_applications.creator_id`, `contracts.contractor_id`).
+
+## Checks
+
+1. Find the creator (`persons.name`, email), then `select verified_country, verified_country_reason,
+   id_document_country, id_document_type, country from account_kyc_profiles where person_id='<uid>'`.
+2. Read Whop's verifications for the biz. Whop says an approved ID from the address country while we store a
+   mismatch: run the resync script for `--user <uid>` (dry run, then `--execute` with the prod PG flags), then
+   re-read Firestore and the replica.
+3. Whop still holds the foreign ID: the creator must reset and verify with a local ID (web `/verify-residence` →
+   "Verify with another ID", iOS Profile → Wallet → Withdraw → ••• → Reset account).
+
+## Reply
+
+"fixed, her country now shows <country> verified. she can accept the contract now", with no cause unless asked.
