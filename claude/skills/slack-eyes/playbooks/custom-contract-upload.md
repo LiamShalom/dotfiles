@@ -11,7 +11,10 @@ Checked 2026-11-18 (pump fun tiers) and 2026-11-28 (pump coaches, campaign CnqTt
 The importer on `main` (`lib/contracts/convert-uploaded-to-html.ts`) cuts long legal PDFs badly: numbered
 clauses become headings cut mid-sentence, paragraphs split at page breaks, hanging `(g)/(h)/(k)` list items
 become 2-column tables, a `{{PLACEHOLDER}}` that wraps a line is split across two paragraphs, and signature
-lines run together. The class fix is PR #10913 (open since 11-18, waits on Liam's merge OK).
+lines run together. The class fix, PR #10913, merged 2026-11-28 17:02Z (prod checked: Kade's Coach
+Agreement uploads with 0 tables and no leftover `{{`). A new report after that is a new importer bug: run
+`convertUploadedToHtml` on the brand's file in a worktree and fix `lib/contracts/extract-pdf-structure.ts`
+or `populate-brace-placeholders.ts`; the hand rebuild below is the fallback while the fix ships.
 
 ## Check
 
