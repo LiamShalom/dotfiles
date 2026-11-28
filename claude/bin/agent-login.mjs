@@ -268,6 +268,27 @@ try {
     } else {
       let ok = true;
       for (let i = 0; ok && i < found.split; i++) ok = await typeInto(`otp${i}`, code[i]);
+      if (!ok) {
+        // Some split boxes (HubSpot signup) take only real key presses and move focus themselves.
+        const first = await element("otp0");
+        const origin = first && await call(first, "function () { return this.ownerDocument.location.origin; }");
+        if (origin !== page.origin) throw new Error(`the field is now on ${origin}, not ${page.origin}; nothing more was typed`);
+        for (let i = 0; i < found.split; i++) {
+          const box = await element(`otp${i}`);
+          if (box) await call(box, clearAndFocus);
+        }
+        await call(first, "function () { this.focus(); }");
+        for (const digit of code) {
+          const key = { key: digit, code: `Digit${digit}`, windowsVirtualKeyCode: 48 + Number(digit), nativeVirtualKeyCode: 48 + Number(digit) };
+          await send("Input.dispatchKeyEvent", { type: "keyDown", text: digit, ...key }, sessionId);
+          await send("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+        }
+        ok = true;
+        for (let i = 0; ok && i < found.split; i++) {
+          const box = await element(`otp${i}`);
+          ok = Boolean(box) && await call(box, "function () { return this.value.length === 1; }");
+        }
+      }
       if (ok) {
         filled.push("one-time code");
         last = `otp${found.split - 1}`;
