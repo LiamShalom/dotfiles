@@ -152,6 +152,18 @@ test('a reporter asking again during a long turn is due an interim reply; a than
   assert.equal(interimDue([eyes, ack, person('103.0', 'hello?', 'U0STRANGER')], running), null)
 })
 
+test('an interim that restates a status Liam already posted is caught; a new status is not', async () => {
+  const { restatesEarlier } = await import('./slack-eyes.mjs')
+  const first = liam('102.0', 'thanks, that helps. still on it, looking at the gap on the analytics tab and the pull to refresh there')
+  const banter = person('103.0', 'Low-key, one Claude prompt and I think you should find it lol')
+  const thread = [eyes, liam('101.0', 'taking a look'), first, banter]
+  // The 2026-11-28 repeat, word for word.
+  assert.equal(restatesEarlier(thread, '100.0', 'thanks, still on it. working on reproducing the gap and the pull to refresh on the analytics tab'), true)
+  assert.equal(restatesEarlier(thread, '100.0', 'found it, the chart skips days with no posts. fixing now'), false)
+  // Only Liam's posts after the :eyes: message count.
+  assert.equal(restatesEarlier([eyes, banter], '100.0', 'one claude prompt and you should find it'), false)
+})
+
 test('the interim prompt carries the thread, the job notes and the voice, and asks for text only', async () => {
   const { interimPrompt, progressFrom } = await import('./slack-eyes.mjs')
   const lines = [

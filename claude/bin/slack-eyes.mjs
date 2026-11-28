@@ -969,6 +969,25 @@ export const dropRepeatTag = (thread, fromTs, text) => {
   return tagged ? untagged(text) : text
 }
 
+// A reply whose content words are mostly in one of Liam's posts after `fromTs`: the same status in
+// other words ("still on it, looking at the gap…" then "still on it, reproducing the gap…").
+const FILLER = new Set('a an the and or but to of on in at for with it its is are was be this that there here i im i\'m we you me my so just still now'.split(' '))
+const contentWords = (text) => new Set(plainText(text).split(' ').filter((w) => w && !FILLER.has(w)))
+export const restatesEarlier = (thread, fromTs, text, share = 0.6) => {
+  const words = contentWords(text)
+  if (!words.size) return false
+  return thread.some((m) => {
+    if (m.user !== LIAM || Number(m.ts) <= Number(fromTs)) return false
+    const earlier = contentWords(m.text)
+    return [...words].filter((w) => earlier.has(w)).length / words.size >= share
+  })
+}
+// People's posts after Liam's last post in the thread.
+const unansweredAsks = (thread) => {
+  const lastLiam = Math.max(0, ...thread.filter((m) => m.user === LIAM).map((m) => Number(m.ts)))
+  return thread.filter((m) => m.user !== LIAM && Number(m.ts) > lastLiam)
+}
+
 // The run posted the same text itself (an old session that still posts): do not post it twice.
 export const postedAlready = (thread, fromTs, text) => thread.some((m) => m.user === LIAM && Number(m.ts) > Number(fromTs) && plainText(m.text) === plainText(text))
 
@@ -1550,7 +1569,8 @@ ${notes.length ? notes.map(asNotes).join('\n---\n') : '(nothing yet: it has only
 </job_notes>
 
 Rules for the reply:
-- Answer the messages posted after Liam's last reply. If Liam already answered them, or they need no answer (a thanks, an ok), return an empty reply.
+- Answer the messages posted after Liam's last reply. If Liam already answered them, or they need no answer (a thanks, an ok, a joke, a remark or suggestion that asks Liam nothing), return an empty reply.
+- Never restate a status Liam already posted in the thread. If the notes add nothing new since his last reply, return an empty reply.
 - Liam's voice for this reader (customer or teammate): short, lowercase start, no closing period, no exclamation marks, no emoji.
 - Name no campaign, creator, setting or count: the notes may hold another account with the same brand name, and only the job knows which account this channel's is.
 - Say only what the notes prove. Give the cause only if they asked why or what is wrong, in plain words, with no internal details (code, PRs, branches, other customers). Say "fixed" only if the notes say the fix is live in production.
@@ -1580,6 +1600,11 @@ async function runInterim(file) {
     const answered = now.some((m) => m.user === LIAM && Number(m.ts) > Number(job.interimTs ?? 0))
     if (!reply || answered) {
       log('interim_done', { key: job.hit.key, ok: true, posted: false, cost_usd: cost, why: reply ? 'answered meanwhile' : 'no answer needed' })
+      return
+    }
+    // A status that says again what Liam already posted tells nobody anything, unless they asked.
+    if (restatesEarlier(now, job.hit.ts, reply) && !unansweredAsks(now).some((m) => asksSomething(m.text))) {
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, cost_usd: cost, why: 'repeats an earlier reply' })
       return
     }
     // The notes it read may hold another same-named account's data: the text is checked, not trusted.
