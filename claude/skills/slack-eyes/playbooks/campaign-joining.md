@@ -228,6 +228,9 @@ while `main` said 2.39). `~/sideshift-mobile`'s working tree can be months old: 
   and creator (find it with `contracts.contractor_name ilike` on the brand's `company_id`; `find_account`
   by a creator's name returns nothing). Proof it took: `evaluateCampaignResidenceEligibility` returns
   `bypassed: true` (dealseek: kyc bypass camila, 11-25).
+  Creator not on the campaign yet and the brand sends only a profile screenshot: find the uid by handle in
+  `handle_requests.person_id` (`handle ilike`) or `creator_social_oauth_accounts.username`; `social_accounts` and
+  `contract_social_profiles` held nothing for it (appscale: brazil creator exception, 11-28).
 
 ## Join requests in Messages (elevenlabs: handle approval missing in chat, 2026-11-19)
 
