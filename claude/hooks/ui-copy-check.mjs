@@ -34,6 +34,25 @@ if (input.tool_name === 'Write' && /<svg[\s>]/.test(ti.content ?? '') && !/\/(co
   process.exit(0);
 }
 
+// A SideShift screen drawn by hand: CSS or JS outside the product source that paints with DS
+// tokens. 11-28: three rounds of submissions-redesign mockups written as injected CSS on a
+// page snapshot -> "This doesnt at all align with the design system". The 11-02 skill step
+// (route SideShift UI to real React previews) was loaded and did not stop it.
+const handDrawn = ['Write', 'Edit', 'MultiEdit'].includes(input.tool_name)
+  && /\.(css|html|js|cjs|mjs)$/.test(file)
+  && !/\/(app|components|styles|public|node_modules)\//.test(file)
+  && ((ti.content ?? ti.new_string ?? (ti.edits ?? []).map((e) => e.new_string).join('\n')).match(/var\(--ds-/g) ?? []).length >= 8;
+if (handDrawn) {
+  try {
+    appendFileSync(`${homedir()}/.claude/logs/ui-copy-check.log`, `${new Date().toISOString()}\t${file}\thand-drawn-ds\n`);
+  } catch {}
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext:
+    'This draws SideShift UI by hand with DS tokens: a lookalike, however close the tokens. Build the directions as real ' +
+    'React components from components/ui on a dev preview route instead (design skill, step 4-5), behind a switcher, and ' +
+    'show that route. A page-snapshot copy with inline JS is only for approving UI that is already built.' } }));
+  process.exit(0);
+}
+
 const kind = /\.tsx$/.test(file) && /\/(app|components)\//.test(file)
   ? 'tsx'
   : (/\.swift$/.test(file) && /\/(UI|Views?|Components?|Screens?|Widget)\//.test(file)) || (/\.kt$/.test(file) && /\/android\//.test(file))
