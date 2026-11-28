@@ -257,6 +257,26 @@ if (input.tool_name === 'Write' && kind === 'tsx' && /\b(campaignId|jobId|contra
   );
 }
 
+// A new card or tile built in a feature folder instead of on a shipped card. 11-28: the
+// submissions wall card (video tile + divided sections) -> "The cards themselves dont fit the
+// design system", while the Analytics Top posts card already showed the same content. The
+// AGENTS.md reuse rule and the lookalike-button check above were loaded and did not catch it.
+if (
+  input.tool_name === 'Write' && kind === 'tsx'
+  && /\/components\//.test(file) && !/\/components\/ui\//.test(file)
+  && (/(card|tile)\.tsx$/i.test(file) || /aspect-\[9\/16\]/.test(ti.content ?? ''))
+  && !/from ['"]@\/components\/ui\/[^'"]*(card|tile|poster)[^'"]*['"]/i.test(ti.content ?? '')
+) {
+  log('new-card');
+  notes.push(
+    'Card reuse check: this new file is a card or tile that renders no shared card from components/ui. Find the ' +
+    'shipped card that already shows the same content (for a video: rg -l "aspect-\\[9/16\\]" components, e.g. the ' +
+    'Analytics Top posts card / VideoPosterCard; otherwise DsCard) and build on it, extracting it to components/ui ' +
+    'if it is inline. Match its frame, radius, border, shadow, footer type and badges. If nothing equivalent ships, ' +
+    'say in one line what you searched.',
+  );
+}
+
 if (!notes.length) process.exit(0);
 notes.push('Taste file: ~/dotfiles/claude/references/ui-taste.md.');
 process.stdout.write(
