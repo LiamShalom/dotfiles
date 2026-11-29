@@ -1545,9 +1545,20 @@ const jobProgress = (sessionId) => {
 
 export const INTERIM_SCHEMA = JSON.stringify({
   type: 'object',
-  properties: { reply: { type: 'string', description: 'The reply text, without the tag. Empty when nothing should be posted.' } },
-  required: ['reply'],
+  properties: {
+    reply: { type: 'string', description: 'The reply text, without the tag. Empty when nothing should be posted.' },
+    asks_liam_to_decide: { type: 'boolean', description: 'True when a new message asks Liam for something only he decides: a call or meeting, a time, a yes or no on an offer, a price, access, a commitment.' },
+  },
+  required: ['reply', 'asks_liam_to_decide'],
 })
+
+// Why an interim reply must not be posted, or null. A status reply to a question only Liam can
+// answer ("could you call tomorrow?") reads as dodging it: the job holds it for his decision instead.
+export function interimRefusal(structured) {
+  if (structured?.asks_liam_to_decide === true) return 'asks Liam to decide'
+  if (!String(structured?.reply ?? '').trim()) return 'no answer needed'
+  return null
+}
 const asNotes = (text) => asData(text).replace(/<(\/?)job_notes/gi, '‹$1job_notes')
 
 // The side session has no tools: it only writes the reply. The watcher posts it, so the thread's
@@ -1574,7 +1585,8 @@ Rules for the reply:
 - Liam's voice for this reader (customer or teammate): short, lowercase start, no closing period, no exclamation marks, no emoji.
 - Name no campaign, creator, setting or count: the notes may hold another account with the same brand name, and only the job knows which account this channel's is.
 - Say only what the notes prove. Give the cause only if they asked why or what is wrong, in plain words, with no internal details (code, PRs, branches, other customers). Say "fixed" only if the notes say the fix is live in production.
-- Give no date or time and admit no fault. If the notes show the job is holding something for Liam's decision, do not promise or hint at a next step: say you are still looking. If the notes show nothing yet, say you are still on it.
+- If a new message asks Liam for something only he decides (a call or meeting, a time, a yes or no on an offer, a price, access, a commitment), set asks_liam_to_decide to true and return an empty reply: a status there dodges the question, and Liam answers it himself.
+- Give no date or time and admit no fault. If the notes show the job is holding something for Liam's decision, return an empty reply. If the notes show nothing yet, say you are still on it.
 - No tag: a status update notifies nobody. Only the job's fix, answer or question to the reporter tags them.`
 
 // `slack-eyes.mjs --interim <job file>`: the side session, detached from the check.
@@ -1596,10 +1608,15 @@ async function runInterim(file) {
       return
     }
     // The job or Liam may have answered while this ran: then post nothing.
+    const refusal = interimRefusal(result.structured_output)
+    if (refusal) {
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, cost_usd: cost, why: refusal })
+      return
+    }
     const now = await threadOf(job)
     const answered = now.some((m) => m.user === LIAM && Number(m.ts) > Number(job.interimTs ?? 0))
-    if (!reply || answered) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, cost_usd: cost, why: reply ? 'answered meanwhile' : 'no answer needed' })
+    if (answered) {
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, cost_usd: cost, why: 'answered meanwhile' })
       return
     }
     // A status that says again what Liam already posted tells nobody anything, unless they asked.

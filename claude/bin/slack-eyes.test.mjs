@@ -185,6 +185,18 @@ test('the interim prompt carries the thread, the job notes and the voice, and as
   assert.doesNotMatch(text, /the watcher adds it/)
 })
 
+test('an interim status is never posted to a question only Liam can decide', async () => {
+  const { interimRefusal, interimPrompt, INTERIM_SCHEMA } = await import('./slack-eyes.mjs')
+  // 2026-11-28: "could you call tomorrow?" got "still looking at the contract side, will get back to you here".
+  assert.equal(interimRefusal({ reply: 'still looking at the contract side, will get back to you here', asks_liam_to_decide: true }), 'asks Liam to decide')
+  assert.equal(interimRefusal({ reply: '', asks_liam_to_decide: false }), 'no answer needed')
+  assert.equal(interimRefusal({ reply: 'still on it', asks_liam_to_decide: false }), null)
+  assert.deepEqual(JSON.parse(INTERIM_SCHEMA).required, ['reply', 'asks_liam_to_decide'])
+  const text = interimPrompt({ hit: { text: 'x', channel: 'C1', threadTs: '100.0', author: REPORTER } }, [eyes, person('103.0', 'could you call tomorrow?')], [], '')
+  assert.match(text, /set asks_liam_to_decide to true and return an empty reply/)
+  assert.doesNotMatch(text, /say you are still looking/)
+})
+
 test("the watcher's interim status reply is not the job's answer", () => {
   const thread = [eyes, agent('101.0', 'taking a look'), person('102.0', 'any clue?'), liam('103.0', `<@${REPORTER}> still on it, a fix is being built`)]
   assert.equal(isAnswered(thread, job({ interimPostTs: ['103.0'] }), acks), false)
