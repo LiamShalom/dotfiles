@@ -66,6 +66,15 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    (10-23: one trial checkout copied from the Get started cards → "This is awful… This is
    why I asked for you to provide options.")
 
+   **A new kind of something the product already lists goes inside that list's own control.** A new
+   commission rule type, pay type, source, requirement or filter is an option of the shipped control
+   that lists the others (its rule cards, its picker, its "Add …" button), with its fields and setup
+   inside that control. Name that control's file in `design.md`; build a new layout only for what it
+   cannot express, and write what. "Not a copy of the shipped layout" above is for new screens, not
+   new kinds. (11-28 pay per install: three new layouts for per install / per new subscription beside
+   the ad commission rule cards → "these should use the same commission rules modal we use for ad
+   commision".)
+
    **After a rejected selected direction, check the latest request.** If the operator asks
    for options again, reopen the layout decision: build at least two different compositions
    behind the preview switcher and show them side by side before another selection. An
