@@ -53,6 +53,16 @@ Explore viewers per day. Then non-pool apply-per-explore was 0.25-0.27 on 11-16.
 (#11107 tiers + per-creator Spotlight, then #11510 paid pool). The data cannot split those two PRs. Reversing
 "nothing unpaid fills the row" undoes the approved spec, so that is Liam's call.
 
+Amazon store launch (11-29, "N of M new Amazon stores stuck pending"): split the pending rows before you believe "the
+redirect is broken". Join `commerce_stores` (platform 'amazon') to `commerce_oauth_states` on `store_id`. An
+unconsumed state with no `credentials_ciphertext` means the brand never came back from Amazon (16 of 22). A row with
+credentials and no `provider_account_id` came back and stalled at choosing an advertising profile (5 of 22). The
+callback worked for both. #12611 saves the reason in `last_error` and sends `store_connect_failed` (stage, reason).
+`store_connect_started` fires when the form opens, so started → connected is far below the rows-based baseline. Shopify's
+"2 of 52" is that same mismatch: 0 existing Shopify stores were reinstalled since launch (`shopify_installed_at`), and a
+Reconnect click does not fire `store_connect_started`. Vercel logs older than a day answer ExceedsBillingLimitError,
+and Cloud Logging has no webapp logs, so check today's attempts with `logs_search_webapp` (route `/api/commerce/amazon`).
+
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
 code is `scripts/lib/launches.mjs` + `launch-runner.mjs` on `origin/main`; the main checkout is stale. To re-run a
 launch from day 0: `node scripts/watches.mjs reopen <slug>` (clears state), delete the old PostHog dashboard, its 4
