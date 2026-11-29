@@ -221,10 +221,12 @@ behaviour that is missing, or a state it does not handle: empty, error, loading,
 access). Push the fixes and let CI finish, then merge. A hook refuses `gh-approve --merge` until the
 session has run `/code-review`.
 
-**Schema migration PRs:** merge them without asking once CI is green, then approve the
-`db-migrate-prod` apply without asking. This is my standing approval for every migration
-deployment. Use `/approve-deploy`, which approves with `--agent-confirmed`, and post the
-plan and lint evidence in chat as the record. Before you merge, check the end result: the
+**Schema migration PRs:** merge them without asking once CI is green. CI then applies safe
+SQL to production on its own (it scans the pending SQL); there is no approval step. If a
+run still waits at `db-migrate-prod`, approve it with `/approve-deploy` (`--agent-confirmed`)
+without asking. SQL the scan flags waits at `db-migrate-human-review`, which only a human
+approves: bring me the run and the flagged lines, or revert the file and ship a safe
+version. Before you merge, check the end result: the
 schema and data after every pending file applies (one apply runs every pending file, not
 only yours). Merge only SQL that is safe and non-destructive: no drops, truncates, renames,
 type narrowing, data deletes or rewrites, or long locks on large tables. If it is not,
