@@ -43,6 +43,11 @@ has the guardrail SQL and `result.json` `details` has the daily numbers and the 
 against all others. Spotlight pool (11-28): applies to listings outside the pool already fell on 11-20 and 11-21,
 before the 11-22 launch, and that week had Thanksgiving. So the readout did not prove the cause, and the fill stays
 Liam's product call.
+Day 7 (11-29): web `gig_apply_completed` has `job_id` (split pool vs other with the job ids from
+`spotlight_served`) and `listing_surface` (spotlight/for_you/search/other), but `listing_surface` exists only
+from 11-28, so it cannot compare pre-launch. Pool listings had the same ~1.3k-2k appliers a day on 11-18..21
+(before launch) as after: no lift from the paid row. Non-pool appliers fell from ~5.4k (11-16) to ~2.7k (11-21)
+before launch and stayed ~3.4k-3.9k on 11-23..26. Cause still not separable from that pre-launch slide.
 
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
 code is `scripts/lib/launches.mjs` + `launch-runner.mjs` on `origin/main`; the main checkout is stale. To re-run a
