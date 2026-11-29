@@ -128,3 +128,9 @@ someone else will do, and do not say a fix "works" without a query on real signu
 - Owed math: the Payouts pill is `getPayoutContractsSummary` (single-company or agency-scope cache envelope, cold compute up
   to ~120 s, route maxDuration 300). An agency root's page shows the agency scope; a staff read must return both.
   The dashboard MCP route allows 30 tool calls a minute per user.
+
+## Dashboard fees vs what a brand is charged (2026-11-29)
+
+- A brand without a custom fee pays its plan rate, not 2.9% + $0.40 or 1%. The resolver is `getDefaultTopupFeeConfigForFeeOwner` (monorepo `lib/pricing-server.ts`, `NEW_TOPUP_FEE_CONFIG_BY_PLAN` in `lib/pricing-config.ts`). The Add funds modal reads it through `GET /api/whop/fees`.
+- Since dashboard #346 and monorepo #12581, the Fees tab gets those values from the `topup-fees` capability. If the tab and the modal disagree again, run `getCompanyTopupFees(<companyId>)` from `lib/api/internal-dashboard/topup-fees.usecase.ts` in a script with `scripts/_server-only-shim` and `DOTENV_CONFIG_PATH=.env.local`.
+- Dashboard repo: `~/sideshift-internal-dashboard`. It has no CI: run `npm test` and the `tests/*.ui.mjs` files by hand. Merge with `gh-approve -R SideShiftApp/sideshift-internal-dashboard <pr> --merge`. Prod login: type liam@sideshift.app, then read the code with `node ~/.claude/bin/agent-mail.mjs list liam@sideshift.app "newer_than:1h"`.
