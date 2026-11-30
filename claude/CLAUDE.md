@@ -436,6 +436,9 @@ window in it: its tabs never mix with another chat's.
   itself, first add the site to `~/.cache/agent-chrome/unshared/$CLAUDE_CODE_SESSION_ID` (one per
   line, e.g. `tiktok.com`) and delete the window's copies of its cookies; otherwise that sign-in
   replaces my own for every later chat.
+- **Every sign-up goes in a private tab** (`board-browser --private`). The shared window holds my
+  sessions, and a site can silently refuse a different account there (TikTok "Send code" did
+  nothing, error 3053, 11-30). `board-browser.mjs` opens sign-up URLs private on its own.
 - **Other sessions' tabs are in the same browser.** Act only on the `pageId` your own
   `new_page` returned, never a tab you didn't open. Close your tabs and contexts when done;
   never close the browser or anyone else's tabs.
