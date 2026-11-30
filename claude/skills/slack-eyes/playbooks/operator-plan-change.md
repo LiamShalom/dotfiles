@@ -30,6 +30,11 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   or a past sub (`had_subscription`), agencies and their clients, and brands without a paid-ads draft. The
   operator path for an approved brand is a direct Stripe subscription on the $0 Ads price with
   `metadata.companyId` (lead from an earlier run).
+- **"Additional clients require a paid, renewing agency base."** means the agency's own base sub is
+  `trialing` (or set to cancel): paid extra clients need an `active` base. For a partner approved for free
+  clients, grant `free_agency_clients` on the agency company; since #12731 (11-30, triton) free clients work
+  while the base trials (`hasRenewingAgencyBase` in `lib/billing/agency-purchase-eligibility.ts`) and the
+  add-client modal shows "Create client" instead of checkout.
 - **Features** are granted with `scripts/grant-feature.ts` (`PG_ALLOW_PRODUCTION=1`). Run it from an
   up-to-date checkout: an old copy lacks the SideChat → Workflows auto-grant (lead from an earlier run).
 
