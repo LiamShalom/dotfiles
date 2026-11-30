@@ -150,3 +150,17 @@ with a `search` argument. Find the creator with `find_account` (the contract's `
 - Missing for a filter reason: name the rule (hashtag, warmup, date window) and give the "Add posts" path.
 - Not a bug (double count, country map, tab): say what each number counts, and the brand's fix path.
 - Ask for a post link only when the message names none and checks 1 and 2 find nothing wrong.
+
+## Paid-ads card says "N posts left" with approved videos (checked 2026-11-30, afina)
+
+- On a paid-ads campaign the delivery is the approved file, not a social post. Approved submissions enter
+  the cycle as posts with platform `upload` (`lib/payouts/video-review-deliverables.ts`, `video_submissions`
+  keyed by `program_id` and `contract_id`, status `approved`/`library`).
+- With `payment_structure.postsByPlatform` set (e.g. `{instagram: 10}`), `platformDelivery`
+  (`lib/payments/content-terms.ts`) counted only posts on a target platform, so files counted 0 and the
+  creator card read "10 posts left" / Behind. PR #12661 counts files toward the targets when a cycle is
+  delivered as files only (`deliveredAsFiles`); beside social posts they still count nothing.
+- Proof without prod keys: an engine test through `calculateContractOwed` + `creatorCyclePostCounts` on the
+  campaign's terms (`__tests__/lib/creator/paid-ads-upload-cycle-progress.test.ts`).
+- Not fixed: paid-ads campaigns with `paymentBasis: 'posts'` file uploads under platform `upload` in
+  `pure-cycle-generator.ts` `postTargetPlatform`, so their post-count cycles never close.
