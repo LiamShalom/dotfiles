@@ -218,3 +218,11 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
   form with an error. Before it, a failed ACH payment left "Confirming" forever.
 - `allowedPaymentTypes` can list `bank_wire` while Whop's payment form shows only Card and ACH. Check the live page
   before telling anyone wire is available.
+
+- **"Free-trial top-ups and payouts" toggle on, still "subscription is not active"** (sunstir, 11-30). The toggle sets
+  `bypassPaidSubscriptionGate` on `users/<id>`. `hasPaidSubscriptionAccess` (lib/subscription-security.ts, step 3) honours
+  it only while a live non-$0 sub holds (a trial); on Free/Ads or no sub it logs `support_override_lapsed` and blocks
+  (deliberate, #7490). The MCP/Sidekick text "subscription is not active" is `mapEnvelopeError` for any 402
+  `subscription_required`. Find the request: logs_search_webapp text=<companyId>, look for `support_override_lapsed`.
+  On a $0 plan, contract payouts of owed work still pass (unless `RESTRICT_TRIAL_MONEY_MOVEMENT`); custom amounts,
+  Quick Pay and claim links do not. Paying out a leftover wallet with $0 owed = policy exception: hold for Liam.
