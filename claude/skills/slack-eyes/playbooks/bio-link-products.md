@@ -51,3 +51,12 @@ here no longer matches, fix this file (step 7 of the skill).
 - Wrong products: say what the link shows now and what the brand must pick or assign; once fixed, say it is fixed.
 - Error that does not reproduce: one line, it loads on your side, and ask for the exact link and whether
   reload or Safari works. Do not name a cause.
+
+## "How do I get a link for creator X"
+
+Every activated contract already has one (made on accept, `lib/bio-links/activation.ts`). Find it on the
+replica: `contracts` by `company_id` and `contractor_name` gives the contract id, then
+`creator_bio_links` (join `bio_link_brands` on `company_id`) by `contract_id` gives the slug. The URL is
+`app.sideshift.app/b/<brand slug>/<creator slug>/<ig|tt|yt>`. The creator sees it on her contract under
+"Link in bio" (web `contract-detail-modal.tsx`, iOS ActiveJob overview). `contracts.creator_id` can be
+null in PG: match on `contract_id`, not creator. (afina: creator bio link, 2026-11-30)
