@@ -59,7 +59,7 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
   password). The rule: provider search found nothing, and the submission is over 72 h old
   (`lib/embed/withdrawal-transfer-resolution.ts`).
 
-- **Brand-excluded videos** live in `contract_excluded_posts` (`reason` `video-exclusion` = the brand clicked exclude; `cycle-skip` = a skipped cycle). They get no `payout_line_items`, so a 0-cent line search misses them. Price one by `posts.window_eligible_views` x the contract CPM (olive: owed on excluded videos, 11-30).
+- **Brand-excluded videos** live in `contract_excluded_posts` (`reason` `video-exclusion` = the brand clicked exclude; `cycle-skip` = a skipped cycle). They get no `payout_line_items`, so a 0-cent line search misses them. Price one by `posts.window_eligible_views` x the contract CPM. Before you call a post "over the daily cap", search the brand's other threads for an answer already given: the olive Nov 18 thread counted days in Pacific time (8 of 11 not over), and an Eastern-time recount in the 11-30 run contradicted it and needed a correction.
 
 
 ## Symptom -> cause -> proof
