@@ -1107,7 +1107,7 @@ export const heldPlan = (checked, blocked) => (checked && !checked.blocked && bl
 export const channelProblems = (out, channel, shared, scope = scopeFor(channel)) => accountProblems(out, channel, scope.error ? undefined : scope.saved ?? null, shared, scope.foreign ?? null)
 export const accountsPrompt = (problems, saved) => `Your reply has not been posted. ${problems.join('; ')}.
 
-This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the reporter is on that account's team too (users/<companyId>/members holds their email), it is the same customer's other account: widen the scope yourself with \`~/.claude/bin/slack-eyes.mjs --accounts <channel> <every saved id> <new id>\` and return the result again. If the reporter is a creator asking about a brand they have a contract with (contractsv2 contractorId or convertedFromCreator is their user id), widen it yourself the same way with \`--creator <their user id>\` added, and return the result again. Otherwise say so in summary; do not post around it.`
+This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the reporter is on that account's team too (users/<companyId>/members holds their email), it is the same customer's other account: widen the scope yourself with \`~/.claude/bin/slack-eyes.mjs --accounts <channel> <every saved id> <new id>\` and return the result again. If the reporter is a creator asking about a brand they have a contract with (contractsv2 contractorId or convertedFromCreator is their user id), widen it yourself the same way with \`--reporter <ts of their message in this channel>\` added (the script finds the creator from that message's Slack author), and return the result again. Otherwise say so in summary; do not post around it.`
 export const accountsNote = (channel) => {
   if (String(channel).startsWith('D')) return ''
   const { saved = null } = scopeFor(channel)
@@ -2274,10 +2274,11 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
     // `--accounts <channel> [id ...]`: print or set the channel's account scope (ids, or "internal").
     : args.has('--accounts') ? (async () => {
       const rest = argv.slice(argv.indexOf('--accounts') + 1)
-      // `--creator <uid>`: the reporter is this creator, so a company they have a contract with is proven too.
-      const at = rest.indexOf('--creator')
-      const creator = at >= 0 ? rest.splice(at, 2)[1] : null
-      if (at >= 0 && !/^[A-Za-z0-9_-]{8,64}$/.test(creator ?? '')) throw new Error('usage: --creator <SideShift user id of the creator who wrote the thread>')
+      // `--reporter <message ts>`: a company that has a contract with the creator who wrote that message in this
+      // channel is proven too. The creator comes from Slack (the author's email), never from the caller.
+      const at = rest.indexOf('--reporter')
+      const reporterTs = at >= 0 ? rest.splice(at, 2)[1] : null
+      if (at >= 0 && !/^\d{9,11}\.\d{6}$/.test(reporterTs ?? '')) throw new Error('usage: --reporter <ts of the reporter\'s message in this channel, e.g. 1796071500.653649>')
       const [channel, ...raw] = rest
       const ids = [...new Set(raw.flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean))]
       if (!/^[CG][A-Z0-9]{6,}$/.test(channel ?? '')) throw new Error('usage: --accounts <channel id C…/G…> [companyId ... | internal | none]')
@@ -2305,16 +2306,24 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
         // In a creators' channel the reporter is a creator, never on a brand's team: a brand they have a
         // contract with is theirs to ask about.
         const unshared = added.filter((id) => !shared?.[id]?.length)
-        let contracts = {}
-        if (creator && unshared.length) {
-          try { contracts = JSON.parse(execFileSync(process.execPath, [FOREIGN, '--creator-contracts', creator, unshared.join(',')], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] })) } catch (error) {
-            throw new Error(`could not read creator ${creator}'s contracts, so ${channel}'s scope was not widened: ${String(error.stderr ?? error.message ?? error).slice(0, 200)}`)
+        let reporter = null
+        if (reporterTs && unshared.length) {
+          const { messages = [] } = await slack('conversations.replies', { channel, ts: reporterTs, limit: 1, inclusive: true })
+          const msg = messages.find((m) => m.ts === reporterTs)
+          if (!msg?.user || msg.bot_id) throw new Error(`no message by a person at ${reporterTs} in ${channel}, so its author cannot prove the widen`)
+          const { user } = await slack('users.info', { user: msg.user })
+          if (user?.team_id === SIDESHIFT_TEAM) throw new Error(`the message at ${reporterTs} is by a SideShift teammate, not a creator`)
+          const email = String(user?.profile?.email ?? '')
+          if (!email.includes('@')) throw new Error(`Slack shows no email for the author of ${reporterTs}, so the creator cannot be found`)
+          try { reporter = JSON.parse(execFileSync(process.execPath, [FOREIGN, '--creator-contracts', email, unshared.join(',')], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] })) } catch (error) {
+            throw new Error(`could not read the reporter's contracts, so ${channel}'s scope was not widened: ${String(error.stderr ?? error.message ?? error).slice(0, 200)}`)
           }
+          reporter.slackUser = msg.user
         }
-        const unproven = unshared.filter((id) => !contracts?.[id]?.length)
-        if (unproven.length && !humanAtTerminal) throw new Error(`${unproven.join(', ')} shares no team member with ${current.saved.join(', ')}${creator ? ` and has no contract with creator ${creator}` : ' (if the reporter is a creator, add `--creator <their user id>`: a company they have a contract with is proven)'}, so it is not this channel's customer: widening to it is Liam's call (he runs this same command in his own terminal and confirms a dialog)`)
+        const unproven = unshared.filter((id) => !reporter?.contracts?.[id]?.length)
+        if (unproven.length && !humanAtTerminal) throw new Error(`${unproven.join(', ')} shares no team member with ${current.saved.join(', ')}${reporterTs ? ` and has no contract with the creator who wrote ${reporterTs} (SideShift users with their Slack email: ${reporter?.users?.join(', ') || 'none'})` : ' (if the reporter is a creator, add `--reporter <ts of their message in this channel>`: a company with a contract with them is proven)'}, so it is not this channel's customer: widening to it is Liam's call (he runs this same command in his own terminal and confirms a dialog)`)
         unprovenWiden = unproven.length > 0
-        if (!unprovenWiden) log('accounts_widened', { channel, added, shared, creator, contracts })
+        if (!unprovenWiden) log('accounts_widened', { channel, added, shared, reporter })
       }
       if (ids.length && (unprovenWiden || (!widens && (current.saved || current.error || !autoSavable(ids))))) {
         const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
