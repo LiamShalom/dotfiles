@@ -97,7 +97,10 @@ you were.
 - **A question** (how does X work, where do I click, what does this mean): find the answer
   in the code and the data, prove it, and go to step 5.
 - **A problem** (something is broken, wrong, missing, stuck): investigate it. Go to step 3.
-- **A change request** (copy, a small tweak): go to step 4.
+- **A change request** (copy, a small tweak): go to step 4. When a customer asks us to change
+  their account or campaigns (a setting, a schedule, the same edit on many campaigns), we make
+  it for them through the app's own write path, even when creators get notices. Never hand them
+  the steps as the answer. (2026-11-30, dealseek: "no we want to switch for them".)
 - **Nothing for Liam** (already answered, an FYI, a joke): post nothing more. A reaction may fit
   instead (step 5c). Go to step 7.
 - **Not enough to go on** (no account named, no screenshot of the error, an unclear ask), and
