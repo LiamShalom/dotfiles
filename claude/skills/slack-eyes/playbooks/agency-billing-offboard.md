@@ -13,6 +13,18 @@ Before PR #10843 both paths checked only the client's own customer. Since #10843
 `clientDependsOnAgencyPlan` holds and the agency's customer has an active-like sub. A new case after 11-18 is a
 different cause: check that the agency sub was really active and the client really depends on it.
 
+## Cause seen (grammarly: manual pro still set to offboard, 2026-11-30)
+
+Staff set Manual Pro (`users.isPro` + `expirationPro`, row in `manual_grants`), then cancelled the brand's
+Stripe sub to clear a card banner, or the past-due pass cancelled it on day 21 (sub metadata
+`sideshift_cancel_reason=payment_failure_cutoff`). The deleted webhook opened grace
+(`companies.grace_reason`, `offboard_scheduled_at`) and the sweep would offboard: before PR #12706 neither path
+read Manual Pro. Check: `select id,name,is_pro,grace_started_at,offboard_scheduled_at from companies where
+grace_started_at is not null and is_pro`, then `expirationPro` on the Firestore doc (a stale `is_pro` with an
+expired date is not covered). Repair: `companiesDomainRepo.clearGrace(id, graceClearWrite())` in a tsx script
+with `import './env'` and `PG_ALLOW_PRODUCTION=1` on the command line. For a shared-billing client the access
+check reads the PARENT's grant (`resolveLegacySubscriptionOwner`), so check the agency too.
+
 ## Checks
 
 1. `postgres_query` (dashboard): `select id,name,stripe_customer_id,active_subscription_id,plan,plan_tier,separate_agency_subs,grace_started_at,offboarded_at,offboarded_reason from companies where id='<agency>' or parent_company_id='<agency>'`.
