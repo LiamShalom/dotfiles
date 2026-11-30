@@ -79,6 +79,12 @@ line here no longer matches, fix this file (step 7 of the skill).
   Status bucket with the brand's filters, so they add up to the "Unreviewed (N)" in the filter panel.
 - **Name search returns nothing (since #11538, 2026-11-20):** plain text + Enter runs a TOPIC search. A
   name needs `@name` (or the "Search @name" hint), and it searches only the current Status bucket and filters.
+- **"Can't generate an invite link" / Add creators shows no button (fixed #12708, 2026-11-30):** the
+  Invite link tab's only action is the footer "Create link" (`components/modals/add-creators/add-creators-picker.tsx`).
+  A fixed `min-h-[420px]` body pushed it below the 90vh surface's clipped edge in short windows (~520px
+  tall or zoomed in); the screenshot shows the modal ending right under "Expires after / Max uses" with
+  no button. Prove it in the agent Chrome: `resize_page` to the reporter's size, then compare the
+  dialog's `getBoundingClientRect().bottom` with the button's. No 4xx on `/api/programs/invite` = not an API failure.
 
 ## Checks
 
