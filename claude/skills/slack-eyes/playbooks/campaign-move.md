@@ -1,0 +1,56 @@
+# Campaign moves and creators enrolled twice
+
+Use when: a brand says a creator is enrolled in two of its campaigns (a move or transfer "failed" and
+left her in both), the same videos count toward both campaigns, or the brand asks to move a campaign or
+a creator between campaigns or between accounts of one agency. The creator profile Payouts tab then shows
+two Pending rows with the same name.
+
+Facts proved on the read replica on 2026-11-30 (mpl: creator in two campaigns). Fix this file if a query
+stops matching.
+
+## How it works
+
+- A creator's membership in a campaign is one `contracts` row (`contractor_id` = creator uid,
+  `campaign_id`). Two campaigns = two active rows. Nothing blocks a second active contract.
+- Posts are stored per contract in `contract_posts` (key `contract_id` + `platform_post_id`; no `platform`
+  column). The same video lands on every contract whose linked accounts (`contract_social_profiles`) match
+  its handle, so two contracts with the same accounts both hold the same videos.
+- Each contract prices its own posts, so each shows its own Pending payout. Paying both pays twice.
+- Move tools: `move-campaign` skill (between accounts of one agency); creator move
+  (`move-creator.usecase.ts`) keeps the contract id and swaps terms. See also `campaign-terms-rollout.md`.
+
+## Symptom to cause to proof
+
+| What they report | Cause | Proof |
+| --- | --- | --- |
+| Same creator listed twice in Payouts, same videos | Two active contracts on two campaigns | Check 1, then check 2 |
+| Transfer "failed", creator now in both | The old contract was never ended | Check 1: both `active` |
+
+## Checks (read replica, always scope by `campaigns.company_id` = the channel's account)
+
+1. Her contracts. `contractor_name` ilike works when `find_account` finds no creator by name.
+   ```sql
+   select c.id, c.status, ca.name, ca.id campaign_id, c.created_at
+   from contracts c join campaigns ca on ca.id = c.campaign_id
+   where ca.company_id = '<company id>' and c.contractor_name ilike '<name>%' order by c.created_at;
+   ```
+2. Shared and paid posts between two contracts.
+   ```sql
+   select count(*) shared, count(*) filter (where a.paid or b.paid) paid
+   from contract_posts a join contract_posts b on a.platform_post_id = b.platform_post_id
+   where a.contract_id = '<contract A>' and b.contract_id = '<contract B>';
+   ```
+3. The class across the account (6 creators with 2 active contracts and shared posts on mpl):
+   ```sql
+   select c.contractor_id, count(*) from contracts c join campaigns ca on ca.id = c.campaign_id
+   where ca.company_id = '<company id>' and c.status = 'active' group by 1 having count(*) > 1;
+   ```
+
+## What to reply
+
+Name both campaigns, say how many videos are shared and that nothing is paid yet (check 2), and ask which
+campaign she stays on. Mention other creators with the same overlap (check 3). Ending the other contract
+is a customer-data write: use the brand's Remove creator path
+(`removeCreatorFromCompanyCampaigns`, see `campaign-joining.md`) once the brand picks the campaign.
+Wasted earlier: a first overlap query used a `platform` column that does not exist; list columns from
+`information_schema.columns` first.
