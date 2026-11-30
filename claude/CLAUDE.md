@@ -224,9 +224,11 @@ session has run `/code-review`.
 **Schema migration PRs:** merge them without asking once CI is green. CI then applies safe
 SQL to production on its own (it scans the pending SQL); there is no approval step. If a
 run still waits at `db-migrate-prod`, approve it with `/approve-deploy` (`--agent-confirmed`)
-without asking. SQL the scan flags waits at `db-migrate-human-review`, which only a human
-approves: bring me the run and the flagged lines, or revert the file and ship a safe
-version. Before you merge, check the end result: the
+without asking. SQL the scan flags fails `Lint migrations (PR)` before merge: rewrite it so
+it only adds. Never bring me migration SQL to review, and never add the
+`destructive-migration` label. If a flagged run already waits at
+`db-migrate-human-review`, revert its file, ship a safe version and cancel the run. Before
+you merge, check the end result: the
 schema and data after every pending file applies (one apply runs every pending file, not
 only yours). Merge only SQL that is safe and non-destructive: no drops, truncates, renames,
 type narrowing, data deletes or rewrites, or long locks on large tables. If it is not,
