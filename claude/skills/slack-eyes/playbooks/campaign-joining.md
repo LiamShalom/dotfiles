@@ -159,6 +159,15 @@ while `main` said 2.39). `~/sideshift-mobile`'s working tree can be months old: 
 | Invite link sign step: "The contract document could not be loaded." (canyon: invite contract won't load, 11-23) | `preview-pdf` answers 200 with no URL; the reason is only in its log line `[previewContractPdf] Contract preview is unavailable { reason }`. 11-23: Snapchat in an ad-spend-share rule tripped the Snapchat attribution check (fixed #11831) | `logs_search_webapp` route `/api/contracts/<contractId>` (contract from `contractsv2` where `contractorId` + `programId`); a search by invite token never shows it |
 | iOS: contract link in a chat flashes a "Preparing your contract" skeleton and closes, held contract | iOS 2.30 (`creator-release-polish`, not `main`) closes the sign sheet and opens the campaign page on the Home tab without switching tabs (`showGetReady` → `.openCampaignFromActivity`); fixed in mobile #382 | Webapp logs per tap: `GET contracts/{id}` 200, then `GET jobs/{programId}` 404 from the hidden page. Workaround: creator taps the Home tab |
 
+### "Creators are asked for handles before they're accepted" (adworkly, 11-30)
+
+Check how the creator joined before you answer. Creators a brand invited directly are accepted the
+moment they sign, so the "Add your accounts" prompt goes to creators who are already hired. Don built it
+so because those creators often forget their accounts. Only open-listing applicants wait for the brand's
+Accept (`awaitsBrandAcceptance`). An earlier run told Jadon "it doesn't mean they're accepted" without
+checking, and Don corrected it in the thread. On iOS 2.30 the prompt does not say this clearly; the next
+iOS release fixes that (Don).
+
 ### "Most creators can't add their accounts" with no example (adworkly, 11-30)
 
 Vercel log search with a status filter on the handles routes timed out every time. Use PostHog instead:
