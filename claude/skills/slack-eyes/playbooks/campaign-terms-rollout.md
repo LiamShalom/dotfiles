@@ -143,3 +143,18 @@ cron renders and DMs; check the job's `status='done'` and `notified_at`.
 - Fix for the brand: row menu > Customize > Campaign terms on that creator (`isEditableContract` allows a
   contract held for accounts). The brand's screenshot of the link page signed in as a business shows the
   link's terms, not hers.
+
+## Switching campaigns to month-end paydays: what comes due (checked 2026-11-30, dealseek)
+
+- Off statements (no `payouts_v2` grant), `generateTimeBasedCycles` (`lib/payouts/pure-cycle-generator.ts`) re-cuts
+  EVERY cycle from the creator's anchor with the current schedule. So a switch from 30-day cycles to month-end
+  (`paymentSchedule -1`, `paymentDaysOfMonth` null) closes each creator's open cycle on the month's last day and
+  moves past windows: on dealseek the total owed went up ~$4.7k (one campaign +$6.2k, another -$1.5k).
+- Prove it without writing: a tsx script in a fresh worktree that calls `selectCompanyOwedContracts` +
+  `calculateOwedForContracts` per campaign, then again with `campaignsMap` and each contract's
+  `data.paymentStructure` patched in memory. Sum `result.cycles[].amountCents` (due now),
+  `result.currentInProgressCycle` (open) and `continuedPerformanceCents`. Run with TZ=UTC, PGWRITE_ALLOW_MISSING=1
+  and both CLOUD_SQL_*_CONNECTION_NAME set to `sideshift-d84ee:us-east4:sideshift-sql-east4-ro`.
+- Nothing pays by itself on UGC campaigns: automatic pay (`listSwitchedOnCampaigns`) is paid-ads only. Compare what
+  comes due with `wallets.balance_cents`.
+- Paydays [1, 31] make a one-day cycle on the 1st. "Start and end of month" means month-end (1st to last day).
