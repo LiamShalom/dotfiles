@@ -1022,6 +1022,7 @@ export function mergeForeign(ids, lookups) {
   const named = lookups.find((f) => f.others?.length) ?? lookups[0]
   return {
     name: named.name,
+    names: [...new Set(lookups.filter((f) => f.others?.length).map((f) => f.name).filter(Boolean))],
     others: [...new Set(lookups.flatMap((f) => f.others ?? []))].filter((id) => !ids.includes(id)),
     terms: [...new Set(lookups.flatMap((f) => f.terms ?? []))],
     at: lookups.map((f) => f.at).filter(Boolean).sort()[0],
@@ -1063,8 +1064,10 @@ export function foreignHits(text, foreign) {
   const norm = normalized(text)
   const hits = (foreign.terms ?? []).filter((t) => t && norm.includes(` ${t} `)).map((t) => `"${t}" (a campaign of another "${foreign.name}" account)`)
   hits.push(...(foreign.others ?? []).filter((id) => id && String(text).includes(id)).map((id) => `account id ${id}`))
-  const brand = normalized(foreign.name).trim()
-  if (brand && new RegExp(`\\b(other|another|second|third|both)\\b.{0,40}\\b${brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(norm)) hits.push(`another "${foreign.name}" account`)
+  for (const name of foreign.names?.length ? foreign.names : [foreign.name]) {
+    const brand = normalized(name).trim()
+    if (brand && new RegExp(`\\b(other|another|second|third|both)\\b.{0,40}\\b${brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(norm)) hits.push(`another "${name}" account`)
+  }
   if (OTHER_ACCOUNT.test(norm)) hits.push('"other account" / "managed account" wording')
   return hits
 }

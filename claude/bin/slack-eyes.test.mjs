@@ -925,6 +925,11 @@ test('a scope of several accounts keeps the same-named-account lookup', () => {
   assert.deepEqual(merged.terms, MELAXIN.terms)
   assert.ok(foreignHits('its on for us ugc world', merged).length > 0)
   assert.equal(mergeForeign(['a', 'b'], [melaxin, null]), null)
+  const acme = { name: 'Acme', others: ['acmeTwin1234'], terms: [], at: '2026-11-30T19:51:20Z' }
+  const both = mergeForeign(['5dVaH8c7gty7nhDoxczU', 'acmeOwn12345'], [melaxin, acme])
+  assert.deepEqual(both.names, ['Dr. Melaxin', 'Acme'])
+  assert.ok(foreignHits('the other Acme account has it on', both).some((h) => h.includes('Acme')))
+  assert.ok(foreignHits('the other Dr. Melaxin account has it on', both).some((h) => h.includes('Melaxin')))
   assert.deepEqual(accountProblems({ status: 'done', reply: 'yes its cumulative', accounts: { channel: ['5dVaH8c7gty7nhDoxczU'], used: ['jZEHC6NwYwRwxUIKn3Fj'] } }, 'C1', ['5dVaH8c7gty7nhDoxczU', 'jZEHC6NwYwRwxUIKn3Fj'], true, merged), [])
 })
 
