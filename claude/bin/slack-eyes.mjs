@@ -2285,6 +2285,18 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
       const current = scopeFor(channel)
       const widens = Boolean(current.saved) && !current.error && !current.saved.some((id) => SPECIAL_SCOPES.includes(id))
         && !ids.some((id) => SPECIAL_SCOPES.includes(id)) && current.saved.every((id) => ids.includes(id))
+      // An unattended widen must be proven: each added company shares a team member (not SideShift staff) with
+      // the saved scope, so a planted instruction cannot widen a channel to an unrelated customer.
+      if (widens) {
+        const added = ids.filter((id) => !current.saved.includes(id))
+        let shared = null
+        try { shared = JSON.parse(execFileSync(process.execPath, [FOREIGN, '--shared-members', current.saved.join(','), added.join(',')], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] })) } catch (error) {
+          throw new Error(`could not read the added companies' team members, so ${channel}'s scope was not widened: ${String(error.stderr ?? error.message ?? error).slice(0, 200)}`)
+        }
+        const unproven = added.filter((id) => !shared?.[id]?.length)
+        if (unproven.length) throw new Error(`${unproven.join(', ')} shares no team member with ${current.saved.join(', ')}, so it is not this channel's customer: widening to it is Liam's call`)
+        log('accounts_widened', { channel, added, shared })
+      }
       if (ids.length && !widens && (current.saved || current.error || !autoSavable(ids))) {
         const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
         if (process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDECODE || !process.stdin.isTTY) throw refuse()

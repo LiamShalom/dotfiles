@@ -76,7 +76,27 @@ export async function foreignTerms(companyId) {
   return { companyId, name, others, terms, at: new Date().toISOString() }
 }
 
-if (process.argv[1]?.endsWith('account-foreign-terms.mjs')) {
+// Team-member emails each company shares with the saved scope's companies, SideShift staff left out (they sit on
+// many teams). A channel scope may be widened without Liam only to companies that share a member.
+export async function sharedMembers(saved, added) {
+  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
+  const admin = require('firebase-admin')
+  const app = admin.apps.find((a) => a?.name === 'shared-members') ?? admin.initializeApp({ credential: admin.credential.cert(serviceAccount()) }, 'shared-members')
+  const db = app.firestore()
+  const emailsOf = async (id) => new Set((await db.collection(`users/${id}/members`).select('email').get()).docs
+    .map((d) => String(d.get('email') ?? '').trim().toLowerCase()).filter((e) => e.includes('@') && !e.endsWith('@sideshift.app')))
+  const known = new Set()
+  for (const id of saved) for (const e of await emailsOf(id)) known.add(e)
+  const out = {}
+  for (const id of added) out[id] = [...await emailsOf(id)].filter((e) => known.has(e))
+  await app.delete()
+  return out
+}
+
+if (process.argv[1]?.endsWith('account-foreign-terms.mjs') && process.argv[2] === '--shared-members') {
+  const [saved, added] = [process.argv[3], process.argv[4]].map((v) => String(v ?? '').split(',').filter(Boolean))
+  sharedMembers(saved, added).then((r) => console.log(JSON.stringify(r)), (e) => { console.error(`account-foreign-terms: ${e.message ?? e}`); process.exit(1) })
+} else if (process.argv[1]?.endsWith('account-foreign-terms.mjs')) {
   const id = process.argv[2]
   if (!id) { console.error('usage: account-foreign-terms.mjs <companyId>'); process.exit(2) }
   foreignTerms(id).then((r) => console.log(JSON.stringify(r)), (e) => { console.error(`account-foreign-terms: ${e.message ?? e}`); process.exit(1) })
