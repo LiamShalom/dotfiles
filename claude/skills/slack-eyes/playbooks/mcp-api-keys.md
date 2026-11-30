@@ -36,6 +36,7 @@ Facts below were checked on `origin/main` on 2026-11-23. If a file no longer mat
 | `insufficient_scope` on writes only, reads fine | The credential's effective scopes hold `:read` but not `:write` | `scope-metadata.ts` label for the scope; `resource-route.ts` scope check |
 | Customer owner asks "can we grant it ourselves" | New key with the scope (Settings > API & MCP > API Keys); an existing key cannot be edited | `platform-api-keys.usecase.ts` has no update function |
 | Key made by a member | Scopes are capped by that member's permissions | `constrainScopes` in the usecase |
+| Admin sees no "API & MCP" tab / cannot create a key | Seat has `permissions.scopes` without `settings:read` (tab) / `settings:write` (create). Role Admin does not help once `scopes` exists | `lib/team-permissions.ts` `SETTINGS_SCOPES.apis`; `lib/api/oauth/management-access.usecase.ts` `privilegedMember`. Fix: internal-dashboard `update_team_member_scopes` add both (cronos: platform api key access, 11-29) |
 
 ## What to reply
 
