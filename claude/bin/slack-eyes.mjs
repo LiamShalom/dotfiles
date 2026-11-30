@@ -1098,7 +1098,7 @@ export function accountProblems(out, channel, saved, shared = true, foreign = nu
   const named = scope.includes('internal') ? [] : foreignHits(out.reply, foreign)
   if (named.length) return named.map((hit) => `the reply names ${hit}, which is not this channel's account`)
   if (!scope.length) return ['`accounts.channel` is empty: name the company account(s) this channel belongs to']
-  if (!saved && scope.length > 1 && !scope.includes('internal')) return ['`accounts.channel` names several accounts, and a channel with no saved scope takes one: name the one account its reporter belongs to (Liam sets a several-account scope with `slack-eyes.mjs --accounts`)']
+  if (!saved && scope.length > 1 && !scope.includes('internal')) return ['`accounts.channel` names several accounts, and a channel with no saved scope takes one: name the one account its reporter belongs to (once one is saved, widen it with `slack-eyes.mjs --accounts <channel> <saved ids> <new id>` when the reporter is on the other account team)']
   if (scope.includes('internal')) return shared ? ['this channel is shared with another company, so it is not "internal": name the one company account it belongs to'] : []
   return listOf(out?.accounts?.used).filter((id) => !scope.includes(id)).map((id) => `the reply states data from account ${id}, which is not this channel's (${scope.join(', ')})`)
 }
@@ -1107,7 +1107,7 @@ export const heldPlan = (checked, blocked) => (checked && !checked.blocked && bl
 export const channelProblems = (out, channel, shared, scope = scopeFor(channel)) => accountProblems(out, channel, scope.error ? undefined : scope.saved ?? null, shared, scope.foreign ?? null)
 export const accountsPrompt = (problems, saved) => `Your reply has not been posted. ${problems.join('; ')}.
 
-This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the saved scope is wrong, say so in summary; do not post around it.`
+This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the reporter is on that account's team too (users/<companyId>/members holds their email), it is the same customer's other account: widen the scope yourself with \`~/.claude/bin/slack-eyes.mjs --accounts <channel> <every saved id> <new id>\` and return the result again. Otherwise say so in summary; do not post around it.`
 export const accountsNote = (channel) => {
   if (String(channel).startsWith('D')) return ''
   const { saved = null } = scopeFor(channel)
@@ -2279,10 +2279,14 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
       if (ids.some((id) => !/^(internal|none|[A-Za-z0-9_-]{8,64})$/.test(id))) throw new Error('an account id is letters, digits, _ or - (8 to 64), "internal" or "none"')
       for (const special of SPECIAL_SCOPES) if (ids.includes(special) && ids.length > 1) throw new Error(`"${special}" stands alone`)
       if (ids.includes('internal') && await extShared(channel)) throw new Error(`${channel} is shared with another company (or Slack did not say), so it cannot be "internal"`)
-      // A first, single-account scope may be saved by anyone. Replacing one, "internal" and several accounts
-      // are Liam's call: never from an agent session, and only after he clicks Allow in a macOS dialog.
-      if (ids.length && (scopeFor(channel).saved || scopeFor(channel).error || !autoSavable(ids))) {
-        const refuse = () => new Error(`replacing ${channel}'s scope, "internal" or several accounts is Liam's call: he runs this in his own terminal and confirms a dialog. Tell him what is wrong with the scope`)
+      // A first, single-account scope may be saved by anyone, and an agent may widen a saved scope at its own
+      // discretion (Liam, 2026-11-30): every saved id kept, only company ids added. Replacing or narrowing one and
+      // "internal" are Liam's call: never from an agent session, and only after he clicks Allow in a macOS dialog.
+      const current = scopeFor(channel)
+      const widens = Boolean(current.saved) && !current.error && !current.saved.some((id) => SPECIAL_SCOPES.includes(id))
+        && !ids.some((id) => SPECIAL_SCOPES.includes(id)) && current.saved.every((id) => ids.includes(id))
+      if (ids.length && !widens && (current.saved || current.error || !autoSavable(ids))) {
+        const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
         if (process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDECODE || !process.stdin.isTTY) throw refuse()
         // The values reach AppleScript as an argument, never as script source.
         const asked = spawnSync('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'display dialog (item 1 of argv) buttons {"Cancel", "Allow"} default button "Cancel" with title "slack-eyes account scope" with icon caution', '-e', 'end run', '--', `Change the Slack channel ${channel} account scope\n\nfrom: ${(scopeFor(channel).saved ?? ['(none)']).join(', ')}\nto: ${ids.join(', ')}\n\nAn automated process may have started this request. Allow only if you ran it yourself.`], { encoding: 'utf8', timeout: 120_000, env: { PATH: '/usr/bin:/bin', HOME } })
