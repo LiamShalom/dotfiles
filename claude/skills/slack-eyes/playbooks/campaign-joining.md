@@ -159,6 +159,18 @@ while `main` said 2.39). `~/sideshift-mobile`'s working tree can be months old: 
 | Invite link sign step: "The contract document could not be loaded." (canyon: invite contract won't load, 11-23) | `preview-pdf` answers 200 with no URL; the reason is only in its log line `[previewContractPdf] Contract preview is unavailable { reason }`. 11-23: Snapchat in an ad-spend-share rule tripped the Snapchat attribution check (fixed #11831) | `logs_search_webapp` route `/api/contracts/<contractId>` (contract from `contractsv2` where `contractorId` + `programId`); a search by invite token never shows it |
 | iOS: contract link in a chat flashes a "Preparing your contract" skeleton and closes, held contract | iOS 2.30 (`creator-release-polish`, not `main`) closes the sign sheet and opens the campaign page on the Home tab without switching tabs (`showGetReady` → `.openCampaignFromActivity`); fixed in mobile #382 | Webapp logs per tap: `GET contracts/{id}` 200, then `GET jobs/{programId}` 404 from the hidden page. Workaround: creator taps the Home tab |
 
+### "Most creators can't add their accounts" with no example (adworkly, 11-30)
+
+Vercel log search with a status filter on the handles routes timed out every time. Use PostHog instead:
+iOS project 202481 events `social_connection_started/_completed/_failed` (props `platform`,
+`error_message`), web project 633691 `open_campaign_account_connect_failed` (`stage`, `error_code`,
+`provider`). Filter iOS by `distinct_id` in the brand's applicants (`contracts.contractor_id` via
+`campaigns.company_id`); campaign ids are not on the iOS events. On 11-30 almost every failure was
+"User cancelled the Authorization" (the creator closed the sign-in), steady for 14 days; 151 of 161 of
+one agency's applicants who started TikTok finished it. Compare against the daily trend before calling
+it a bug, and ask for one creator plus a screenshot. The `instagram/deauthorize` 500 ("Invalid JWT
+Signature") is Meta's server callback, not a creator screen.
+
 ### Checks (read replica)
 
 1. The contract, its hold and the required platforms. `contracts.contractor_id` is the creator
