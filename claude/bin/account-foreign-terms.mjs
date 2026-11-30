@@ -93,7 +93,31 @@ export async function sharedMembers(saved, added) {
   return out
 }
 
-if (process.argv[1]?.endsWith('account-foreign-terms.mjs') && process.argv[2] === '--shared-members') {
+// The contracts each company has with one creator (contractorId, or convertedFromCreator for a ghost contract
+// that was linked to the creator later). In a creators' channel the reporter is a creator, never on a brand's team,
+// so a brand they have a contract with is theirs to ask about.
+export async function creatorContracts(creator, added) {
+  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
+  const admin = require('firebase-admin')
+  const app = admin.apps.find((a) => a?.name === 'creator-contracts') ?? admin.initializeApp({ credential: admin.credential.cert(serviceAccount()) }, 'creator-contracts')
+  const db = app.firestore()
+  const out = {}
+  for (const id of added) {
+    const ids = new Set()
+    for (const field of ['contractorId', 'convertedFromCreator']) {
+      const snap = await db.collection('contractsv2').where(field, '==', creator).where('companyId', '==', id).select().get()
+      for (const d of snap.docs) ids.add(d.id)
+    }
+    out[id] = [...ids]
+  }
+  await app.delete()
+  return out
+}
+
+if (process.argv[1]?.endsWith('account-foreign-terms.mjs') && process.argv[2] === '--creator-contracts') {
+  const [creator, added] = [process.argv[3], String(process.argv[4] ?? '').split(',').filter(Boolean)]
+  creatorContracts(creator, added).then((r) => console.log(JSON.stringify(r)), (e) => { console.error(`account-foreign-terms: ${e.message ?? e}`); process.exit(1) })
+} else if (process.argv[1]?.endsWith('account-foreign-terms.mjs') && process.argv[2] === '--shared-members') {
   const [saved, added] = [process.argv[3], process.argv[4]].map((v) => String(v ?? '').split(',').filter(Boolean))
   sharedMembers(saved, added).then((r) => console.log(JSON.stringify(r)), (e) => { console.error(`account-foreign-terms: ${e.message ?? e}`); process.exit(1) })
 } else if (process.argv[1]?.endsWith('account-foreign-terms.mjs')) {

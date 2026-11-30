@@ -1107,7 +1107,7 @@ export const heldPlan = (checked, blocked) => (checked && !checked.blocked && bl
 export const channelProblems = (out, channel, shared, scope = scopeFor(channel)) => accountProblems(out, channel, scope.error ? undefined : scope.saved ?? null, shared, scope.foreign ?? null)
 export const accountsPrompt = (problems, saved) => `Your reply has not been posted. ${problems.join('; ')}.
 
-This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the reporter is on that account's team too (users/<companyId>/members holds their email), it is the same customer's other account: widen the scope yourself with \`~/.claude/bin/slack-eyes.mjs --accounts <channel> <every saved id> <new id>\` and return the result again. Otherwise say so in summary; do not post around it.`
+This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)` : 'the account(s) you name in `accounts.channel`'}. Other accounts with the same brand name belong to other customers or to SideShift's own managed work, and nobody in this channel may see their campaigns, settings, creators or counts. Find the channel's account by team membership (users/<companyId>/members emails of the reporter), not by name. Rewrite \`reply\` with only that account's data, list in \`accounts.used\` every company id it states, and return the result again. If the reporter is on that account's team too (users/<companyId>/members holds their email), it is the same customer's other account: widen the scope yourself with \`~/.claude/bin/slack-eyes.mjs --accounts <channel> <every saved id> <new id>\` and return the result again. If the reporter is a creator asking about a brand they have a contract with (contractsv2 contractorId or convertedFromCreator is their user id), widen it yourself the same way with \`--creator <their user id>\` added, and return the result again. Otherwise say so in summary; do not post around it.`
 export const accountsNote = (channel) => {
   if (String(channel).startsWith('D')) return ''
   const { saved = null } = scopeFor(channel)
@@ -2273,7 +2273,12 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
     : args.has('--file') ? downloadFile(argv[argv.indexOf('--file') + 1], argv[argv.indexOf('--file') + 2])
     // `--accounts <channel> [id ...]`: print or set the channel's account scope (ids, or "internal").
     : args.has('--accounts') ? (async () => {
-      const [channel, ...raw] = argv.slice(argv.indexOf('--accounts') + 1)
+      const rest = argv.slice(argv.indexOf('--accounts') + 1)
+      // `--creator <uid>`: the reporter is this creator, so a company they have a contract with is proven too.
+      const at = rest.indexOf('--creator')
+      const creator = at >= 0 ? rest.splice(at, 2)[1] : null
+      if (at >= 0 && !/^[A-Za-z0-9_-]{8,64}$/.test(creator ?? '')) throw new Error('usage: --creator <SideShift user id of the creator who wrote the thread>')
+      const [channel, ...raw] = rest
       const ids = [...new Set(raw.flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean))]
       if (!/^[CG][A-Z0-9]{6,}$/.test(channel ?? '')) throw new Error('usage: --accounts <channel id C…/G…> [companyId ... | internal | none]')
       if (ids.some((id) => !/^(internal|none|[A-Za-z0-9_-]{8,64})$/.test(id))) throw new Error('an account id is letters, digits, _ or - (8 to 64), "internal" or "none"')
@@ -2297,10 +2302,19 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
         try { shared = JSON.parse(execFileSync(process.execPath, [FOREIGN, '--shared-members', current.saved.join(','), added.join(',')], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] })) } catch (error) {
           throw new Error(`could not read the added companies' team members, so ${channel}'s scope was not widened: ${String(error.stderr ?? error.message ?? error).slice(0, 200)}`)
         }
-        const unproven = added.filter((id) => !shared?.[id]?.length)
-        if (unproven.length && !humanAtTerminal) throw new Error(`${unproven.join(', ')} shares no team member with ${current.saved.join(', ')}, so it is not this channel's customer: widening to it is Liam's call (he runs this same command in his own terminal and confirms a dialog)`)
+        // In a creators' channel the reporter is a creator, never on a brand's team: a brand they have a
+        // contract with is theirs to ask about.
+        const unshared = added.filter((id) => !shared?.[id]?.length)
+        let contracts = {}
+        if (creator && unshared.length) {
+          try { contracts = JSON.parse(execFileSync(process.execPath, [FOREIGN, '--creator-contracts', creator, unshared.join(',')], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] })) } catch (error) {
+            throw new Error(`could not read creator ${creator}'s contracts, so ${channel}'s scope was not widened: ${String(error.stderr ?? error.message ?? error).slice(0, 200)}`)
+          }
+        }
+        const unproven = unshared.filter((id) => !contracts?.[id]?.length)
+        if (unproven.length && !humanAtTerminal) throw new Error(`${unproven.join(', ')} shares no team member with ${current.saved.join(', ')}${creator ? ` and has no contract with creator ${creator}` : ' (if the reporter is a creator, add `--creator <their user id>`: a company they have a contract with is proven)'}, so it is not this channel's customer: widening to it is Liam's call (he runs this same command in his own terminal and confirms a dialog)`)
         unprovenWiden = unproven.length > 0
-        if (!unprovenWiden) log('accounts_widened', { channel, added, shared })
+        if (!unprovenWiden) log('accounts_widened', { channel, added, shared, creator, contracts })
       }
       if (ids.length && (unprovenWiden || (!widens && (current.saved || current.error || !autoSavable(ids))))) {
         const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
