@@ -29,3 +29,11 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   main after merge and approve its `cloud-run-prod` gate. A pending migration holds the web deploy ("Production
   schema applied"); a REVOKE in it makes `--agent-confirmed` refuse, so it needs Liam's OK.
 - Runs exiting 1 on one account's Meta code 10 are old noise (about 3 of 60 runs), not a deploy failure.
+
+## Creator cannot connect Instagram for SideChat (mode mobile, 2026-11-30)
+
+- System message "the campaign needs an Instagram sign-in for <handle>, and no Instagram sign-in is connected; a handle typed by hand is not enough": the contract's live Instagram (`contract_social_profiles`, `oauth_verified_at` null) differs from the username she signed in with (`creator_social_oauth_accounts.username` joined via `creator_social_oauth_grants.id = grant_id`, `grants.creator_id`). She connects Instagram while logged in as the contract's account.
+- iPhone video: Connect on `/audience-connect/instagram` → Instagram app opens on "El perfil que estás buscando no existe". Cause: `instagram.entry.ts` built `https://www.instagram.com/oauth/authorize` (no slash); Instagram's AASA excludes only `/oauth/authorize/*`, so the bare path falls to its `/*` and opens the app. Fixed in #12690 (trailing slash). Native connect uses ASWebAuthenticationSession and was never affected, so "connect from the app's Connected Accounts" is the workaround.
+- Funnel query: decode `creator_social_oauth_states.signed_state` (base64 JSON, part before `.`) and split by `returnTo like '/audience-connect%'`; finished = `consumed_at` set. 11-23..11-30: 66/332 (19%) vs ~40% elsewhere.
+- SideChat only answers comments left after it was switched on (`pass.usecase.ts:112`, `message-trigger.usecase.ts:77`). No per-creator "SideChat live" view exists in the brand app (11-30).
+- Scope: Mode Mobile runs campaigns on several company ids (R0g337…, PBhTrw…, BLR4…); the channel's saved scope covers only one, and the watcher refuses replies stating another's data. Widening it is Liam's `slack-eyes.mjs --accounts`.
