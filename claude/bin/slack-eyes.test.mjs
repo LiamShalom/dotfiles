@@ -842,7 +842,7 @@ test('the reporter is tagged once per thread: a later reply drops the tag', () =
 })
 
 import { heldPlan } from './slack-eyes.mjs'
-import { accountProblems, accountsPrompt, rememberAccounts, savedAccounts, loadAccounts, autoSavable, foreignHits, scopeFor } from './slack-eyes.mjs'
+import { accountProblems, accountsPrompt, rememberAccounts, mergeForeign, savedAccounts, loadAccounts, autoSavable, foreignHits, scopeFor } from './slack-eyes.mjs'
 import { writeFileSync as writeFile } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -913,6 +913,19 @@ test('the scope is saved per channel and read back', () => {
   assert.deepEqual(savedAccounts('C1', loadAccounts(file)), ['a', 'b'])
   assert.equal(savedAccounts('C2', loadAccounts(file)), null)
   assert.equal(rememberAccounts('C3', [], file, null), null)
+})
+
+// 11-30 bethany: Liam scoped C0CJHAFKX47 to Dr. Melaxin + Espa; the entry saved foreign: null, so every post was refused.
+test('a scope of several accounts keeps the same-named-account lookup', () => {
+  const espa = { name: 'Espa', others: [], terms: [], at: '2026-11-30T19:51:13Z' }
+  const melaxin = { ...MELAXIN, at: '2026-11-30T19:51:16Z' }
+  const merged = mergeForeign(['5dVaH8c7gty7nhDoxczU', 'jZEHC6NwYwRwxUIKn3Fj'], [melaxin, espa])
+  assert.equal(merged.name, 'Dr. Melaxin')
+  assert.deepEqual(merged.others, ['zIpAAE56KOqALXzQTPKg'])
+  assert.deepEqual(merged.terms, MELAXIN.terms)
+  assert.ok(foreignHits('its on for us ugc world', merged).length > 0)
+  assert.equal(mergeForeign(['a', 'b'], [melaxin, null]), null)
+  assert.deepEqual(accountProblems({ status: 'done', reply: 'yes its cumulative', accounts: { channel: ['5dVaH8c7gty7nhDoxczU'], used: ['jZEHC6NwYwRwxUIKn3Fj'] } }, 'C1', ['5dVaH8c7gty7nhDoxczU', 'jZEHC6NwYwRwxUIKn3Fj'], true, merged), [])
 })
 
 test('the result schema requires accounts and the first prompt carries the scope rule', () => {

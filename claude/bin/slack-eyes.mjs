@@ -1015,11 +1015,27 @@ export function computeForeign(id) {
     return null
   }
 }
+// The same-named-account lookup for a scope of one or several accounts: each account's lookup,
+// merged. Ids in the scope are never "other" accounts. Null when any lookup fails, so a post stays refused.
+export function mergeForeign(ids, lookups) {
+  if (!lookups.length || lookups.some((f) => !f)) return null
+  const named = lookups.find((f) => f.others?.length) ?? lookups[0]
+  return {
+    name: named.name,
+    others: [...new Set(lookups.flatMap((f) => f.others ?? []))].filter((id) => !ids.includes(id)),
+    terms: [...new Set(lookups.flatMap((f) => f.terms ?? []))],
+    at: lookups.map((f) => f.at).filter(Boolean).sort()[0],
+  }
+}
+function scopeForeign(ids) {
+  if (!ids.length || ids.some((id) => SPECIAL_SCOPES.includes(id))) return null
+  return mergeForeign(ids, ids.map(computeForeign))
+}
 export function rememberAccounts(channel, accounts, file = ACCOUNTS_FILE, foreign = undefined) {
   const ids = [...new Set((accounts ?? []).filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim()))]
   if (!channel || !ids.length) return null
   const map = loadAccounts(file)
-  const terms = foreign !== undefined ? foreign : ids.length === 1 && !SPECIAL_SCOPES.includes(ids[0]) ? computeForeign(ids[0]) : null
+  const terms = foreign !== undefined ? foreign : scopeForeign(ids)
   map[channel] = { accounts: ids, setAt: new Date().toISOString(), foreign: terms }
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(map, null, 2)}\n`)
@@ -1030,9 +1046,9 @@ export function refreshForeign(channel, file = ACCOUNTS_FILE) {
   let map
   try { map = loadAccounts(file) } catch { return }
   const entry = map[channel]
-  if (!entry || entry.accounts?.length !== 1 || SPECIAL_SCOPES.includes(entry.accounts[0])) return
+  if (!entry?.accounts?.length || entry.accounts.some((id) => SPECIAL_SCOPES.includes(id))) return
   if (entry.foreign?.at && Date.now() - Date.parse(entry.foreign.at) < 86_400_000) return
-  const foreign = computeForeign(entry.accounts[0])
+  const foreign = scopeForeign(entry.accounts)
   if (!foreign) return
   map[channel] = { ...entry, foreign }
   writeFileSync(file, `${JSON.stringify(map, null, 2)}\n`)
