@@ -626,6 +626,17 @@ test('an answer job gets the answer-only prompt, never the ack line or a fix app
     assert.doesNotMatch(text, /:eyes: is his approval/)
   }
   assert.doesNotMatch(prompt({ ...hit, kind: 'eyes' }, 'https://x/p7'), /answer-only/)
+  const headless = prompt(hit, 'https://x/p7', true)
+  assert.doesNotMatch(headless, /found it, fixing" update \(skill step 4\)/)
+  assert.doesNotMatch(headless, /account or data actions yourself/)
+})
+
+import { boardKindNotes, EYES_UPGRADE_NOTE } from './slack-eyes.mjs'
+
+test('board prompts keep an answer job answer-only, and carry the :eyes: lift once it is set', () => {
+  assert.ok(boardKindNotes({ hit: { kind: 'answer' } }).includes(ANSWER_NOTE))
+  assert.ok(boardKindNotes({ hit: { kind: 'eyes' }, eyesNote: true }).includes(EYES_UPGRADE_NOTE))
+  assert.equal(boardKindNotes({ hit: { kind: 'eyes' } }), '')
 })
 
 test('a request has its own key, so a :saluting_face: after an :eyes: on one message is new work', () => {

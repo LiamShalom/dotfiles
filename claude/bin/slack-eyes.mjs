@@ -492,10 +492,15 @@ export const requestRowAfter = (job, messages) => (messages.some((m) => !isClosi
 // A request chat whose first start may or may not have taken (the start timed out after the chat began).
 export const requestRetryPrompt = (job) => `The watcher could not confirm that this request chat started, so it is sending the request again. If you already started on it (the thread, a branch or a PR shows it), carry on from there without repeating a step or a reply. If not, start now:\n\n${requestPrompt(job.hit, job.permalink)}`
 
+// The headless notes for an answer job: no interim update, no actions, Opus only for an answer it cannot prove.
+export const ANSWER_HEADLESS_NOTE = 'Do not post in this thread yourself: put your answer, or your question to the reporter, in `reply`. The watcher checks it and posts it as Liam after you return.'
+const ANSWER_SONNET_NOTE = 'This run starts on Sonnet. When you investigated and still cannot prove the answer, do not reply with a guess: return status "needs_opus" with what you found in `summary` and what is left in `question`; the watcher continues this same session on Opus.'
 // A :speech_balloon: job: the whole job, follow-ups included, only answers.
 export const ANSWER_NOTE = `This is an answer-only job (Liam's :${ANSWER_EMOJI}:): the message is a question, and the answer is all it needs. Look things up as the skill says (thread, data, logs, code), read-only. Do not change code, data, settings or accounts, do not open a PR, and post no "looking into it" or "found it, fixing" update: the answer is the only post. If the answer is that something is broken or needs a change on our side, say so plainly in the answer without promising a fix or a date, and say it in \`summary\` too. This overrides any step in the skill that changes something, for every turn of this job, until Liam adds :eyes: or :${REQUEST_EMOJI}: to the thread.`
 // The turn after Liam adds :eyes: to a thread whose job was answer-only.
 export const EYES_UPGRADE_NOTE = 'Liam has now added :eyes: to this thread. The job is no longer answer-only: follow the slack-eyes skill in full from here (fix, repair or change what the thread needs, under what :eyes: approves). The watcher posted an ack in the thread for it.'
+// What a board prompt adds for the job's kind: the answer-only limit, or the lifted limit (sent once).
+export const boardKindNotes = (job) => job.eyesNote ? `\n\n${EYES_UPGRADE_NOTE}` : job.hit?.kind === 'answer' ? `\n\n${ANSWER_NOTE}` : ''
 
 export const prompt = (hit, permalink, headless = true, others = '') => hit.kind === 'request' ? requestPrompt(hit, permalink, others) : `Liam put :${hit.kind === 'answer' ? ANSWER_EMOJI : 'eyes'}: on this Slack message:
 
@@ -515,7 +520,7 @@ Reporter to tag (only in a reply that gives the fix or answer, or asks them for 
 Job key: ${hit.key}${accountsNote(hit.channel)}${others}
 
 ${headless
-    ? `This run is headless: it is not on Session Board, and nobody sees it until it ends. Work without asking. When the skill says to hold something for Liam, stop there and return status "needs_liam" with your question; the watcher then puts this session on Session Board for him. When you need more context from the reporter, put one question in \`reply\` and return "needs_reporter"; the watcher posts it and resumes you with their answer. ${HEADLESS_REPLY_NOTE} ${followNote(hit.key)} ${SONNET_NOTE}`
+    ? `This run is headless: it is not on Session Board, and nobody sees it until it ends. Work without asking. When the skill says to hold something for Liam, stop there and return status "needs_liam" with your question; the watcher then puts this session on Session Board for him. When you need more context from the reporter, put one question in \`reply\` and return "needs_reporter"; the watcher posts it and resumes you with their answer. ${hit.kind === "answer" ? ANSWER_HEADLESS_NOTE : HEADLESS_REPLY_NOTE} ${followNote(hit.key)} ${hit.kind === "answer" ? ANSWER_SONNET_NOTE : SONNET_NOTE}`
     : `This session is on Liam's Session Board. Work without asking; when the skill says to hold something for Liam, end your turn on the question. ${boardListNote(hit.key)}`} ${hit.kind === 'answer' ? `Liam's :${ANSWER_EMOJI}: approves only the read-only lookups and the one answer.` : "Liam's :eyes: is his approval for the steps the slack-eyes skill lists, and only those."}`
 
 // A Session Board session keeps its own row in Liam's "Eyes triage" list.
@@ -891,11 +896,11 @@ function handOff(file, { reason, failure, question, summary, raised }) {
   }
   try {
     const job = readJob(file)
-    const name = job.name || sessionName(job.hit.text)
+    const name = job.name || sessionName(job.hit.text, job.hit.kind)
     const tries = (job.boardTries ?? 0) + 1
     const raise = reason === 'raised' ? raised ?? job.raised ?? {} : null
     // A :saluting_face: on this job's thread: the next board prompt says to build it.
-    const note = job.requestNote ? `\n\n${requestNotePrompt(job)}` : ''
+    const note = `${job.requestNote ? `\n\n${requestNotePrompt(job)}` : ''}${boardKindNotes(job)}`
     try {
       let id
       try {
@@ -906,12 +911,12 @@ function handOff(file, { reason, failure, question, summary, raised }) {
         id = toBoard(name, ['--resume', job.sessionId, `${text}${otherThreadsNote(job)}${note}`])
       } catch (error) {
         if (!/no conversation|not found|no session/i.test(String(error.message))) throw error
-        id = toBoard(name, ['--session-id', job.sessionId, isNativeRequest(job) ? `${prompt(job.hit, job.permalink, false)}${readLearning()}${note}` : `${prompt({ ...job.hit, kind: 'eyes' }, job.permalink, false)}${readLearning()}\n\nA headless run of this job stopped before it saved anything (${failure || 'no result'}). Check the thread first: the watcher already posted the first reply.${note}`])
+        id = toBoard(name, ['--session-id', job.sessionId, isNativeRequest(job) ? `${prompt(job.hit, job.permalink, false)}${readLearning()}${note}` : `${prompt({ ...job.hit, kind: job.hit.kind === 'answer' ? 'answer' : 'eyes' }, job.permalink, false)}${readLearning()}\n\nA headless run of this job stopped before it saved anything (${failure || 'no result'}). Check the thread first${job.hit.kind === 'answer' ? '' : ': the watcher already posted the first reply'}.${note}`])
       }
       // An earlier board chat of this job (one that was deleted, or a raise of a finished job) still counts for archiving.
       const formerBoardIds = [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter((b) => b && b !== id)
       // Only the note this prompt carried is cleared: one written meanwhile goes on the next poll.
-      updateJob(file, { status: 'on_board', reason, boardId: id, formerBoardIds, boardTries: tries, raise: null, raised: null, unpostedReply: null, requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote) })
+      updateJob(file, { status: 'on_board', reason, boardId: id, formerBoardIds, boardTries: tries, raise: null, raised: null, unpostedReply: null, requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
       log('to_board', { key: job.hit.key, name, reason, failure, id, summary })
     } catch (error) {
       const final = tries >= MAX_BOARD_TRIES
@@ -1172,7 +1177,8 @@ export function loomNote(text, read = (id) => execFileSync(join(homedir(), '.cla
 function headlessTurn(job, messages, text, draft = '') {
   if (raiseAsked(job)) return { out: null, failure: null, raised: true, ran: false }
   // The first headless turn after Liam moved the job off the board says so.
-  const lowered = `${job.eyesNote ? `${EYES_UPGRADE_NOTE}\n\n` : ''}${job.lowered ? `${loweredPrompt(job.lowered)}${job.requestNote ? `\n\n${requestNotePrompt(job)}` : ''}\n\n` : ''}`
+  // Every later turn of an answer job (follow-ups, Opus, checks) restates the limit over the generic notes.
+  const lowered = `${job.eyesNote ? `${EYES_UPGRADE_NOTE}\n\n` : ''}${job.hit.kind === 'answer' && (text || messages) ? `${ANSWER_NOTE}\n\n` : ''}${job.lowered ? `${loweredPrompt(job.lowered)}${job.requestNote ? `\n\n${requestNotePrompt(job)}` : ''}\n\n` : ''}`
   const input = text
     ? ['-p', lowered + text, '--resume', job.sessionId]
     : messages
@@ -1255,7 +1261,7 @@ async function runJob(file) {
     log('run_started', { key: job.hit.key, sessionId: job.sessionId, turn: job.turns, followUps: messages?.length ?? 0 })
     turn = headlessTurn(job, messages, null, draft)
     if (job.lowered) job = updateJob(file, (current) => ({ lowered: null, requestNote: noteAfterSend(current.requestNote, job.requestNote) }))
-    if (job.eyesNote) job = updateJob(file, { eyesNote: null })
+    if (job.eyesNote && turn.ran) job = updateJob(file, { eyesNote: null })
     // Raised before this turn started: its thread messages go to the board chat instead.
     if (turn.raised && !turn.ran) unsent = messages
     // Checks on the result, re-run after every extra turn they cause; each extra prompt at most once.
@@ -1371,6 +1377,14 @@ async function runJob(file) {
       }
     }
     unseen = fresh.length > 0
+    // Liam added :eyes: while this answer-only job ran: one more turn, under the full skill.
+    const lifted = readJob(file).eyesMessage
+    if (lifted && !fresh.length && !turn.raised && !turn.failure && job.turns < MAX_TURNS) {
+      job = updateJob(file, { eyesMessage: null })
+      log('new_context', { key: job.hit.key, messages: 1, draft: Boolean(draft), eyes: true })
+      messages = [lifted]
+      continue
+    }
     if (turn.raised || turn.failure || !fresh.length || job.turns >= MAX_TURNS) break
     log('new_context', { key: job.hit.key, messages: fresh.length, draft: Boolean(draft) })
     messages = fresh
@@ -1504,7 +1518,7 @@ export const boardAgentOf = (job, agents) =>
 function deliverToBoard(file, messages) {
   const job = readJob(file)
   const followUp = messages.length ? boardFollowUpPrompt(messages, job.permalink, job.hit.key) + otherThreadsNote(job) + loomNote(messages.map((m) => m.text).join('\n')) : ''
-  const text = job.requestNote ? [requestNotePrompt(job), followUp].filter(Boolean).join('\n\n') : followUp
+  const text = [job.eyesNote && EYES_UPGRADE_NOTE, job.requestNote && requestNotePrompt(job), followUp].filter(Boolean).join('\n\n')
   const agent = boardAgentOf(job, backgroundAgents())
   const how = boardDelivery(agent)
   if (how === 'resume') {
@@ -1526,7 +1540,7 @@ function deliverToBoard(file, messages) {
     const run = spawnSync('/usr/bin/python3', ['-I', TYPER, CLAUDE, agent.id], { input: text, encoding: 'utf8', timeout: 40_000, env: { ...process.env, PATH: CHILD_PATH } })
     if (run.status !== 0) throw new Error(`typing into ${agent.id} failed: ${(run.stderr || run.error?.message || '').trim().slice(0, 200)}`)
   }
-  if (how === 'resume' || how === 'type') updateJob(file, { requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote) })
+  if (how === 'resume' || how === 'type') updateJob(file, { requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
   return how
 }
 
@@ -1679,6 +1693,8 @@ async function pollRunning() {
     let job
     try { job = readJob(file) } catch { continue }
     if (job.status !== 'running' || job.boardId || !job.sessionId || !(job.pid && alive(job.pid))) continue
+    // An answer-only job posts nothing but its answer: no status replies while it works.
+    if (job.hit?.kind === 'answer') continue
     if (Date.now() - (job.interimPolledAt ?? 0) < 60_000) continue
     // One side session at a time: a second ask waits until the first reply is out.
     if (job.interimRunningSince && Date.now() - job.interimRunningSince < INTERIM_TIMEOUT_MS + 60_000) continue
@@ -2228,9 +2244,13 @@ async function main() {
     }
     // A later :eyes: in the thread posts its own ack; the job keeps every ack's ts.
     if (same && hit.ackTs) updateJob(same, { ackTs: [...(readJob(same).ackTs ?? []), hit.ackTs] })
-    // An :eyes: on an answer-only job's thread lifts the answer-only limit for its next turn on.
+    // An :eyes: on an answer-only job's thread lifts the answer-only limit, and always gets a turn,
+    // even on a message the job already read: a running job gets it after its current turn.
+    let lifted = false
     if (same && hit.kind === 'eyes' && readJob(same).hit.kind === 'answer') {
-      updateJob(same, (now) => ({ hit: { ...now.hit, kind: 'eyes' }, eyesNote: true }))
+      lifted = true
+      const running = ['queued', 'running'].includes(readJob(same).status)
+      updateJob(same, (now) => ({ hit: { ...now.hit, kind: 'eyes' }, eyesNote: true, ...(running && { eyesMessage: { user: hit.author ?? 'unknown', ts: hit.ts, text: hit.text } }) }))
       log('answer_to_eyes', { key: hit.key, job: readJob(same).hit.key })
     }
     const sameJob = same ? readJob(same) : null
@@ -2252,7 +2272,7 @@ async function main() {
     }
     // A message the job's session already has (the poll passed it on, or it was in the thread when
     // the session last read it) is not sent again.
-    const alreadySeen = sameJob && OPEN.includes(sameStatus) &&
+    const alreadySeen = !lifted && sameJob && OPEN.includes(sameStatus) &&
       (Number(hit.ts) <= Number(sameJob.seenTs ?? 0) || (sameJob.undelivered ?? []).some((m) => m.ts === hit.ts))
     if (alreadySeen) {
       log('eyes_already_with_job', { key: hit.key, job: sameJob.hit.key })
