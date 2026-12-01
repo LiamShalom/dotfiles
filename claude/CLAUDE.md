@@ -118,6 +118,15 @@ you made — not a transcript of the code.
   split windows and zoom all land between 1280 and 390, and that range is where my pages break.
   Build so it cannot break: no fixed pixel width on content (`w-full max-w-[420px]`, not
   `w-[420px]`), and container queries for a component in a space that changes width.
+- **Animate new UI so it feels natural.** When you build or change a feature's UI, add motion
+  to its state changes: a modal, menu, panel or row that appears or leaves, a tab or step
+  that switches, an item added or removed, a button press, a value that updates. A screen
+  that jumps from one state to the next feels broken. Use the motion rules that already exist
+  (in the monorepo, `DESIGN_SYSTEM.md` section 12b and its motion constants; on iOS, the
+  app's existing SwiftUI animations) instead of inventing new timings. Keep it short and
+  quiet: no bounce, no looping motion on things that are not live, no animated width,
+  height or margins, and respect reduced motion (`motion-safe:` on web, the system setting on
+  iOS). Check the motion in the browser or simulator, not only the static result.
 - **No explainer notice blocks in product UI.** Never add a box, alert, callout or stack of
   paragraphs that explains how data is scoped, defined or limited: "includes X, excludes Y",
   metric definitions, "timezone is not recorded", "sync does not confirm…", methodology
