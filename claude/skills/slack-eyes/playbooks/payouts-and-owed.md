@@ -225,4 +225,4 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
   (deliberate, #7490). The MCP/Sidekick text "subscription is not active" is `mapEnvelopeError` for any 402
   `subscription_required`. Find the request: logs_search_webapp text=<companyId>, look for `support_override_lapsed`.
   On a $0 plan, contract payouts of owed work still pass (unless `RESTRICT_TRIAL_MONEY_MOVEMENT`); custom amounts,
-  Quick Pay and claim links do not. Paying out a leftover wallet with $0 owed = policy exception: hold for Liam.
+  Quick Pay and claim links do not. Paying out a leftover wallet with $0 owed = policy exception: hold for Liam; once approved, add the id to `PAID_HISTORY_EXEMPT_COMPANY_IDS` in lib/paid-subscription-guard.ts (#12750; opens every money gate, note removal).
