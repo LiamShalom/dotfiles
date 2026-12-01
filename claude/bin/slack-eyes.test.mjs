@@ -608,7 +608,25 @@ test('a request gets the build prompt and a request: board name; :eyes: keeps it
   assert.equal(sessionName(hit.text), 'eyes: can we add a csv export')
 })
 
-import { requestRetryPrompt } from './slack-eyes.mjs'
+import { requestRetryPrompt, ANSWER_EMOJI, ANSWER_NOTE } from './slack-eyes.mjs'
+
+test('a :speech_balloon: is answer-only with its own key; :eyes: and a request beat it', () => {
+  const items = eyesItems([reacted('7.1', ANSWER_EMOJI), reacted('7.2', 'eyes', ANSWER_EMOJI), reacted('7.3', REQUEST_EMOJI, ANSWER_EMOJI)])
+  assert.deepEqual(items.map((i) => [i.key, i.kind]), [['C1:7.1:answer', 'answer'], ['C1:7.2', 'eyes'], ['C1:7.3:request', 'request']])
+  assert.equal(sessionName('how do payouts work', 'answer'), 'answer: how do payouts work')
+})
+
+test('an answer job gets the answer-only prompt, never the ack line or a fix approval', () => {
+  const hit = { kind: 'answer', key: 'C1:7.1:answer', channel: 'C1', ts: '7.1', threadTs: '7.1', author: 'U9', text: 'how do payouts work?' }
+  for (const headless of [true, false]) {
+    const text = prompt(hit, 'https://x/p7', headless)
+    assert.match(text, /^Liam put :speech_balloon:/)
+    assert.ok(text.includes(ANSWER_NOTE))
+    assert.doesNotMatch(text, /taking a look/)
+    assert.doesNotMatch(text, /:eyes: is his approval/)
+  }
+  assert.doesNotMatch(prompt({ ...hit, kind: 'eyes' }, 'https://x/p7'), /answer-only/)
+})
 
 test('a request has its own key, so a :saluting_face: after an :eyes: on one message is new work', () => {
   const [eyes] = eyesItems([reacted('6.6', 'eyes')])
