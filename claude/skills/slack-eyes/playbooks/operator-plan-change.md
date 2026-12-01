@@ -35,6 +35,15 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   clients, grant `free_agency_clients` on the agency company; since #12731 (11-30, triton) free clients work
   while the base trials (`hasRenewingAgencyBase` in `lib/billing/agency-purchase-eligibility.ts`) and the
   add-client modal shows "Create client" instead of checkout.
+- **A free plan for an agency client sub-account** ("put the client on free so they can still see the data",
+  after the agency removed its client plan): the dashboard's complimentary-plan action refuses any company
+  with `parentCompanyId`. Use `setProOverride` in `lib/api/admin/oneoffs/migrate-agency-billing.usecase.ts`
+  (writes a `manual_grants` row, then Firestore `isPro`) with `adminOneoffsData`, from a script with
+  `import './env'` and `PG_ALLOW_PRODUCTION=1`. The app still answers from Postgres `serve_states` until a
+  recompute runs, so call `recomputeSubscriptionSubjects([id])` (`lib/api/cron/subscription-recompute.usecase.ts`)
+  and check that `hasActiveSubscription(id)` returns true. Nothing changes in Stripe. On platform billing
+  (`agencyPlatformBilling`) `freeClientId` does not help: it covers a client only while a client item sits on
+  the base sub. Proven 2026-11-30 (lynx: cloey free plan).
 - **Features** are granted with `scripts/grant-feature.ts` (`PG_ALLOW_PRODUCTION=1`). Run it from an
   up-to-date checkout: an old copy lacks the SideChat → Workflows auto-grant (lead from an earlier run).
 
