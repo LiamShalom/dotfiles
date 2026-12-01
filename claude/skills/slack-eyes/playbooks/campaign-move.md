@@ -49,8 +49,28 @@ stops matching.
 ## What to reply
 
 Name both campaigns, say how many videos are shared and that nothing is paid yet (check 2), and ask which
-campaign she stays on. Mention other creators with the same overlap (check 3). Ending the other contract
-is a customer-data write: use the brand's Remove creator path
-(`removeCreatorFromCompanyCampaigns`, see `campaign-joining.md`) once the brand picks the campaign.
+campaign she stays on. Mention other creators with the same overlap (check 3).
+
+## The repair (done for mpl, 2026-12-01: 6 creators, 1,594 videos)
+
+- Do NOT use `removeCreatorFromCompanyCampaigns`: it ends the creator on EVERY campaign of the company, and
+  every end path keeps earned pay owed by design, so the duplicates would still be paid.
+- Per creator, in a `sideshift-setup` worktree script (`PG_ALLOW_PRODUCTION=1 TZ=UTC npx tsx
+  --conditions=react-server --env-file=.env.local`), dry run first:
+  1. On the contract to drop, exclude the shared posts with `bulkExcludePosts(ctx, body, undefined,
+     { system: true })` (`lib/api/contracts/toggle-exclusion.usecase.ts`): no reason, no creator notice.
+     Each post needs its `paymentPeriod` = its cycle start; compute the cycles once per contract the way
+     `payoutTarget` does (`lib/workflows/engine/actions/high-risk.ts`). ctx = `{mode:'admin', userId:<staff>,
+     companyId, scopes:['*'], ...}` (admin passes `canAccessCompanyCtx`).
+  2. End only that campaign: `removeCreatorFromCampaignByMode(makeDefaultRemoveCreatorPorts(), {mode:
+     'keepPosts', campaignId, userId, companyId, actorUserId, endReasonFields})`
+     (`lib/api/creators/creators-remove-modes.ts`): `expired`, `pauseNewPosts`, no DM.
+  3. Proof: `calculatePendingPayout` per campaign before and after; replica `contracts.status`.
+- A contract with pro rata OFF and a fixed fee still owes the full fee for a cycle with 0 posts
+  (`earnedFraction = 1`, `lib/payouts/cycle-calculator.ts`). After the exclusions, 4 of 6 dropped contracts
+  still showed $1,000. Waiving that is the brand's call (Payouts "Skip cycle"); ask, do not zero it silently.
+- An account only on the dropped contract: look for a pending `handle_requests` row on the kept campaign
+  (`person_id`, `campaign_id`) before filing one; `createHandleRequest` refuses a duplicate pending one.
+  Approve it with `approveHandleRequestCore`.
 Wasted earlier: a first overlap query used a `platform` column that does not exist; list columns from
 `information_schema.columns` first.
