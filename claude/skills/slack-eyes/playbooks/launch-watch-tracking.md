@@ -90,6 +90,20 @@ summaries: each has a `workflow_engine_runs` row with `outcome = 'fired'`.
    with `npx vercel inspect <target_url> --scope side-shift`, then prove the result in the data. For
    the workflow fix that was the new cursor row in `workflow_engine_cursors` and a 0 count.
 
+## "Tracking broken": DB writes with no success event
+
+Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
+- Read the write rows' `created_by` / `written_by_kind` and the writer's PostHog session around each `created_at`. If the
+  screen's `*_viewed` event is missing, or the browser sat on another page (`/admin`), the write came from an agent or a
+  script, not the UI. Two writes 3 s apart are never a person filling a form.
+- Then save once through the real UI on prod as the test account and query PostHog by `distinct_id`. Browser events
+  land about a minute late: query again before you decide one is missing. A hooked `window.fetch` does not see
+  posthog-js requests.
+- Test agency `liam-test-agency-20260917`: member `liam+pr7474-member@sideshift.app` (Admin, password `sideshift`)
+  signs in with the password form in an isolated context. It has no money rights on the clients, so every billing
+  write gets 403 "You need permission to move funds…" (a `save_failed`); Statement → Download CSV is the tracked
+  action that succeeds (`saved`, action `statement_csv`).
+
 ## Reply
 
 The alert is a bot post. If Liam answered it in the thread ("ill take a look"), close it with one untagged
