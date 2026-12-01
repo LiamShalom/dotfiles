@@ -21,10 +21,10 @@ here no longer matches, fix this file (step 7 of the skill).
 - A tap goes to the product URL with bio UTMs. When the URL is on one of the brand's connected stores, the
   creator's `ss` tracking code is added (`outboundUrl`). A failed code lookup still sends the tap, without
   the code (log event `bio_link_tracking_code_failed`).
-- A brand can also run its own bio-link host. Melaxin does: a Vercel page
-  `sideshift-melaxin-bio-links.vercel.app/p/<campaign slug>/` lists each creator's links as
-  `melaxin.shop/<id>/ig` and `melaxin.shop/<id>/tt`. Those pages are not SideShift's `/b/` route: look at
-  the host in the screenshot before you search SideShift code.
+- `melaxin.shop` IS served by SideShift: `lib/white-label/host-routing.ts` `BIO_LINK_HOSTS` rewrites
+  `melaxin.shop/<creator>[/<code>]` to `/b/dr-melaxin/<creator>/<code>` and serves the brand's static site
+  (`public/melaxin-shop/`) on `/`, `/us`, `/uk`, `/tiktok`. Creator slugs there look like `m-<handle>`.
+  Since #12853 a website-mode link answers 200 with a meta refresh (`BioLinkRedirect`), not `redirect()`.
 
 ## Symptom to cause to proof
 
@@ -32,6 +32,7 @@ here no longer matches, fix this file (step 7 of the skill).
 |---|---|---|
 | Link shows 3 products the creator did not order, or the wrong ones | No pick and no assigned products, so the catalog fallback shows; or a new store product was never assigned | `commerce_campaign_products` rows for the campaign; the campaign's bio-link setting `productIds` |
 | New product missing | Catalog not synced or product not assigned to the campaign | Run the store catalog sync, then assign the product to the campaign |
+| melaxin.shop link sometimes lands on `melaxin.shop/signup?returnTo=/uk…` with SideShift's 404 "This page had a bad hook" | Fixed in #12853 (dr melaxin, 2026-12-01). The `/b/` page streams, so `redirect()` came back as `NEXT_REDIRECT` inside a 200 body, and the app router followed it in-page. A same-host target (`/uk`) fetched as RSC matches the business `[...catchAll]` page, and ProtectedRoutes sends signed-out visitors to `/signup`, which is a creator slug on that host, so the 404 | Prod repro: on any Next page on melaxin.shop, `window.next.router.replace('/uk')` lands on `/signup?returnTo=…`. `curl -H 'RSC: 1' https://melaxin.shop/uk` shows `x-matched-path: /[...catchAll].rsc`. The proxy cannot see the `rsc` header: Next strips flight headers before middleware |
 | "This page couldn't load" in Instagram's in-app browser | Not proven for any case yet. On 2026-11-20 (melaxin) every melaxin.shop URL returned 200 in under 1 s with an Instagram iPhone user agent, so it could not be reproduced | see checks |
 
 ## Checks
