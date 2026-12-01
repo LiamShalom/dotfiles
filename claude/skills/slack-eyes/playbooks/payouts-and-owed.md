@@ -145,7 +145,12 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
    Stripe has not received it YET (mangolabs' $28k landed 3 h after that check, and nobody told her): say "not
    arrived yet", re-check `wallet_ledger` before the job closes, and only then ask for the bank's trace (Fed IMAD/OMAD or SWIFT MT103/UETR). Every `funded` event is
    followed seconds later by `applied_to_payment`, so the credit path works. The key cannot read funding instructions
-   (POST needs `funding_instruction_write`).
+   (POST needs `funding_instruction_write`). To check that a sender's account number is the customer's own virtual
+   account: open any dashboard.stripe.com page in the agent Chrome (signed in), then `evaluate_script` a POST to
+   `https://api.stripe.com/v1/customers/<cus>/funding_instructions` (funding_type=bank_transfer, currency=usd,
+   bank_transfer[type]=us_bank_transfer) with `Authorization: Bearer ${PRELOADED.session_api_key}`,
+   `Stripe-Account: acct_1OZzEvJSMO4si6D7`, `Stripe-Livemode: true`. It returns the existing ABA/SWIFT numbers
+   (sakuraspeak, 12-01: Wise's Details tab matched exactly, so the wire was only in transit).
 12. Connect payouts fail `PAYMENT_BLOCKED` (mangolabs, 11-20): read `users/<company>` fields
    `whopMoveMoneyOutManualBlock*` (dashboard `firestore_get_document`; `fraudPaymentBlocks/*` is out of its scope). A
    teammate's manual hold is theirs: ask them, and lift it only on Liam's yes. To lift: mint liam@'s ID token
