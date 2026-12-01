@@ -279,12 +279,15 @@ export function acksFromVoice(text, kind = 'eyes') {
 
 // :eyes: = triage (diagnose, fix, answer), run headless. :saluting_face: = a request Liam wants built:
 // the ack promises the work, and the job starts on Session Board, since a feature usually ends on
-// his approval (a UI page or a large-feature merge). :speech_balloon: = a question to answer only:
+// his approval (a UI page or a large-feature merge). :+1: = a question to answer only:
 // no ack, no fix, no change, just the answer when it is ready. Request beats :eyes: beats answer.
 export const REQUEST_EMOJI = 'saluting_face'
-export const ANSWER_EMOJI = 'speech_balloon'
+export const ANSWER_EMOJI = '+1'
 export const KINDS = ['eyes', 'request', 'answer']
-const liamReacted = (item, name) => (item.message.reactions ?? []).some((r) => r.name === name && r.users?.includes(LIAM))
+// The answer emoji is part of its tag, so a new emoji re-marks Liam's existing reactions of it as seen.
+export const baselineTag = (kind) => kind === 'answer' ? `answer:${ANSWER_EMOJI}` : kind
+// A skin tone comes as "+1::skin-tone-2".
+const liamReacted = (item, name) => (item.message.reactions ?? []).some((r) => (r.name === name || r.name?.startsWith(`${name}::`)) && r.users?.includes(LIAM))
 const kindOf = (item) => liamReacted(item, REQUEST_EMOJI) ? 'request' : liamReacted(item, 'eyes') ? 'eyes' : liamReacted(item, ANSWER_EMOJI) ? 'answer' : null
 export function eyesItems(items) {
   return items
@@ -737,7 +740,7 @@ export function thanksReactions(thread, after, reporter) {
   return [...latest.values()]
     .filter((m) => isClosing(m.text))
     .filter((m) => !(thread.find((t) => t.ts === m.ts)?.reactions ?? []).some((r) => r.users?.includes(LIAM)))
-    .map((m) => ({ ts: m.ts, name: /\b(thanks?|thank you|thx|ty|tysm|appreciate[sd]?|works now|perfect)\b/i.test(m.text) ? 'raised_hands' : '+1' }))
+    .map((m) => ({ ts: m.ts, name: /\b(thanks?|thank you|thx|ty|tysm|appreciate[sd]?|works now|perfect)\b/i.test(m.text) ? 'raised_hands' : 'ok_hand' }))
 }
 
 async function reactToThanks(job, thread, after) {
@@ -2181,16 +2184,16 @@ async function main() {
   // First run (or --baseline): everything already reacted to is old. Only new :eyes: start work.
   if (!state || args.has('--baseline')) {
     const items = await allEyes()
-    state = { seen: [...new Set([...(state?.seen ?? []), ...items.map((i) => i.key)])], lastAck: state?.lastAck ?? null, kinds: KINDS }
+    state = { seen: [...new Set([...(state?.seen ?? []), ...items.map((i) => i.key)])], lastAck: state?.lastAck ?? null, kinds: KINDS.map(baselineTag) }
     if (!dryRun) writeState(state)
     log('baseline', { marked: items.length })
     return
   }
   // A newly added emoji kind: Liam's existing reactions of that kind are old, not new work.
-  const missing = KINDS.filter((kind) => !(state.kinds ?? ['eyes', 'request']).includes(kind))
+  const missing = KINDS.filter((kind) => !(state.kinds ?? ['eyes', 'request']).includes(baselineTag(kind)))
   if (missing.length) {
     const items = (await allEyes()).filter((i) => missing.includes(i.kind))
-    state = { ...state, seen: [...new Set([...state.seen, ...items.map((i) => i.key)])], kinds: KINDS }
+    state = { ...state, seen: [...new Set([...state.seen, ...items.map((i) => i.key)])], kinds: KINDS.map(baselineTag) }
     if (!dryRun) writeState(state)
     log('baseline_kinds', { kinds: missing, marked: items.length })
     if (dryRun) return

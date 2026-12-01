@@ -209,10 +209,10 @@ test('a raise before a queued turn hands its unsent thread messages to the board
   assert.doesNotMatch(text, /stopped your headless turn/)
 })
 
-test('thanksReactions: a thanks gets raised_hands, a "got it" gets +1, from the newest post per person', () => {
+test('thanksReactions: a thanks gets raised_hands, a "got it" gets ok_hand (never +1, which starts an answer job), from the newest post per person', () => {
   const thread = [eyes, liam('101.0', 'fixed, try again'), person('102.0', 'still broken'), person('103.0', 'works now, thanks'), person('104.0', 'got it', 'U0OTHER0001')]
   const other = { ...thread[4], user_team: 'T0697U57YTY' }
-  assert.deepEqual(thanksReactions([...thread.slice(0, 4), other], '100.0', REPORTER), [{ ts: '103.0', name: 'raised_hands' }, { ts: '104.0', name: '+1' }])
+  assert.deepEqual(thanksReactions([...thread.slice(0, 4), other], '100.0', REPORTER), [{ ts: '103.0', name: 'raised_hands' }, { ts: '104.0', name: 'ok_hand' }])
 })
 
 test('thanksReactions: nothing for a question, a complaint, Liam, or a message Liam already reacted to', () => {
@@ -610,17 +610,19 @@ test('a request gets the build prompt and a request: board name; :eyes: keeps it
 
 import { requestRetryPrompt, ANSWER_EMOJI, ANSWER_NOTE } from './slack-eyes.mjs'
 
-test('a :speech_balloon: is answer-only with its own key; :eyes: and a request beat it', () => {
+test('a :+1: (any skin tone) is answer-only with its own key; :eyes: and a request beat it', () => {
   const items = eyesItems([reacted('7.1', ANSWER_EMOJI), reacted('7.2', 'eyes', ANSWER_EMOJI), reacted('7.3', REQUEST_EMOJI, ANSWER_EMOJI)])
   assert.deepEqual(items.map((i) => [i.key, i.kind]), [['C1:7.1:answer', 'answer'], ['C1:7.2', 'eyes'], ['C1:7.3:request', 'request']])
   assert.equal(sessionName('how do payouts work', 'answer'), 'answer: how do payouts work')
+  const [toned] = eyesItems([{ ...reacted('7.4'), message: { ...reacted('7.4').message, reactions: [{ name: '+1::skin-tone-3', users: ['U0B78R52DFT'] }] } }])
+  assert.equal(toned.kind, 'answer')
 })
 
 test('an answer job gets the answer-only prompt, never the ack line or a fix approval', () => {
   const hit = { kind: 'answer', key: 'C1:7.1:answer', channel: 'C1', ts: '7.1', threadTs: '7.1', author: 'U9', text: 'how do payouts work?' }
   for (const headless of [true, false]) {
     const text = prompt(hit, 'https://x/p7', headless)
-    assert.match(text, /^Liam put :speech_balloon:/)
+    assert.match(text, /^Liam put :\+1:/)
     assert.ok(text.includes(ANSWER_NOTE))
     assert.doesNotMatch(text, /taking a look/)
     assert.doesNotMatch(text, /:eyes: is his approval/)
