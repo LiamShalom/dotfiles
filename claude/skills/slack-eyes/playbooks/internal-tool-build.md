@@ -70,8 +70,13 @@ Edit when they must change tags) → Invite. The row shows "Invitation pending" 
   A trial's first payment is a subscription_cycle invoice.
 - The export ran as a tsx script from the main checkout (`--conditions=sideshift-src`, both env files
   sourced, `env -u STRIPE_SECRET_KEY`), with `getReplicaSql()` from `@sideshiftapp/data-repos`.
-- slack-as-liam refuses posts and uploads in C09BUS9AGRZ (shared channel, no account scope, "internal"
-  refused): Liam posts the files himself.
+- **Refresh ("send me an up to date Stripe CSV", 12-01):** Liam already chose the format (hashed emails,
+  two files). Rerun `playbooks/scripts/stripe-agency-export.ts` and post it; no hold needed. Copy the script
+  into `$CLAUDE_JOB_DIR/tmp/stripe/`, symlink the monorepo's `node_modules` next to it (else MODULE_NOT_FOUND),
+  then from the main checkout: `env -u STRIPE_SECRET_KEY bash -c 'set -a; . ./.env.local; . ~/.config/sideshift/env.local;
+  set +a; npx tsx --conditions=sideshift-src <script> <outdir>'`. About 1 minute. Prints row counts.
+- C09BUS9AGRZ now has account scope jLwpXGM8tFvqW7aFZa5N: `ACCOUNTS=none slack-as-liam upload C09BUS9AGRZ <csv> "" <thread_ts>`
+  works (12-01). Post the tagged reply first, then each file.
 
 ## An admin or dashboard tool
 
