@@ -46,6 +46,23 @@ stops matching.
    where ca.company_id = '<company id>' and c.status = 'active' group by 1 having count(*) > 1;
    ```
 
+## Re-added creator shows old, already-paid cycles (parrot: paid cycles show as owed, 2026-12-01)
+
+- A brand that ends a contract and re-invites the creator (not the move modal, which defaults the payout
+  start to today) gets a new contract with no `payout_starts_at`. Its posts count from the campaign's
+  payout start / start (`postsCountFrom`, `set-payout-start.usecase.ts`), so the creator's whole history
+  is backfilled into `contract_posts` and priced again, cycle 1 from the campaign start.
+- Proof: per post on the new contract, `exists payout_line_items where contract_id = <old contract> and
+  platform_post_id = ...`, split by `uploaded_at` (all before the end date paid, all after unpaid). The
+  old ledger ids encode the cycle start: `payout_<contract>_<startMs>_<cents>`.
+- Repair: `applyContractPayoutStart` (dry run, then write) with the day after the last paid upload; it
+  records the terms version and refuses a date that reaches paid work. `calculatePendingPayout` before
+  and after (parrot: $10,591.88 -> $107.92).
+- Class check: active non-ghost contracts with `payout_starts_at` null whose unpaid posts have
+  `payout_line_items` on another contract of the company; skip `ghost-` contractors (Flight School
+  ghost rows match but pay nothing). Ask the brand before changing other creators: a fixed fee's
+  first cycle on the new campaign may be intended.
+
 ## What to reply
 
 Name both campaigns, say how many videos are shared and that nothing is paid yet (check 2), and ask which
