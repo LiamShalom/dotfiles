@@ -66,9 +66,14 @@ campaign she stays on. Mention other creators with the same overlap (check 3).
      'keepPosts', campaignId, userId, companyId, actorUserId, endReasonFields})`
      (`lib/api/creators/creators-remove-modes.ts`): `expired`, `pauseNewPosts`, no DM.
   3. Proof: `calculatePendingPayout` per campaign before and after; replica `contracts.status`.
-- A contract with pro rata OFF and a fixed fee still owes the full fee for a cycle with 0 posts
-  (`earnedFraction = 1`, `lib/payouts/cycle-calculator.ts`). After the exclusions, 4 of 6 dropped contracts
-  still showed $1,000. Waiving that is the brand's call (Payouts "Skip cycle"); ask, do not zero it silently.
+- A fixed fee with pro rata OFF prices an OPEN cycle at the full fee even with 0 posts (`earnedFraction = 1`,
+  `lib/payouts/cycle-calculator.ts`). After the exclusions, 4 of 6 dropped contracts showed $1,000 because their
+  last cycle ended at 23:59 UTC that day. Re-pricing with `now` = the next day gave $0 for every cycle with no
+  posts left: an ended, empty, non-retainer cycle owes nothing. Test with a `now` override before you skip
+  anything. "Skip cycle" (`ignore-cycle.usecase.ts`) on a cycle whose posts are all excluded writes nothing and
+  still answers success, and `deriveCycleStatus` ignores `ignoredCycles` on platform-scoped retainers.
+- A cycle that still holds videos found only on the dropped contract (mpl: 7 Facebook videos) is real pay for
+  that work: ask the brand before removing it.
 - An account only on the dropped contract: look for a pending `handle_requests` row on the kept campaign
   (`person_id`, `campaign_id`) before filing one; `createHandleRequest` refuses a duplicate pending one.
   Approve it with `approveHandleRequestCore`.
