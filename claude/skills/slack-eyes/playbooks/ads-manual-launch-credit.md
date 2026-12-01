@@ -67,3 +67,23 @@ Facts below were proven on 2026-11-19 (pudgy penguins: manual meta ads not credi
   `pending_creator_approval` = Setup's "awaiting approval").
 - Since #11619 (merged 2026-11-22) the picker shows a blue "Partnership" tag on Meta builds for videos whose creator
   approved the ad account, Ready or not. A saved code alone gets no tag: it allows a boost, not run-as.
+
+## Launched videos still "Ready", and whitelist ads that reuse a SideShift upload (jigsaw, 2026-12-01)
+
+- The picker's Launched bucket counts `ad_launches` by `source_platform_post_id` only (`lib/ads/post-status-overlay.ts`,
+  Video Reviews rows keyed by the submission video's post id: the submission id for its first video, `<id>#v2`…).
+  A launch with `source_submission_id` set and an empty post id never counts. Find them:
+  `select company_id, source_platform, count(*) from ad_launches where source_submission_id is not null and coalesce(source_platform_post_id,'')='' group by 1,2`.
+  Snapchat rows there are keyed by asset id by design; leave them. #12786 (12-01) makes new Meta launches record it.
+- Repair: check each submission in Firestore (`videoSubmissions/<id>.videos`) has one video and the row's
+  `creative_source_video_url` is that file (several submissions can share one storage folder), then
+  `adLaunchesData(ctx, companyId).update(id, { sourcePlatformPostId: <submissionId> })`. Prove with
+  `fetchAdPostStatusOverlay(companyId).statuses[<submissionId>].metaLaunches.total > 0`.
+- The same empty post id also hides the upload from the matcher's "launched upload" rule (`listLaunchedAdVideos`): an
+  external ad whose `ad_video_matches.video_ref` equals a SideShift launch's `external_video_id` matches without footage.
+  Hook variants that share body footage get `no_match` (3 of 5 frames) until that rule can see the launch.
+- Re-check chosen ads now (rows wait days): run `runAdVideoMatch({ companyId }, deps)` with `claimDue` wrapped to return
+  only those `ad_video_matches` rows; it records, queues and drains the links. Footage keys fail locally
+  ("Unauthorized" from the key route), so only the launched-upload rule works from a laptop.
+- "Meta gives no readable copy of this video." on a Page-owned video: the reader tried only the first 25 Page tokens
+  of the user's `/me/accounts`; an agency login has 100+. #12857 tries the owner Page (`from` on the video) first.
