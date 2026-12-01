@@ -633,6 +633,14 @@ test('an answer job gets the answer-only prompt, never the ack line or a fix app
 
 import { boardKindNotes, EYES_UPGRADE_NOTE } from './slack-eyes.mjs'
 
+test('Opus and follow-up turns of an answer job never ask for a "found it, fixing" update', () => {
+  const msgs = [{ user: 'U9', ts: '8.1', text: 'and for agencies?' }]
+  assert.doesNotMatch(opusPrompt({ summary: 's', question: 'q' }, 'answer'), /found it, fixing/)
+  assert.doesNotMatch(followUpPrompt(msgs, 'https://x', '', 'answer'), /found it, fixing/)
+  assert.match(opusPrompt({ summary: 's', question: 'q' }), /found it, fixing/)
+  assert.match(followUpPrompt(msgs, 'https://x'), /found it, fixing/)
+})
+
 test('board prompts keep an answer job answer-only, and carry the :eyes: lift once it is set', () => {
   assert.ok(boardKindNotes({ hit: { kind: 'answer' } }).includes(ANSWER_NOTE))
   assert.ok(boardKindNotes({ hit: { kind: 'eyes' }, eyesNote: true }).includes(EYES_UPGRADE_NOTE))
