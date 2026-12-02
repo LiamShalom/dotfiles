@@ -38,6 +38,15 @@ Facts below were checked on `origin/main` on 2026-11-23. If a file no longer mat
 | Key made by a member | Scopes are capped by that member's permissions | `constrainScopes` in the usecase |
 | Admin sees no "API & MCP" tab / cannot create a key | Seat has `permissions.scopes` without `settings:read` (tab) / `settings:write` (create). Role Admin does not help once `scopes` exists | `lib/team-permissions.ts` `SETTINGS_SCOPES.apis`; `lib/api/oauth/management-access.usecase.ts` `privilegedMember`. Fix: internal-dashboard `update_team_member_scopes` add both (cronos: platform api key access, 11-29) |
 
+## Not an API key: "Download Failed - insufficient_scope" on Payouts › History › Generate Report
+
+A toast with the bare code is a dashboard seat, not a credential. `POST /api/mtd-spending-report` is gated twice:
+`teamRouteScope` (`lib/api/core/team-route-policy.ts`) and the creator-pay refusal (`financial-privacy.policy.ts`
+`CREATOR_PAY_ROUTES`, needs `payouts:read`). Until PR #13204 the first gate asked `analytics:read`, so an accountant
+seat with only payouts/wallet scopes failed. Read the seats in Firestore `users/<companyId>/members/*` →
+`permissions.scopes`. After #13204: View payouts admits the route; All transactions and the PDF also need `wallet:read`
+(`spending-report.usecase.ts`). The All transactions CSV has a `Creator Country` column (verified, else profile country).
+
 ## What to reply
 
 Short and conditional: where to create the key, that scopes cannot be edited, revoke the old one. Do not claim what the
