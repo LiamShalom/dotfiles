@@ -127,6 +127,12 @@ Never fill the gap with a guess in the reply.
    `referrerHost` `l.instagram.com`. Not caused by the authorize path (closed #11827, slash did not help);
    the iPhone trigger is unproven and needs a real iPhone with Web Inspector. Proven workaround: the same
    link in a desktop browser lands on Instagram's login for app 2292866167786027 with all four scopes.
+   #12690 (live 11-30) moved the authorize URL to `/oauth/authorize/` (excluded in Instagram's AASA, also
+   on Apple's CDN copy); prod returns it (checked 12-02 via `connect/start` as the test creator). Still,
+   goodwatch: instagram connect link fails (12-01) had 5 iPhone creators with 3-7 IG starts each, 0
+   callbacks, and the same app 404, while TikTok/Facebook on the same link finished. App Store 2.30 opens
+   `/audience-connect/*` links from chat in its WKWebView (`ChatURLRoute` → `.webView`, `InAppWebView`
+   allows every navigation). Desktop workaround re-proven 12-02. Which URL opens the app is still unproven.
    Read a screen recording with ffmpeg: frames at `fps=1/2`, tiled `5x2` into one image.
    **A screenshot can be hours old.** Its time may be a reshared one (a screenshot of a screenshot shows
    an inner clock). When a 10-minute window around the Slack post finds nothing, search the requested
