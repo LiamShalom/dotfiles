@@ -268,6 +268,8 @@ buttons around it.
 
 ## What he approved
 
+- 12-02 Connect Stripe / Whop / Hyros / Commas dialog (A the provider's logo tile in the header + the connect modals' numbered steps with an "Open Stripe" button on step 1, permissions under step 2, the key field as step 3, my pick; B the three steps side by side as tiles; C a large logo panel beside the steps): "A". A connect popup reuses the shipped connect-modal kit (logo tile, bold step titles with one grey line, a real button to the provider), not a new layout per provider.
+
 - 12-01 Attribution counting every source (A the ads part drawn inside the funnel's result step so the funnel and the table show one total, my pick; B the funnel stays links only and a "From ads" tile sits beside the result tile; C the funnel stays links only and the sales tile spans the row with a Links · Ads split bar): "B". The funnel is the picture of the link journey only; results that never passed its steps (ads) go in a tile of their own, not into the band, even when that leaves the funnel's goal lower than the table's total. Ads as one more row of the shipped By source table was the same in all three and drew no comment.
 
 - 11-29 ad permission on the Ads table row (A a permission line on every creator ad, B a status beside the name only when the brand must act, C = B plus a live code's end date on its own line; my pick C): "C". A row in a dense table stays quiet until there is something to do, the fix sits in the shipped status popover, and a date goes on its own line rather than squeezing the creator off the meta line (an inline date cut the @handle at 1280).
