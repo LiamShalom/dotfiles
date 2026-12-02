@@ -96,3 +96,21 @@ campaign she stays on. Mention other creators with the same overlap (check 3).
   Approve it with `approveHandleRequestCore`.
 Wasted earlier: a first overlap query used a `platform` column that does not exist; list columns from
 `information_schema.columns` first.
+
+## Move a whole client company to another agency
+
+Use when a teammate asks to move a brand account "into our agency account" (or into another agency). The
+admin switcher's tabs (SideShift / Agencies / Brands) place a company by `parentCompanyId`; SideShift's own
+agency is `PlMGSmHTJOYG9QzdbemHiKgPIJB3` (its clients have email `support+1@sideshift.app`).
+
+- Path: sign in as staff (`~/.claude/bin/agent-signin.mjs --as staff https://app.sideshift.app/admin/agency-billing`),
+  then from that tab POST `/api/admin/migrate-agency-billing` with the Firebase ID token from IndexedDB
+  `firebaseLocalStorageDb` (`stsTokenManager.accessToken`): `get_agency_detail {companyId}`, then
+  `detach_child {childId, purgeAgencyMembers: true}`, then `attach_child {childId, parentId}`. Both re-stamp
+  contracts and programs in the response. Proved 2026-12-02 (pure email: `DL39nk87yTbCN8iSP0It`).
+- Check the Stripe customer after: a unified-billing client stores its agency's customer as its own
+  `stripeCustomerId`. Before #13099 a detach kept it, so the moved client still saw the old agency's saved
+  bank account. Since #13099 detach removes a customer the old agency (or another live company) owns,
+  and attach to a unified agency sets the agency's. Verify with
+  `select id, stripe_customer_id from companies where id = '<child>'` against the new parent's.
+- The internal-dashboard MCP has no detach/attach action; `preview_dashboard_action` needs a human approval card.
