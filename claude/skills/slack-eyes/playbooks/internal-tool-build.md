@@ -77,6 +77,9 @@ Edit when they must change tags) → Invite. The row shows "Invitation pending" 
   set +a; npx tsx --conditions=sideshift-src <script> <outdir>'`. About 1 minute. Prints row counts.
 - C09BUS9AGRZ now has account scope jLwpXGM8tFvqW7aFZa5N: `ACCOUNTS=none slack-as-liam upload C09BUS9AGRZ <csv> "" <thread_ts>`
   works (12-01). Post the tagged reply first, then each file.
+- **"can I also get the paid invoices file?" after both files were posted (12-02):** she had missed the
+  second file post. Rerun the export and repost only that file under an untagged one-liner (the thread
+  already has her tag, so slack-as-liam refuses a second one). No question back needed.
 
 ## An admin or dashboard tool
 
