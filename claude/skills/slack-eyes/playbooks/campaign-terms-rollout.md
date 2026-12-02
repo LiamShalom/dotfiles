@@ -166,7 +166,9 @@ cron renders and DMs; check the job's `status='done'` and `notified_at`.
   `maxPostsPerCycle` and show "Up to N".
 - Paid-ads campaigns hide the Requirements step (`wizardHiddenSteps`), so `requirements.postFrequency` there is a value
   the brand never sees (hundreds of active paid-ads campaigns carry 1, 5, ...). Since PR #13102 the sign screen and the
-  contract cadence line ignore it for paid ads (`shownPostTarget` in `lib/payments/content-terms.ts`).
+  contract cadence line ignore it for per-upload pay (`hidesPostFrequency` / `shownPostTarget` in
+  `lib/payments/content-terms.ts`), keyed on pay type because contract PDF render params carry no campaign type.
+  Prod check: `GET /api/internal/creator/contracts/<id>/pending-details` as the test creator (`schedule.postsPerCycle`).
 - Pay never used it: `requirements.maxPosts` caps paid uploads per cycle (`cycle-calculator.ts`, $0 lines past the cap);
   `postFrequency` only feeds pro rata and the cycle's met/partial status. A monthly schedule (`paymentSchedule: -1`)
   makes the cap per calendar month.
