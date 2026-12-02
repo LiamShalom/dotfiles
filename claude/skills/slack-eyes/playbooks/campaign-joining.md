@@ -306,3 +306,7 @@ campaign whose top tier is a $0 cap (e.g. 1M+ views = $0) got `cpmRate ''` and e
 (`headlineTierCpm` in `components/campaigns/wizard/form-to-backend.ts` skips $0 tiers). Check first:
 `campaigns.payment_structure->'tiers'` for the campaign, and whether its public job (`jobs` where `programId`) has expired.
 Same text for `perPostRate` means a per-post hybrid with a missing base.
+
+## A creator says submissions appeared that she never made
+
+Check `account_switch_events` (replica) for `account_user_id = <creator uid>` first. A `started` row names the SideShift operator (`operator_email`) who switched into the account from the app; `action` rows list every request made in that session (`path` /api/video-submissions/complete, /resubmit). Office IP 38.104.167.241. In iOS PostHog (202481), a second `$device_model` on the account at that IP, next to her own device in another city, is the same session. Proved on weeve: unknown screen recordings (12-02).
