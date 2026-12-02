@@ -293,3 +293,13 @@ payouts", its `contract_posts` stay. The creator gets one summary DM. Delete the
 - The Explore card line "Verified country required · N eligible countries" (`components/jobs/gig-card.tsx`) is static text; clicking it only opens the job window.
 - In the job window (`components/modals/job-detail-modal.tsx`), the apply bar lists countries only to a creator who must verify. Since #13031 an "Eligible countries" card under "What you'll do" (`GigEligibleCountries`, folded `<details>` past 3 countries) shows to eligible or bypassed creators and to a brand's listing preview. The public `/jobs/<id>` page shows the same card to an eligible creator.
 - To see the eligible view on prod as the unverified test creator, navigate with an initScript that patches `fetch` for `/api/internal/creator/residence` to `residenceBypassed: true`. Job ids come from the Explore feed: `/jobs/<campaignId>` is often "Job Not Found".
+
+## Discover "Invite" fails: "fixedAmount and cpmRate must be positive numbers for mixed payment type" (getmypermit, 2026-12-02)
+
+An invite whose campaign has no open public listing creates or reposts a hidden invite-only job
+(`lib/api/recruit/invite-campaigns.usecase.ts` `resolveCampaignInviteJob` -> `upsertJob`), so it runs the job pay
+validator (`lib/api/jobs/schema.ts` `validateJobUpsert`). The job's `cpmRate` came from the TOP tier by `minViews`; a
+campaign whose top tier is a $0 cap (e.g. 1M+ views = $0) got `cpmRate ''` and every invite 400'd. Fixed in #13101
+(`headlineTierCpm` in `components/campaigns/wizard/form-to-backend.ts` skips $0 tiers). Check first:
+`campaigns.payment_structure->'tiers'` for the campaign, and whether its public job (`jobs` where `programId`) has expired.
+Same text for `perPostRate` means a per-post hybrid with a missing base.
