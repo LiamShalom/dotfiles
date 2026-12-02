@@ -158,3 +158,15 @@ cron renders and DMs; check the job's `status='done'` and `notified_at`.
 - Nothing pays by itself on UGC campaigns: automatic pay (`listSwitchedOnCampaigns`) is paid-ads only. Compare what
   comes due with `wallets.balance_cents`.
 - Paydays [1, 31] make a one-day cycle on the 1st. "Start and end of month" means month-end (1st to last day).
+
+## "Posts a cycle" on the sign screen does not match the brand's setting
+
+- The apps' sign screen row "Posts a cycle" (iOS `ContentRequirementsStepView.swift`, Android `ContractTermRows.kt`)
+  reads `schedule.postsPerCycle` from `lib/api/contracts/pending-details.usecase.ts`; when it is null they fall back to
+  `maxPostsPerCycle` and show "Up to N".
+- Paid-ads campaigns hide the Requirements step (`wizardHiddenSteps`), so `requirements.postFrequency` there is a value
+  the brand never sees (hundreds of active paid-ads campaigns carry 1, 5, ...). Since PR #13102 the sign screen and the
+  contract cadence line ignore it for paid ads (`shownPostTarget` in `lib/payments/content-terms.ts`).
+- Pay never used it: `requirements.maxPosts` caps paid uploads per cycle (`cycle-calculator.ts`, $0 lines past the cap);
+  `postFrequency` only feeds pro rata and the cycle's met/partial status. A monthly schedule (`paymentSchedule: -1`)
+  makes the cap per calendar month.
