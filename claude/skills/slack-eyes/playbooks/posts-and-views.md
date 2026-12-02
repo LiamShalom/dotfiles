@@ -166,3 +166,16 @@ with a `search` argument. Find the creator with `find_account` (the contract's `
   campaign's terms (`__tests__/lib/creator/paid-ads-upload-cycle-progress.test.ts`).
 - Not fixed: paid-ads campaigns with `paymentBasis: 'posts'` file uploads under platform `upload` in
   `pure-cycle-generator.ts` `postTargetPlatform`, so their post-count cycles never close.
+
+## Payout approval queue full of already-paid posts (fliki: clear paid posts from review queue, 12-02)
+
+- Turning on "payout approval" (`settings.requireManualApprovalForPayout`) mid-campaign puts every post with no verdict
+  in Video Reviews › Payout approval, cycles already paid included. The queue is `posts.approval_status IS NULL`
+  on the campaign's `contract_posts` rows (`lib/video-reviews/awaiting-approval-pg.ts`).
+- Paid = a `payout_line_items` row for the post joined to a `wallet_ledger` row with status `completed`.
+  Crosspost twins show as `fixed` lines with `crosspost_excluded` and $0: they were in the paid statement too.
+- The gate also drops unapproved posts from cycle math (`filterPostsByApprovalGate`), so approving paid posts
+  restores the pre-gate terms. Leave posts in no payout for the brand to review.
+- No dashboard action approves posts. Repair: a tsx script calling `postsDomainRepo.setApprovalVerdict` +
+  `upsertPosts` with `PG_ALLOW_PRODUCTION=1` and both Cloud SQL names (investigate-slack-issue repair.md);
+  copy in `~/Documents/cs/sideshift/ops-manifests/_approve-paid-posts-fliki.ts`.
