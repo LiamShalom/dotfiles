@@ -9,14 +9,15 @@ Facts checked on origin/main and production on 2026-12-02 (job "hivescales: disc
 ## Check the seat first
 
 - `users/<companyId>/members/<memberId>.campaignIds` set = a campaign-limited seat. For such a seat:
-  - The server drops `hideMessaged`, tags and the hidden view from `/api/recruit/creators`
-    (`lib/api/recruit/students.usecase.ts` ~193-200, `campaignLimitFor`), so other campaigns' creators stay private.
-  - The "Hide Already Messaged" chip is not shown (`components/user-management/filter-panel/sections/quick.tsx`,
-    `companyLists = useCampaignLimit() === null`).
-  - `/api/dms/messaged-user-ids` is not campaign-aware, so the client locks the messaged roster
-    (`hooks/discover/use-recruit-context.ts` `messagedLocked`).
+  - The server drops tags, the hidden view and `hideContracted` from `/api/recruit/creators`
+    (`lib/api/recruit/students.usecase.ts`, `campaignLimitFor`), so other campaigns' creators stay private.
+  - Since #13209 (merged 2026-12-02, Liam asked for it) "Hide Already Messaged" works for limited seats on the
+    seat's own roster: creators in DMs its limit admits plus DMs it wrote in (`getMessagedUserIdsForMember`,
+    `readMessagedCounterpartSourceIds(..., seat)`). `/api/dms/messaged-user-ids` serves that roster too.
   - The composer shows "Your team messaged X before, outside your campaigns" (`use-prior-chat-note.tsx`).
-  - So "no way to filter" is by design for limited seats; a change is Liam's call.
+- Test a limited seat: invite `lsdw.shalom+<tag>@gmail.com` to Dev Testing Don via `POST /api/companies/invite-team`
+  (with `campaignIds` and `discover:read` + `messages:read` scopes), read the link with `agent-mail.mjs list`,
+  accept it signed out in an isolated tab; delete the seat after (`POST /api/delete-member`).
 - Unlimited seats have the chip (Filters → quick section), off by default (`DEFAULT_FILTERS` in discover page.tsx).
 
 ## Did the list reload, or only the scroll?
