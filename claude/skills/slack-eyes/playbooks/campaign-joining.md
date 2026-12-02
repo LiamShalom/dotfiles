@@ -132,7 +132,10 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   (`createCampaignInvite`); redeeming it fails if the link is expired or used up
   (`invite-token-post.usecase.ts`). Accepting a contract on an archived campaign fails: "This campaign
   is no longer available" (`accept.usecase.ts`). Un-archiving restores the contracts the archive ended
-  (`expire_reason` "Campaign archived", `lib/api/contracts/campaign-archive.ts`).
+  (`expire_reason` "Campaign archived", `lib/api/contracts/campaign-archive.ts`). Since #13100
+  (live 2026-12-02), archiving also rejects every pending handle/join request on the campaign
+  (`handle_requests.rejection_reason` "Campaign archived", no creator notice), so they leave Requests.
+  Un-archiving does not reopen them. Campaigns archived before that keep their old pending requests.
 - **Account connect.** The follow-up `/connect/select` adds the account to the campaign it is sent,
   else to the campaign of the same provider's connect that finished in the last 15 minutes
   (`select.usecase.ts`, #10563, live 2026-11-16). A pick of an earlier-connected account with no
