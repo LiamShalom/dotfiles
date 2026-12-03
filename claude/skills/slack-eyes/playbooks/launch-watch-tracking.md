@@ -119,6 +119,14 @@ summaries: each has a `workflow_engine_runs` row with `outcome = 'fired'`.
    with `npx vercel inspect <target_url> --scope side-shift`, then prove the result in the data. For
    the workflow fix that was the new cursor row in `workflow_engine_cursors` and a 0 count.
 
+Agency client billing day 3 (12-03, "7 viewed, 0 saved"): the readout's "none opened a modal" was not provable, because no event
+existed between `agency_client_billing_viewed` and `_saved`, and `raw_session_replay_events` had 0 rows for all 14 sessions.
+`scripts/posthog-q.mjs` is missing from the main checkout: run it from the run's `tree/`. Previews (`*.vercel.app`) send no
+PostHog events, so only a unit test can check a new event before deploy. #13401 put Set up retainer / Add fee buttons in the
+empty row cells and added `agency_client_billing_action_opened` (action, source button|menu). The Retainer column needed
+`minmax(152px,…)`, or at 768-1024 wide the button ran into the next column (the responsive sweep catches it only after the fix:
+measure button right vs cell right).
+
 ## "Tracking broken": DB writes with no success event
 
 Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
