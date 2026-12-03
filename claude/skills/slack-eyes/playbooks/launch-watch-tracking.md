@@ -64,6 +64,16 @@ callback worked for both. #12611 saves the reason in `last_error` and sends `sto
 Reconnect click does not fire `store_connect_started`. Vercel logs older than a day answer ExceedsBillingLimitError,
 and Cloud Logging has no webapp logs, so check today's attempts with `logs_search_webapp` (route `/api/commerce/amazon`).
 
+Ad permission tracker (#12587, day 3, 12-03: "0 brands saw an ending status"): the status logic was right; the brands never
+reached it. Checks: `ad_permission_events` kind `alerted` joined to `ad_identity_bindings` (per-post ends in
+`metadata.tiktokCodeEnds`), then `ad_launch_daily_stats` by day for the item's launches. 3 of 4 alerted codes sat on ads whose
+last spend was 1-3 cents 5-12 days before; the Ads overview hides a non-live permission on an ad with no spend in 7 days
+(`buildLaunchPermissions`), so the `/ads?permission=ending` link showed nothing a day later. The one still spending (NGL) would
+show "ending", but its members opened `/analytics` only (`posthog_person_activity` per member uid from
+`users/<companyId>/members`). The `/analytics` Ads table (`SharedAdsSpendDrillDown`) shows no permission; only `/ads`
+(`AdsSpendDrillDown`) and the post page do. The exposure event had no company: #13350 adds `company_id`. A `ghost-…`
+contractor id passes the ask's "on SideShift" check. PostHog `execute-sql` over events timed out here; per-person reads worked.
+
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
 code is `scripts/lib/launches.mjs` + `launch-runner.mjs` on `origin/main`; the main checkout is stale. To re-run a
 launch from day 0: `node scripts/watches.mjs reopen <slug>` (clears state), delete the old PostHog dashboard, its 4
