@@ -53,7 +53,8 @@ function markFields() {
     const box = el.getBoundingClientRect();
     const style = el.ownerDocument.defaultView.getComputedStyle(el);
     return box.width > 2 && box.height > 2 && style.visibility !== "hidden" && style.display !== "none"
-      && Number(style.opacity) > 0.05 && !el.disabled && !el.readOnly;
+      // Shopify's code box is a transparent input over drawn digit boxes; it is still the field to type into.
+      && (Number(style.opacity) > 0.05 || el.autocomplete === "one-time-code") && !el.disabled && !el.readOnly;
   };
   const skip = new Set(["hidden", "checkbox", "radio", "submit", "button", "image", "file", "range", "color", "date", "search"]);
   const inputs = docs.flatMap((d) => [...d.querySelectorAll("input")]).filter((el) => !skip.has(el.type) && shown(el));
