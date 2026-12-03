@@ -54,6 +54,14 @@ Explore viewers per day. Then non-pool apply-per-explore was 0.25-0.27 on 11-16.
 (#11107 tiers + per-creator Spotlight, then #11510 paid pool). The data cannot split those two PRs. Reversing
 "nothing unpaid fills the row" undoes the approved spec, so that is Liam's call.
 
+Attribution redesign day 3 (12-03, "2 of 278 used a new part"): the exposure counted every tab open, and the sidebar v4
+(#11504, 11-28) made Attribution a nav item, so tab opens jumped from 42 to 101 a day. Split the seen companies with
+`posthog-q.mjs` (`groupUniqArray(company_id)`; the PostHog MCP `execute-sql` timed out three times) against the replica:
+`exists(commerce_stores where company_id=…)`. 253 of 278 had no row, so they saw only the existing "Connect a website"
+`AttributionNoStore` (funnel-view `setup === 'no_site'`). The prompt already existed: it only lacked events. #13354 adds
+`attribution_connect_prompt_viewed`/`_clicked` and moves the watch target to `attribution_funnel_viewed`, min 10.
+`db-q.mjs` from a run's `tree/` fails (no data-repos build): use the replica MCP.
+
 Amazon store launch (11-29, "N of M new Amazon stores stuck pending"): split the pending rows before you believe "the
 redirect is broken". Join `commerce_stores` (platform 'amazon') to `commerce_oauth_states` on `store_id`. An
 unconsumed state with no `credentials_ciphertext` means the brand never came back from Amazon (16 of 22). A row with
