@@ -279,8 +279,8 @@ export function acksFromVoice(text, kind = 'eyes') {
 
 // :eyes: = triage (diagnose, fix, answer), run headless. :saluting_face: = a request Liam wants built:
 // the ack promises the work, and the job starts on Session Board, since a feature usually ends on
-// his approval (a UI page or a large-feature merge). :+1: = a question to answer only:
-// no ack, no fix, no change, just the answer when it is ready. Request beats :eyes: beats answer.
+// his approval (a UI page or a large-feature merge). Request beats :eyes:. :+1: no longer starts a
+// job (Liam turned it off 12/3/26); the answer kind below stays so jobs already open finish.
 export const REQUEST_EMOJI = 'saluting_face'
 export const ANSWER_EMOJI = '+1'
 export const KINDS = ['eyes', 'request', 'answer']
@@ -288,7 +288,7 @@ export const KINDS = ['eyes', 'request', 'answer']
 export const baselineTag = (kind) => kind === 'answer' ? `answer:${ANSWER_EMOJI}` : kind
 // A skin tone comes as "+1::skin-tone-2".
 const liamReacted = (item, name) => (item.message.reactions ?? []).some((r) => (r.name === name || r.name?.startsWith(`${name}::`)) && r.users?.includes(LIAM))
-const kindOf = (item) => liamReacted(item, REQUEST_EMOJI) ? 'request' : liamReacted(item, 'eyes') ? 'eyes' : liamReacted(item, ANSWER_EMOJI) ? 'answer' : null
+const kindOf = (item) => liamReacted(item, REQUEST_EMOJI) ? 'request' : liamReacted(item, 'eyes') ? 'eyes' : null
 export function eyesItems(items) {
   return items
     .filter((item) => item.type === 'message' && item.message?.ts)

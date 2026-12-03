@@ -610,12 +610,11 @@ test('a request gets the build prompt and a request: board name; :eyes: keeps it
 
 import { requestRetryPrompt, ANSWER_EMOJI, ANSWER_NOTE } from './slack-eyes.mjs'
 
-test('a :+1: (any skin tone) is answer-only with its own key; :eyes: and a request beat it', () => {
+test('a :+1: (any skin tone) from Liam starts no job; :eyes: and a request on the same message still do', () => {
   const items = eyesItems([reacted('7.1', ANSWER_EMOJI), reacted('7.2', 'eyes', ANSWER_EMOJI), reacted('7.3', REQUEST_EMOJI, ANSWER_EMOJI)])
-  assert.deepEqual(items.map((i) => [i.key, i.kind]), [['C1:7.1:answer', 'answer'], ['C1:7.2', 'eyes'], ['C1:7.3:request', 'request']])
+  assert.deepEqual(items.map((i) => [i.key, i.kind]), [['C1:7.2', 'eyes'], ['C1:7.3:request', 'request']])
+  assert.deepEqual(eyesItems([{ ...reacted('7.4'), message: { ...reacted('7.4').message, reactions: [{ name: '+1::skin-tone-3', users: ['U0B78R52DFT'] }] } }]), [])
   assert.equal(sessionName('how do payouts work', 'answer'), 'answer: how do payouts work')
-  const [toned] = eyesItems([{ ...reacted('7.4'), message: { ...reacted('7.4').message, reactions: [{ name: '+1::skin-tone-3', users: ['U0B78R52DFT'] }] } }])
-  assert.equal(toned.kind, 'answer')
 })
 
 test('an answer job gets the answer-only prompt, never the ack line or a fix approval', () => {

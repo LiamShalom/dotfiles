@@ -13,12 +13,12 @@ case "${1:-}" in
   *) echo "slack-as-liam: method '${1:-}' is not allowed" >&2; exit 2 ;;
 esac
 
-# Liam's own reactions start slack-eyes jobs (:eyes:, :saluting_face:, :+1:): an agent reacting as him
+# Liam's own reactions start slack-eyes jobs (:eyes:, :saluting_face:): an agent reacting as him
 # with one would start a job on its own. Use :raised_hands: or :ok_hand: instead.
 if [ "$1" = reactions.add ]; then
   for arg in "$@"; do
     case "$arg" in
-      name=eyes|name=:eyes:|name=saluting_face|name=:saluting_face:|name=+1|name=:+1:|name=+1::*|name=thumbsup|name=:thumbsup:|name=thumbsup::*)
+      name=eyes|name=:eyes:|name=saluting_face|name=:saluting_face:)
         echo "slack-as-liam: ${arg#name=} starts a slack-eyes job when it comes from Liam; react with raised_hands or ok_hand instead." >&2
         exit 2 ;;
     esac
