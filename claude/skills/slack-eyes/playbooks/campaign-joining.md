@@ -135,7 +135,9 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   (`expire_reason` "Campaign archived", `lib/api/contracts/campaign-archive.ts`). Since #13100
   (live 2026-12-02), archiving also rejects every pending handle/join request on the campaign
   (`handle_requests.rejection_reason` "Campaign archived", no creator notice), so they leave Requests.
-  Un-archiving does not reopen them. Campaigns archived before that keep their old pending requests.
+  Un-archiving does not reopen them. Since #13340 (live 2026-12-03) the billing/suspension offboarding and
+  archive-all do the same, and the brand archive rejects before its per-contract loop (big archives 504 at 90 s).
+  Old backlog cleared 12-02/03 (`~/Documents/cs/sideshift/ops-manifests/reject-archived-pending-requests-*`).
 - **Account connect.** The follow-up `/connect/select` adds the account to the campaign it is sent,
   else to the campaign of the same provider's connect that finished in the last 15 minutes
   (`select.usecase.ts`, #10563, live 2026-11-16). A pick of an earlier-connected account with no
