@@ -46,6 +46,20 @@ stops matching.
    where ca.company_id = '<company id>' and c.status = 'active' group by 1 having count(*) > 1;
    ```
 
+## Re-added Pay & Cut creator listed twice on one campaign (mise, 2026-12-03)
+
+- Before #12614 (11-30) Pay & Cut turned the contract into a ghost (`expired`, `converted_at` set). A re-add
+  reuses that ghost (`create-batch.usecase.ts` findReusableGhostContract → `convertGhostToCreator`), which
+  until #13403 left it `expired` but payable, unpaused and with no `expiredAt`, so the next add created a
+  second contract on the same campaign and both priced the same posts.
+- Find: `contracts where converted_from_ghost and status='expired' and contractor_id not like 'ghost-%'`
+  plus a second active contract for that contractor and campaign (4 such pairs on 12-03).
+- Repair (dry run first): `calculateContractOwed` on both. If every post the old contract prices is also on
+  the kept one, `bulkExcludePosts(..., { system: true })` on those posts (isPostBased, paymentPeriod = the
+  cycle start), then `endContractsForRemoval` with ONLY the old contract in `v2`: on an expired contract
+  it writes just `pauseNewPosts` and `expiredAt`, with no roster change. Proof: the old contract at $0, and
+  `owed_to_creators` byCampaign halved.
+
 ## Re-added creator shows old, already-paid cycles (parrot: paid cycles show as owed, 2026-12-01)
 
 - A brand that ends a contract and re-invites the creator (not the move modal, which defaults the payout
