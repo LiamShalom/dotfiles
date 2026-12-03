@@ -86,6 +86,7 @@ LINKS=(
 	"claude/bin/agent-login-core.mjs:.claude/bin/agent-login-core.mjs"
 	"claude/bin/agent-login-codex.mjs:.claude/bin/agent-login-codex.mjs"
 	"claude/bin/agent-mail.mjs:.claude/bin/agent-mail.mjs"
+	"claude/bin/mail-watch.mjs:.claude/bin/mail-watch.mjs"
 	"claude/bin/agent-sms.mjs:.claude/bin/agent-sms.mjs"
 	"claude/bin/run-until-done:.claude/bin/run-until-done"
 	"claude/bin/run-until-done.mjs:.claude/bin/run-until-done.mjs"

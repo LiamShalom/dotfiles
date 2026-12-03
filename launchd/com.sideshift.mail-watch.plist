@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces __HOME__ and loads it. See claude/bin/mail-watch.mjs.
+     Pause: touch ~/.claude/state/mail-watch.PAUSED -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.sideshift.mail-watch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>node</string>
+		<string>__HOME__/.claude/bin/mail-watch.mjs</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>__HOME__</string>
+	</dict>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<!-- The check starts a background Claude session when the mail arrives; launchd must not kill it when the check exits. -->
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<!-- Standard, not Background, for the reason given in com.sideshift.slack-eyes.plist: the Claude
+	     daemon and its sessions inherit this class. -->
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.claude/logs/mail-watch.launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.claude/logs/mail-watch.launchd.log</string>
+</dict>
+</plist>

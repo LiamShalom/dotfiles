@@ -56,7 +56,7 @@ function client(address) {
 
 const inboxes = () => (keychainGet(TOKEN_ITEM, "_inboxes") || "").split(",").filter(Boolean);
 
-async function accessToken(address) {
+export async function accessToken(address) {
   const refresh = keychainGet(TOKEN_ITEM, address);
   if (!refresh) throw new Error(`${address} is not connected`);
   const { client_id, client_secret } = client(address);
@@ -69,7 +69,7 @@ async function accessToken(address) {
   return body.access_token;
 }
 
-async function gmail(token, path) {
+export async function gmail(token, path) {
   const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(`Gmail answered ${r.status} for ${path.split("?")[0]}`);
   return r.json();
