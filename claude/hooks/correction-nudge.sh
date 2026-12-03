@@ -60,10 +60,12 @@ fi
 # could be a little better" meant section structure, not item order; "instead of the weird logo
 # lets just call it settings" meant the placeholder logo, not the brand row. The visual-companion
 # step that covers this did not load, so the reminder fires here on every such prompt.
-design_ask='(^|[^a-z])(nav|navbar|sidebar|section|sections|layout|design|logo|icon|menu|group|grouping|sort|structure|header|footer|switcher|inspo|cleaner|option)([^a-z]|$)'
+# 2026-12-03 School: "what happened to the course like snake with modules … having the path was much more
+# interactive" named none of these words; I merged two readings into a hybrid ("not both, wtf").
+design_ask='(^|[^a-z])(nav|navbar|sidebar|section|sections|layout|design|logo|icon|menu|group|grouping|sort|structure|header|footer|switcher|inspo|cleaner|option|screen|screens|page|path|module|modules|ui|old ui|what happened to)([^a-z]|$)'
 if [ ${#prompt} -le 600 ] && [[ $prompt =~ $design_ask ]]; then
   printf '%s\t%s\n' "$(date -u +%FT%TZ)" "${prompt:0:300}" >>"$HOME/.claude/logs/design-feedback-nudge.log"
-  echo "If this is feedback on a design or option you showed: before you change anything, say in one line what this message settles and what it leaves as it was. Keep every earlier decision in every option. If a phrase fits two readings (\"the logo\" = the placeholder image or the whole row; \"sort\" = item order or section structure), ask in one line, or build both and say so. Do not pick one reading silently."
+  echo "If this is feedback on a design or option you showed: before you change anything, say in one line what this message settles and what it leaves as it was. Keep every earlier decision in every option. If a phrase fits two readings (\"the logo\" = the placeholder image or the whole row; \"sort\" = item order or section structure), ask in one line, or build both and say so. Do not pick one reading silently. \"Build both\" means two separate versions he can choose between, never one version that merges the readings. When he asks what happened to something he had before, the default is to bring it back as it was."
 fi
 
 # "Our logo" has several meanings: on 2026-11-23 "update the slack space logo to the current logo"
