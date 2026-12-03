@@ -177,6 +177,10 @@ with a `search` argument. Find the creator with `find_account` (the contract's `
   Crosspost twins show as `fixed` lines with `crosspost_excluded` and $0: they were in the paid statement too.
 - The gate also drops unapproved posts from cycle math (`filterPostsByApprovalGate`), so approving paid posts
   restores the pre-gate terms. Leave posts in no payout for the brand to review.
+- Since #13304 (live 2026-12-02), switching the setting off→on approves those paid posts itself
+  (`lib/payouts/approve-paid-posts.ts`, verdict author `system:paid-before-approval-gate`, large campaigns continue
+  via `POST /api/cron/approve-paid-posts`). Hand repair is only for campaigns gated before that, or a run that logged
+  `approve_paid_posts_incomplete` / `approve_paid_posts_continue_failed`.
 - No dashboard action approves posts. Repair: a tsx script calling `postsDomainRepo.setApprovalVerdict` +
   `upsertPosts` with `PG_ALLOW_PRODUCTION=1` and both Cloud SQL names (investigate-slack-issue repair.md);
   copy in `~/Documents/cs/sideshift/ops-manifests/_approve-paid-posts-fliki.ts`.
