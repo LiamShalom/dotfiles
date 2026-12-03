@@ -133,6 +133,12 @@ Never fill the gap with a guess in the reply.
    callbacks, and the same app 404, while TikTok/Facebook on the same link finished. App Store 2.30 opens
    `/audience-connect/*` links from chat in its WKWebView (`ChatURLRoute` → `.webView`, `InAppWebView`
    allows every navigation). Desktop workaround re-proven 12-02. Which URL opens the app is still unproven.
+   12-03: Liam's iPhone (Instagram app installed) did NOT reproduce it: a real request link from chat in the
+   SideShift app (test creator Iris, liam+tm-tb0ed36-c7@sideshift.app / sideshift, request from Dev Testing
+   Liam) and the raw authorize URL in Safari both stayed on Instagram's web login, no "open app" button. All 5
+   GoodWatch creators connected by 12-03 (Hannah on a Mac, k.sahm1 on iPhone Safari). A test link without
+   `token=` shows no Connect button by design: send a real request (POST /api/analytics/creator-audience/request
+   with `idempotencyKey` in the body) and read the link from `chat.messages`.
    Read a screen recording with ffmpeg: frames at `fps=1/2`, tiled `5x2` into one image.
    **A screenshot can be hours old.** Its time may be a reshared one (a screenshot of a screenshot shows
    an inner clock). When a 10-minute window around the Slack post finds nothing, search the requested
