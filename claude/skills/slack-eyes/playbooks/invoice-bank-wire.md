@@ -70,6 +70,22 @@ could not either time. Run check 1 first.
 - Do not point them to the invoice "Bank wire" option unless check 1 shows a bank currency with a wire rail.
 - Do not explain Whop or Stripe to the customer.
 
+## Wire sent to a Whop-wire invoice, invoice still unpaid (internet people, 12-03)
+
+- Whop-wire invoices: `invoiceWireProvider 'whop'`. Stripe shows nothing for them; do not search Stripe cash balances.
+- Proof the money landed: Whop `GET /api/v1/ledger_accounts/<whop_Id>` (`Api-Version-Date: 2026-08-21`) balance, then
+  sideshift-firestore MCP `whopPaymentExceptions` where `walletIds array-contains <company>` (the dashboard tool refuses
+  this collection). A held `deposit.succeeded` row has `amountUsd`, `lastEventId` (`msg_…`) and the deposit id (`line_…`).
+- Cause before #13404 (merged 12-03): real Whop deposits carry no reference, so `settleWhopInvoiceWireDeposit` never
+  matched (`whopInvoiceWireSettlements` was empty in prod). The sweep key with the raw 205-char deposit id also failed
+  `IDEMPOTENCY_KEY_INVALID`. Since #13404 the matcher reads the account's standing reference from Whop.
+- Settling a held one: production must run it (the local `WHOP_API_KEY` is not prod's; Whop answers "type is required";
+  GCP `WHOP_WEBHOOK_KEY`/`WHOP_API_KEY` are disabled or stale, Vercel hides them). Resend the `msg_…` event from Whop
+  (Developer → Webhooks; the agent Whop login gets "no permission") after the fix is live.
+- 🔴 Never run the sweep locally to "try": a failed attempt writes `whopWalletTransferOperations/wwt_…` status `failed`
+  with the SAME key prod will use, and prod then refuses with `IDEMPOTENCY_KEY_FAILED`. If it happened, delete that
+  failed doc (no `transferId`, Whop balance unchanged) before the resend.
+
 ## Open gap (not fixed as of 11-19)
 
 The create-invoice modal (`components/modals/create-invoice-modal.tsx`, "Bank wire (account & routing)")
