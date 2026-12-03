@@ -88,7 +88,9 @@ campaigns were `archived` 11-24 (Firestore `programs/<id>.status`) but the listi
 `jobApplyErrors` `job_not_open` (Firestore, query by `jobId`; 4,787 on one listing). `gig_apply_started` fires before every gate
 (`job-detail-modal.tsx`). Without those listings the rate held 0.59-0.62. Repost/unarchive never checked campaign status: #13402.
 Live listings on archived campaigns (replica: `jobs` join `campaigns` on `program_id`, `posting_status='completed'`, not expired) were
-closed with `archiveCampaignListings` (manifest `~/Documents/cs/sideshift/ops-manifests/2026-12-03-archive-listings-of-archived-campaigns.*`).
+closed with `archiveCampaignListings` (manifest `~/Documents/cs/sideshift/ops-manifests/2026-12-03-archive-listings-of-archived-campaigns.*`),
+but one agency's automation unarchived 21 of them 3 min later (Firestore `auditLogs/<companyId>/events`, action `job.unarchived`;
+the PG `audit_events` table is empty). Re-archive only after #13402 is live, or it loops.
 The scripts/posthog-q.mjs is missing from a stale main checkout: run it from a run's `tree/`.
 
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
