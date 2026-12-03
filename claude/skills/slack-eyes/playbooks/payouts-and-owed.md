@@ -206,6 +206,13 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
 - Creator's dispute screen shows "$500 Current" on a cycle whose end is before its start, and $0 "Met, 0 posts" cycles (photogeniq: creator owed $1,490 vs $500, 11-30): she opened an OLD cancelled contract. A brand that re-sends an invite leaves two contracts with the same campaign name, both on her account through `contractsv2.convertedFromCreator` (ghost contracts have `contractorId ghost-<id>`, so querying by her user id finds nothing). Match the screenshot's cycle dates to a contract, then run `getDisputableCycles(<contract>, db)` read-only with tsx (`--conditions=react-server`, `PG_ALLOW_PRODUCTION=1 FIREBASE_ADMIN_USE_ADC=1 GOOGLE_CLOUD_PROJECT=sideshift-d84ee`) on each contract. Since #12715 (11-30), empty cycles that start after the contract ended are no longer listed.
 - The "Other" dispute type needs no cycle, and the create route (create.usecase.ts) has no contract-status
   check, so a cancelled contract can still file one.
+- "Withdraw a dispute on the creator side is gone" (sideshift: creator dispute withdraw, 12-03): the route
+  `POST /api/internal/creator/disputes/<id>/withdraw` (#6857) had only an iOS button (`DisputeStatusView.swift`).
+  The web "Dispute status" modal (`components/modals/dispute-status-modal.tsx`) got one in #13412. A withdrawn
+  dispute does not block a new filing (`blockingDispute`). Withdrawal is refused once any settlement field is set.
+  A preview cannot file or withdraw disputes: it answers "paused for a short maintenance step" (preview writes are
+  fenced), so prove the write on prod with the test creator (`lsdw.shalom@gmail.com`; contract
+  `vkmT7xFmtQKHKirp9L8O`, a Dev Testing Don QA campaign, has a $2 disputable cycle 1).
 
 ## Agency client offboarded while the agency plan pays (aydus: veed, 2026-11-18)
 
