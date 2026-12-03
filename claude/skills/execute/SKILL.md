@@ -116,6 +116,10 @@ awful and needs to be greatly improved".)
    goes back to step 3, and the journey runs again after the fix. A blocked check is work to
    route around; if it truly cannot run, record what blocks it.
 
+   A UI note from a proof or review run (a dialog or panel that scrolls a whole document, tiny
+   or cramped controls, a page that needs a long scroll at 390) is a FAIL row to fix before
+   hand-back. "The existing screen does the same" is not a pass. (12-03 Sign & send dialog.)
+
 9. **Gap audit.** Write a gap ledger in `HANDOFF.md`: one row per spec requirement, party,
    entry point and state from step 8, each with its evidence (proof step, test or query) and
    a status. Then add a row for each production-readiness check:
