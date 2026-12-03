@@ -68,8 +68,11 @@ function markFields() {
   // forms (TikTok for Business) mark theirs that way to stop browser autofill.
   const passwords = inputs.filter((el) => el.type === "password");
   const pass = passwords.find((el) => el.autocomplete !== "new-password") || (passwords.length === 1 ? passwords[0] : undefined);
-  // One box per digit: some code inputs set maxlength=1, others only mark each box one-time-code.
-  const boxes = inputs.filter((el) => texty(el) && (el.maxLength === 1 || el.autocomplete === "one-time-code"));
+  // One box per digit: some code inputs set maxlength=1, others only mark each box one-time-code, and
+  // some (SideShift's internal dashboard) are unlabelled numeric boxes that allow a pasted code.
+  const digitBox = (el) => el.maxLength === 1 || el.autocomplete === "one-time-code"
+    || (el.inputMode === "numeric" && el.maxLength > 0 && el.maxLength <= 8 && !words(el));
+  const boxes = inputs.filter((el) => texty(el) && digitBox(el));
   const split = boxes.length >= 4 && boxes.length <= 8 ? boxes : [];
   const otp = split.length ? null : inputs.find((el) => texty(el) && el.type !== "email"
     && !/search|promo|coupon|zip|postal|country|referral|invite|gift/.test(words(el))
