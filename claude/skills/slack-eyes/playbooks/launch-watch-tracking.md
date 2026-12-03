@@ -72,6 +72,12 @@ callback worked for both. #12611 saves the reason in `last_error` and sends `sto
 Reconnect click does not fire `store_connect_started`. Vercel logs older than a day answer ExceedsBillingLimitError,
 and Cloud Logging has no webapp logs, so check today's attempts with `logs_search_webapp` (route `/api/commerce/amazon`).
 
+Pay per install (#12776, day 3, 12-03: "show the connect-your-app row as soon as a no-app brand turns on Commission only"):
+the readout's fix was already live. On prod as the Don test brand (no app), Pay step → Commission only → Next shows Rule 1 with
+What counts "App install" and the row "Add your iOS app to count installs from creator links. · Add app"
+(`[data-results-pay-setup=app-install]`) before Publish (`AppResultPrompt` in ad-performance-section.tsx; sources load once an
+install rule exists, `wantsResultsSources`). Check a readout's recommendation on prod before you build it. Clear the test draft after.
+
 Ad permission tracker (#12587, day 3, 12-03: "0 brands saw an ending status"): the status logic was right; the brands never
 reached it. Checks: `ad_permission_events` kind `alerted` joined to `ad_identity_bindings` (per-post ends in
 `metadata.tiktokCodeEnds`), then `ad_launch_daily_stats` by day for the item's launches. 3 of 4 alerted codes sat on ads whose
