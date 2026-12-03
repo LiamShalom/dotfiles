@@ -50,6 +50,23 @@ Facts below were proven on 2026-11-19 (pudgy penguins: manual meta ads not credi
 6. `/api/cron/meta-ads-accruals` timed out (504 at 300 s) on every run on 2026-11-25: check
    `logs_search_webapp route=/api/cron/meta-ads-accruals` before blaming one contract.
 
+## Linked to the wrong one of a creator's near-identical edits (openart, 2026-12-02, PR #13319)
+
+- Sign: two ads share one `ad_launches.source_submission_id` though Meta runs two videos. Proof: the ad's
+  `ad_video_matches` row has `detail.matches > 1` and `detail.best.id` is not `matched_source`. Before #13319
+  `decideMatch` took the OLDEST matching edit; now the closest footage wins (frames, length gap, bits apart).
+- Links are sticky: an already-linked ad is never relinked, so old rows need a repair. 12-02: up to 93 ads in
+  9 companies fit the sign (upper bound: exact-footage ties also show it).
+- Repair, in this order (all from a worktree script with `adLaunchesData(...).update` and
+  `adVideoMatchesData(...).record(adKey, {...matched, matchedSource}, now, videoRef)`):
+  1. launch row: `sourceSubmissionId`, `sourcePlatformPostId`, `creativeThumbnailUrl`, `metadata.provenance.sourceReference`;
+  2. match row `matched_source`;
+  3. the launch's pending `adPerformanceAccruals` days: `videoKey: post:<new id>`, `sourceSubmissionId`. Write them in
+     `runAccrualTransaction` → `accrualMutationContext(tx).resolve(rows)` → `.apply(creatorRostersDomainRepo.bookAdPerformanceDay, accrualScope(row), id, asCreatorRostersFields({...}))`.
+     Skip this and the accrual sync fails the WHOLE contract with "Commission video identity changed for an existing ad"
+     (`lib/ads/ad-performance-video-cap.ts` `forLaunch`). Only pending days; reserved or paid days need Liam.
+  4. run `syncCompanyAdPerformanceAccruals` for the company and check `errors: []`.
+
 ## Repair after a fix deploys
 
 - Failed link jobs block the automatic retry for 24 h (`externalAdLinkJobState/<companyId>`, `jobs` and
