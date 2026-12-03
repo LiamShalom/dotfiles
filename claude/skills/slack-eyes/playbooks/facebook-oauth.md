@@ -139,6 +139,12 @@ Never fill the gap with a guess in the reply.
    GoodWatch creators connected by 12-03 (Hannah on a Mac, k.sahm1 on iPhone Safari). A test link without
    `token=` shows no Connect button by design: send a real request (POST /api/analytics/creator-audience/request
    with `idempotencyKey` in the body) and read the link from `chat.messages`.
+   **Cause found 12-03:** a PERSONAL Instagram account, after sign-in, goes to
+   `/accounts/convert_to_professional_account/`; that path is NOT excluded in Instagram's AASA (`/*` opens the app),
+   so on iPhone the Instagram app opens on "profile doesn't exist". Reproduced with personal @sideshift.commentqa1109.
+   Fix #13430 (live 12-03): on iPhone, Connect Instagram on `/audience-connect/instagram` first asks "Creator or
+   Business account?" and shows the in-app switch steps. Not covered: the signed-in connect in
+   `components/creator-social-oauth/index.tsx`. `social_profile_previews.preview.isProfessional` is always null.
    Read a screen recording with ffmpeg: frames at `fps=1/2`, tiled `5x2` into one image.
    **A screenshot can be hours old.** Its time may be a reshared one (a screenshot of a screenshot shows
    an inner clock). When a 10-minute window around the Slack post finds nothing, search the requested
