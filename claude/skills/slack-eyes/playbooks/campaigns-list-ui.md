@@ -85,6 +85,13 @@ line here no longer matches, fix this file (step 7 of the skill).
   tall or zoomed in); the screenshot shows the modal ending right under "Expires after / Max uses" with
   no button. Prove it in the agent Chrome: `resize_page` to the reporter's size, then compare the
   dialog's `getBoundingClientRect().bottom` with the button's. No 4xx on `/api/programs/invite` = not an API failure.
+- **Posts table "date / engagement % disappeared" (creator sheet Posts tab, Analytics posts; fixed #13434,
+  2026-12-03):** since #11504 (11-28) the columns step by the TABLE's width, not the window's
+  (`POST_COL_HIDE` + templates in `components/posts/posts-table-skeleton.tsx`). Date and Eng. % were hidden
+  under 840px, which hid them in the creator sheet (about 740px in a 1080px window); now they show from 680px. Shares and the
+  row menu still need 840. Missing columns at a normal window = this, not missing data. Prove it in agent
+  Chrome: find the element whose `containerName` contains `posts-table`, set its width, and count
+  `gridTemplateColumns` tracks against the visible cells.
 
 ## Checks
 
