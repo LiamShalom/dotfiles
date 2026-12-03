@@ -82,6 +82,15 @@ show "ending", but its members opened `/analytics` only (`posthog_person_activit
 (`AdsSpendDrillDown`) and the post page do. The exposure event had no company: #13350 adds `company_id`. A `ghost-…`
 contractor id passes the ask's "on SideShift" check. PostHog `execute-sql` over events timed out here; per-person reads worked.
 
+Apply completion dip (one-invite-flow day 7, 12-03, "0.60 to 0.46 on Nov 29-30"): completions were flat; starts rose. Split
+`gig_apply_started`/`_completed` by `job_id` (completed has no `source`): five listings had thousands of starts, 0 completions. Their
+campaigns were `archived` 11-24 (Firestore `programs/<id>.status`) but the listings were reposted 11-29, and every apply wrote
+`jobApplyErrors` `job_not_open` (Firestore, query by `jobId`; 4,787 on one listing). `gig_apply_started` fires before every gate
+(`job-detail-modal.tsx`). Without those listings the rate held 0.59-0.62. Repost/unarchive never checked campaign status: #13402.
+Live listings on archived campaigns (replica: `jobs` join `campaigns` on `program_id`, `posting_status='completed'`, not expired) were
+closed with `archiveCampaignListings` (manifest `~/Documents/cs/sideshift/ops-manifests/2026-12-03-archive-listings-of-archived-campaigns.*`).
+The scripts/posthog-q.mjs is missing from a stale main checkout: run it from a run's `tree/`.
+
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
 code is `scripts/lib/launches.mjs` + `launch-runner.mjs` on `origin/main`; the main checkout is stale. To re-run a
 launch from day 0: `node scripts/watches.mjs reopen <slug>` (clears state), delete the old PostHog dashboard, its 4
