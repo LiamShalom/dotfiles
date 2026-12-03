@@ -15,3 +15,10 @@ linked TikTok or Instagram accounts from applicants, or what a boost delivered (
 - Requiring linked accounts: the switch "Verify creator accounts" (`setting_handle_oauth_platforms`) applies only to
   UGC and influencer campaigns (`campaignTypeVerifiesAccounts` in `lib/platforms.ts`). A paid-ads campaign offers
   only "Require ads access from creators". No minimum-follower setting exists.
+- Upsell revenue questions ("upsells dropped after the tier change"): pull Stripe with `payment_intents/search`
+  on `metadata['type']` (`boost-credit-topup`, `boost-credit-purchase`, `boost-tier-purchase`,
+  `boost-spotlight-purchase`, `job_post`, `recruitment-invites`); listing every payment intent is too slow. Before
+  #11107 (merged 2026-11-22 16:27Z) boosts were paid with $125 credits bought in the boost window; the top-up carries
+  `companyId` but no job. A credit spend shows only as `jobs/<id>.boosts.<sku>.history[].appliedAtMs`. Tier and
+  Spotlight bookings, and comps (`source: comp`, actor `spotlight-launch-seed` gave 28 brands 59 free Spotlight weeks
+  at launch), are in `boostProcessedPayments`. Check comps against past buyers before calling a drop lost demand.
