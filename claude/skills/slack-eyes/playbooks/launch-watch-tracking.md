@@ -90,7 +90,9 @@ campaigns were `archived` 11-24 (Firestore `programs/<id>.status`) but the listi
 Live listings on archived campaigns (replica: `jobs` join `campaigns` on `program_id`, `posting_status='completed'`, not expired) were
 closed with `archiveCampaignListings` (manifest `~/Documents/cs/sideshift/ops-manifests/2026-12-03-archive-listings-of-archived-campaigns.*`),
 but one agency's automation unarchived 21 of them 3 min later (Firestore `auditLogs/<companyId>/events`, action `job.unarchived`;
-the PG `audit_events` table is empty). Re-archive only after #13402 is live, or it loops.
+the PG `audit_events` table is empty). #13402 (live 12-03) refuses repost/unarchive with 409 `CAMPAIGN_NOT_ACTIVE`; the 22 left
+were closed after it went live. Create/edit (`upsert*.usecase.ts`) still lets a listing go live on a draft campaign: the wizard
+publishes before activating, so that needs its own change.
 The scripts/posthog-q.mjs is missing from a stale main checkout: run it from a run's `tree/`.
 
 Mobile watches live in `SideShiftApp/sideshift-mobile` `ops/watches/` (cached in `remote-watches/`). Launch
