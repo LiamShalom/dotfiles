@@ -427,3 +427,18 @@ test('a delivery that died midway is tried again after ten minutes', async () =>
   assert.equal((await checkJob(recent, idle)).status, 'delivering')
   assert.equal(idle.calls.length, 0)
 })
+
+test('a Slack job wakes on any post after the start, and names the channel and timestamps', () => {
+  const job = { slack: 'C0C9C8KVDFV', from: [], since: 1000, prompt: 'Read the reply.' }
+  const posts = [
+    { id: '0.5', threadId: '0.5', at: 500, from: 'U1', verified: true, labels: [] },
+    { id: '2.0', threadId: '1.5', at: 2000, from: 'U2', verified: true, labels: [] },
+  ]
+  const fresh = newMail(posts, job)
+  assert.deepEqual(fresh.map((m) => m.id), ['2.0'])
+  const prompt = deliveryPrompt(job, fresh)
+  assert.match(prompt, /Slack message arrived in channel C0C9C8KVDFV/)
+  assert.match(prompt, /Slack user U2 \(message ts 2\.0, thread 1\.5\)/)
+  assert.match(prompt, /Read the reply\.$/)
+  assert.doesNotMatch(prompt, /Mail arrived/)
+})
