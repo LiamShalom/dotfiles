@@ -21,18 +21,37 @@ line here no longer matches, fix this file (step 7 of the skill).
 - The message text itself names each flagged quote and what the settings say. Quote those lines in the
   reply; do not guess about lines it did not name.
 
+## A leftover base is not a term (amboras, 2026-12-03)
+
+`payment_structure` can hold a base the pay type does not pay: a `perPostRate` (and `mixedBaseType`)
+on a `type: 'performance'` campaign, left from an earlier pay model or copied by a duplicate. The
+payout engine ignores it (`calculateCampaignPayment` switches on `type`; `performance` pays CPM only),
+and the Pay step does not show it. "Per view / CPM" on the card is the label of `type: 'performance'`.
+Before PR #13505 the brief check described that leftover to the model as a real base, so the brand
+got flags against pay it never set. Two wrong replies told the brand to "remove the $50 base" from
+settings that do not show one. Always read `payment_structure->>'type'` first and judge each base field
+by the type, and when the brand disputes the settings, watch their recording or open the Pay step.
+
 ## Checks
 
 1. Find the campaign by name inside the channel's company only (a brand has many same-named accounts):
 
 ```sql
-select id, name, status, payment_structure->'perPostRate' ppr, payment_structure->'tiers' tiers,
+select id, name, status, payment_structure->>'type' type, payment_structure->'perPostRate' ppr, payment_structure->'tiers' tiers,
        payment_structure->'mixedBaseType' mbt, payment_structure->'maxPayout' cap, payment_structure->'bonuses' bonuses
 from campaigns where company_id='<channel company id>' and name ilike '%<part of name>%';
 ```
 
-The screenshot title can drop a "(Copy)" suffix: if exactly one campaign matches, it is that one; if
-several match, say so and ask.
+Match on the screenshot's name, pay label and start date together; a "(Copy)" can share the name but
+not the start date. If they do not settle it, ask for the campaign link (the brand sends a
+`share_campaign?...&campaignId=<id>` URL).
+
+3. To see what the check says for a brief, run the production check on it: a throwaway
+   `scripts/brief-check-lab/*.mts` that calls `checkBriefAgainstPay` with `defaultBriefPayCheckDeps`
+   (cache and limit off), run as in `scripts/brief-check-lab/README.md` (`.codex/with-test-secrets
+   node --env-file=.env.local --conditions=react-server --import tsx ...`). About $0.01, 10 s.
+4. A brand can keep a flagged line: Reject on its suggestion in the Brief step adds it to
+   `briefPayKept`, and the save skips it.
 
 2. Compare the settings with each quote in the red text: per-post base, CPM tiers, cap, bonuses (empty
    list = none), no view milestones.
