@@ -48,6 +48,19 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    Learn directions, then a Learn lesson that opened the campaign → "No I want bootcamp to be an actual
    job that they open and apply to like a normal job".)
 
+   **A surface whose job the other side already ships is that page, in this side's kit.** Before any
+   direction, look for the brand page (for a creator surface) or the creator page (for a brand surface)
+   that does the same job, and for any shipped screen that does it. If one exists, there is no directions
+   round: take its sections, order, controls and words, drop only what cannot apply to this side, and
+   build it with this side's components (creator kit on a creator surface, see `CREATOR_SURFACES`).
+   Write in `design.md` the twin's file, a table of what you took and what you dropped, and why. Reuse
+   its data lists directly (one list, no copy). A new idea the twin does not have (a list, a tile grid, a
+   second concept) needs the operator's words. (12-03 creator API keys: brand Settings → API & MCP
+   existed; I ran three invented directions around AI app logo tiles and a connected-apps list and used
+   the brand page "for content only" → "no need to have connections. This is for creating API keys and
+   getting started with MCP. reference the brand side API & MCP page". Also 11-24 Discover message:
+   "Lets just reuse the same one we use for the campaign invite screen".)
+
    **Before you pick where a surface lives, check who else is redesigning that page.** Run `ListAgents` and
    `git branch -r --sort=-committerdate | head -30`, and read the `design.md` of any open session or branch that
    touches the same page or flow. Write in `design.md` the host you chose and why. Any peer message about that page
@@ -62,7 +75,8 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    change, starts as two or three genuinely different directions: a different layout or
    metaphor each, not a colour or spacing tweak, and not a copy of the closest shipped
    component's layout. Build them as variants behind one prop with a switcher on the preview
-   route. Skip this only for a small change or when the operator already chose the direction.
+   route. Skip this only for a small change, when the operator already chose the direction, or
+   when a shipped page does the same job (step 2: then you build that page, not directions).
    (10-23: one trial checkout copied from the Get started cards → "This is awful… This is
    why I asked for you to provide options.")
 
