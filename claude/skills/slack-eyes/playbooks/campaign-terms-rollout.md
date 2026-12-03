@@ -33,6 +33,12 @@ and needed two corrections. Read the files below first.
   source `update-with-regeneration` / `move-creator`, and `effective_from` null.
 - Reply: off statements, pay out what is owed before the rate change or move. "From now on" exists only
   on statements; whether to move a company there is Liam's call.
+- On statements, "from now on" is per field (`lib/payouts/pricing/term-scopes.ts`): the per-post rate and
+  per-video CPM follow the post's upload, but with `cpmCalculationMethod: 'aggregate'` the CPM ladder
+  (`tiers`, `viewCap`) and aggregate bonuses are cycle terms: the version in force when the cycle or batch
+  started (`cycleTermsAt`, `periods/chain.ts`). A posts-basis batch starts when the previous one closes
+  (`payout_statements` row with `close_reason='full'`, its `created_at`). So an open cycle keeps the old
+  ladder until the next one (pure: new cpm terms, 12-03).
 
 ## Terms vs contract document: separate edits, separate start rules (checked 2026-11-20)
 
