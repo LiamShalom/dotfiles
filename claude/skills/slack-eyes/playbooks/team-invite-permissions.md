@@ -107,3 +107,14 @@ person's own brand account was deleted, and that also removed their login. `dele
 64-hex code, `subaccountOnly: true` (the company's parent can be SideShift's own agency), and link base
 `https://app.sideshift.app`. Run it with `PG_ALLOW_PRODUCTION=1` on the command line. Check `invites/<id>`:
 `status pending`, `emailDeliveryStatus sent`.
+
+## A campaign-limited seat's Discover invites fail: "Your team already works with this creator outside your campaigns. Ask an admin to invite them."
+
+- The refusal is `assertLimitedSeatMayLinkCreators` (`lib/api/core/campaign-limit-link.ts`). It refuses any creator the
+  company has any history with (chat link, contract, application, non-synthetic recruit invite, company DM with
+  messages; query in `campaign-limit-link.sql.ts`) unless a chat link sits on one of the seat's campaigns.
+- Before PR #13943, Discover's "Hide already messaged" for a limited seat hid only the seat's own chat roster, so most
+  results still failed (hivescales 12-04: 17,758 of 20,172 creators with history were refused for a 2-campaign seat).
+  #13943 makes the filter also hide `creatorsLimitedSeatMayNotLink` (60 s cache). With the filter off they still show.
+- Find the seat: `users/<companyId>/members` docs with `campaignIds`. Count refused creators with the guard's union
+  on the replica, grouped by creator, `bool_or(links_chat and campaign_id in (<limit>))`.
