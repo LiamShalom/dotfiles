@@ -81,8 +81,8 @@ could not either time. Run check 1 first.
   `IDEMPOTENCY_KEY_INVALID`. Since #13404 the matcher reads the account's standing reference from Whop.
 - Settling a held one: production must run it (the local `WHOP_API_KEY` is not prod's; Whop answers "type is required";
   GCP `WHOP_WEBHOOK_KEY`/`WHOP_API_KEY` are disabled or stale, Vercel hides them). Resend the `msg_…` event from Whop
-  (Developer → Webhooks; the agent Whop login gets "no permission") after the fix is live: Liam does this himself
-  (open the page in his pane and name the msg_ id); do not wait on Whop support.
+  (Developer → Webhooks; the agent Whop login gets "no permission") after the fix is live: only a Whop owner can (Drew first; Liam has no Developer access)
+  (DM Drew the msg_ id); do not wait on Whop support.
 - 🔴 Never run the sweep locally to "try": a failed attempt writes `whopWalletTransferOperations/wwt_…` status `failed`
   with the SAME key prod will use, and prod then refuses with `IDEMPOTENCY_KEY_FAILED`. If it happened, delete that
   failed doc (no `transferId`, Whop balance unchanged) before the resend.
