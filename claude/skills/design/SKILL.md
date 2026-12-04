@@ -106,6 +106,17 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    scope the real page uses (`.design-system-scope` for business pages) so DS styles apply.
    Interactions work locally (open modal, switch tab, submit shows inline error).
 
+   **A chart or list of named things gets a fixture at the largest real count.** Before you
+   write the fixtures for anything that draws one mark or row for each named thing (channels,
+   campaigns, creators, sources, tags), read from production how many of them an account
+   really has (median, p90, max), and write that into `design.md`. The preview route then has
+   a full state at or above the max and a small state (two or three), and you choose the chart
+   form for the full one: a stacked bar holds six parts at most, and a remainder bucket never
+   holds a quarter of the total. Show the operator the full state first. (12-03 Attribution
+   Channel mix: three stacked bars cut to the top five channels, shown with a ten-channel
+   sample → "Once there is a bunch of channels this design wont be scalable"; the median brand
+   had ten channels and "Everything else" hid 32% of its sales.)
+
    **A section of an existing page is shown inside that page.** When the new UI is a part of a
    shipped screen (a tab, a card, a section of the profile), the operator reviews it in place:
    wire it into the real page as soon as a direction is chosen (real data where it exists, empty
