@@ -127,6 +127,11 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    screen and delete each one that does not change what the user does next, or that a
    label, number, icon or the layout already says. No screen should carry more words than
    its reference. (10-26: "very text heavy components which often arent neccessray".)
+   Check each legend, tag and label of a named thing (a channel, a campaign, a tag): it is the bare
+   `TagChip` (a colour dot and a grey word, no container, no logo, no colour on the word). A
+   chip that ships on another page is not approved for a new one: compare it with this before
+   you reuse it. (12-03 Attribution legend, drawn with the dashboard chart's tinted pills: "the
+   tags ... look AI generated".)
 
    Then list every kind of content on the screen in each state (videos, creators, the brief
    text, a metric, a listing, an action) and where each one appears. Any kind that appears in
