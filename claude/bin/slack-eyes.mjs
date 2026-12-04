@@ -1771,6 +1771,10 @@ async function pollRunning() {
 const MAX_DELIVERY_FAILURES = 5
 
 // When anyone last posted in any thread the job follows, in Slack seconds.
+// A finished job's new messages that only close it with thanks: a reaction, no turn. A posted
+// chat's held reply is not dropped on a thanks: the hand-off carries it to Liam's board.
+export const onlyThanks = (job, messages) => job.status === 'done' && !(job.hit.kind === 'posted' && job.unpostedReply)
+  && messages.every((m) => m.user !== LIAM && isClosing(m.text))
 export const lastActivity = (job) => Math.max(Number(job.seenTs || job.hit.ts), ...(job.threads ?? []).map((t) => Number(t.seenTs || t.threadTs)))
 
 // Each check: every open job's thread is read again (more often while it is active). People's new
@@ -1855,8 +1859,7 @@ async function pollOpen() {
     if (fresh.length) log('thread_follow_up', { key: job.hit.key, messages: fresh.length, status: job.status, board: Boolean(job.boardId) })
     if (!job.boardId) {
       // A finished job's thread that only closes with thanks gets a reaction; no turn is spent.
-      // A posted chat's held reply is not dropped on a thanks: the hand-off below carries it.
-      if (job.status === 'done' && !(job.hit.kind === 'posted' && job.unpostedReply) && messages.every((m) => m.user !== LIAM && isClosing(m.text))) {
+      if (onlyThanks(job, messages)) {
         await reactToThanks(job, thread, job.seenTs)
         await syncRow(file, thread)
         updateJob(file, { undelivered: null })

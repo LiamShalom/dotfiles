@@ -1121,3 +1121,14 @@ test('a posted job handed back to the board gets no triage-job wording', () => {
   assert.match(raisedPosted({ outside: true, messages, permalink: 'p', key: 'C1:1.0' }), /Eyes triage/)
   assert.doesNotMatch(followUpPrompt(messages, 'p', '', 'posted'), /skill step 4|slack-eyes skill/)
 })
+
+import { onlyThanks } from './slack-eyes.mjs'
+
+test('a vendor thanks never drops a posted chat held reply; it goes to the board hand-off', () => {
+  const thanks = [{ user: 'U09QLHGEZBL', ts: '3.0', text: 'thanks!', outside: true, channel: 'C1', threadTs: '1.0' }]
+  const held = { status: 'done', unpostedReply: 'answer A', hit: { kind: 'posted', channel: 'C1', threadTs: '1.0' } }
+  assert.equal(onlyThanks(held, thanks), false)
+  assert.equal(blocksHeadless(held, thanks[0]), true)
+  assert.equal(onlyThanks({ ...held, unpostedReply: null }, thanks), true)
+  assert.equal(onlyThanks({ ...held, hit: { kind: 'eyes' } }, thanks), true)
+})
