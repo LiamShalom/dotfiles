@@ -151,6 +151,13 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    3 creator sections"; 11-08 Brief tab: "theres no need to have brief and examples when we
    have the large UI above".)
 
+   A subagent built part of it? Read its "decided differently" and "could not" items before
+   you show anything. Each one that changes how a shipped screen already behaves (a surface
+   turned off, an older component in place of the current one, an action removed for some
+   case) is reverted or made to work, never shown as is. (12-04 All campaigns: a subagent
+   turned the profile popup off and fell back to the old side sheet; "this preview still
+   doesnt have the new profile popup and instead uses the sidecar we replaced".)
+
 7. **Show the operator.** Give the localhost URL and the Vercel preview URL: a push builds no
    preview, so commit, run `npm run vercel:preview` (no permission needed), and add
    `/dev-<slug>-preview` to the address it prints.
