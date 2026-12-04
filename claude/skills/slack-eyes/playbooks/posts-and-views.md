@@ -147,6 +147,14 @@ with a `search` argument. Find the creator with `find_account` (the contract's `
    where ca.company_id='<company id>' and ca.status='active' group by 1,2;
    ```
    Posts we never saw: fetch the live profile (`lib/crawlzo.ts`) and compare (laka did).
+9. A creator lists posts "not paid" and every one is stored and linked: run the engine's per-post reason, the one the
+   creator app shows (espa ai: 4 posts not counted, 12-03). In a worktree on origin/main after `npm run build:packages`,
+   a script in `scripts/` that imports `./_server-only-shim` and calls `explainContractPosts('<contract id>')`
+   (`lib/creator/explain-contract-posts.server.ts`), run with `PG_ALLOW_PRODUCTION=1` plus both
+   `CLOUD_SQL_INSTANCE_CONNECTION_NAME` and `CLOUD_SQL_REPLICA_INSTANCE_CONNECTION_NAME` (investigate-slack-issue
+   repair.md). Without the two names every PG read times out and the map comes back empty. It takes about 15 minutes.
+   Codes seen there: `crosspost_duplicate` (counted once through the twin), `waiting_for_brand_review` (campaign
+   `setting_require_manual_approval_for_payout` on, `posts.approval_status` null).
 
 ### What to reply
 
