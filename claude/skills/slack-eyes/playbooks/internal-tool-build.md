@@ -81,6 +81,17 @@ Edit when they must change tags) → Invite. The row shows "Invitation pending" 
   second file post. Rerun the export and repost only that file under an untagged one-liner (the thread
   already has her tag, so slack-as-liam refuses a second one). No question back needed.
 
+## Google Ads Customer Match list ("list of our existing customers for Google Ads", 12-04)
+
+- Liam's :saluting_face: on the agency's ask was the approval; keep the same hashed-only rule as the Stripe CSV.
+  Run `playbooks/scripts/google-customer-match-export.ts <outdir>` the same way as the Stripe export
+  (copy to `$CLAUDE_JOB_DIR/tmp/<dir>/`, symlink `node_modules`, same env command). About 10 minutes (pages every paid invoice). It opens the replica before the Stripe phase: opened after it, the init timed out twice ("pg replica connection init timed out after 8000ms"), and `| tail` hid the exit code.
+- Output: Google's template columns Email, Phone, First Name, Last Name, Country, Zip. Email/phone/names are
+  normalized (trim, lowercase, phone E.164, gmail dots dropped) and SHA-256 hashed; country and zip plain.
+  Customers = every Stripe customer with a paid invoice over $0, all time, deduped by email, @sideshift.app removed.
+- 12-04 run: 4,198 paying customers → 4,120 rows after the gmail-dot dedupe (posted with an untagged-after-first reply + `slack-as-liam upload`); phone 3,335, last name 3,297, country 3,310, zip 3,171.
+  Sources in order: Stripe customer, paid invoice `customer_*` fields, `persons` (name, phone, country) via `metadata.userId`.
+
 ## An admin or dashboard tool
 
 Use the `paired-admin-tab` skill: a dashboard capability route plus use case in the monorepo, and a tab
