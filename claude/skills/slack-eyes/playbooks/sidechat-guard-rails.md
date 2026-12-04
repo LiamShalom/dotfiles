@@ -42,8 +42,17 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   The public reply is never retried (`workflow-send.usecase.ts` sendPublicReply). Its reason is only in the
   `comment_dm_public_reply_failed` warn line, which neither GCP logs nor `vercel logs --query` returned.
 - `Send DM: request_budget` waits are our 12/min pacing (`budget.data.ts`); they resume and send.
-- Only comments that match a keyword and are on a SideChat-connected creator's post start a run; comments that
-  matched nothing leave no row you can read (comment_dm_events and consents are refused). Ask for an example.
+- Check the workflow's trigger before blaming keywords: a SideChat workflow can be set to "Any comment", and then
+  `campaigns.setting_comment_to_dm.keywords` do not apply (a reply blamed keywords and had to be taken back).
+- Per-comment lag: `workflow_engine_timers.scope->'trigger'` has commentText, commentedAt, consentId,
+  providerAccountId; compare with `createdAtMs`. Runs with no row = comment not picked up yet.
+- Late or missing runs: the webhook logs `comment_dm_webhook_sidechat_error {stage:'comment_fetch', code:'request_budget'}`
+  (Vercel: `vercel logs --cwd /tmp --project sideshift-web --environment production --query <providerAccountId>`; the
+  query matches inner log lines), and the poller (`instagram-comment-dm` job, gcloud `jsonPayload.consentId=…`) visits
+  each consent about every 2 h (~40 consents a pass, ~961 enabled). On 12-04 every visit for one account ended
+  `request_budget` within seconds. Rate-limit buckets live in `chat_private.rate_limit_windows`
+  (subject `comment-dm:` + sha256 of `instagram:<appId>` (2/s) or `instagram:<appId>:<account>:<endpoint>`; rows
+  expire within ~35 s, so sample during a failing pass).
 
 ## Creator cannot connect Instagram for SideChat (mode mobile, 2026-11-30)
 
