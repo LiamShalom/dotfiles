@@ -54,6 +54,16 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   Customize set `platformsOverride` (`resolveRequirements`, `lib/payment-structure-utils.ts`). A
   creator can add only listed platforms: others fail with "Platform X is not required for this
   campaign" (`lib/api/contracts/accept-helpers.ts`).
+- **Campaign added a platform, one creator's pickers still show the old list** (no contact: snapchat/facebook
+  missing, 12-04): that contract has `requirements.platformsOverride: true` (replica
+  `contracts.requirements->'platformsOverride'`), so `resolveRequirements` uses its own list instead of the union.
+  Both the brand handle dropdown and the iOS/web add-account picker read the resolved list. Cause: before #13953
+  every Customize / invite-terms save stamped the pin even when platforms were untouched (`buildPerCreatorTerms`
+  passed no baseline). `terms_versions.overrides` shows when the pin first appeared. Repair: a `scripts/tmp-*.ts`
+  calling `updateContractForCompany(adminCtx, contractId, { platforms: <campaign platforms> })`: equal to the
+  campaign set deletes the pin, regenerates the PDF and asks the creator to accept the update. The stored
+  `postFrequency` may change to the `postsByPlatform` total; the effective value was already that total
+  (`agreement_versions.terms`), so pay does not change.
 - **A brand cannot write handles on a `pending` contract**; only active, expired and completed ones
   (`lib/api/campaigns/creators-handles/joined-contracts.ts`). Liam kept this on 2026-11-17: the
   creator connects every account. A creator who cannot connect is a connect bug, not a reason for a
