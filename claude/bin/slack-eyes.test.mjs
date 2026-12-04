@@ -1057,3 +1057,67 @@ test("a forward's screenshots reach the run, ahead of the clipped forward text",
   assert.equal(messageText({ text: 'hi', files: [{ name: 'a', url_private_download: 'https://evil.example/x.png' }] }), 'hi')
   assert.equal(messageText({ text: 'hi', files: [{ name: 'a', url_private_download: 'https://files.slack.com/files-pri/T1/x.png; rm -rf ~' }] }), 'hi')
 })
+
+import { adoptablePost, postedKey, boardFollowUpPrompt, lowerPlan as lowerPosted } from './slack-eyes.mjs'
+
+test('a channel post from a Session Board chat adopts it; a DM or a non-board session does not', () => {
+  const chat = { id: 'a173ab43', sessionId: 's1' }
+  assert.equal(adoptablePost('C0AMAS3TD6Z', chat), true)
+  assert.equal(adoptablePost('G0PRIVATE1', chat), true)
+  assert.equal(adoptablePost('D0B70K2EB9R', chat), false)
+  assert.equal(adoptablePost('C0AMAS3TD6Z', null), false)
+  assert.equal(postedKey({ channel: 'C1', threadTs: '1.2' }), 'posted-C1-1.2')
+})
+
+test('a posted chat hears from anyone in its thread, outside posts marked', () => {
+  const msgs = peopleInThread([
+    { ts: '1.0', user: LIAM, bot_id: 'B1', text: 'the ask' },
+    { ts: '2.0', user: 'U09QLHGEZBL', team: 'TCRAWLZO', text: 'on it, eta friday' },
+  ], '1.0')
+  assert.equal(msgs.length, 1)
+  assert.equal(msgs[0].outside, true)
+})
+
+test('a posted chat gets its own follow-up, not the slack-eyes job wording', () => {
+  const messages = [{ user: 'U09QLHGEZBL', ts: '2.0', text: 'eta friday', channel: 'C1', threadTs: '1.0', outside: true }]
+  const board = boardFollowUpPrompt(messages, 'https://x.slack.com/archives/C1/p1', 'posted-C1-1.0', 'posted')
+  assert.match(board, /task this chat was doing/)
+  assert.match(board, /from="outside SideShift"/)
+  assert.doesNotMatch(board, /slack-eyes skill|Eyes triage/)
+  const headless = followUpPrompt(messages, 'https://x.slack.com/archives/C1/p1', '', 'posted')
+  assert.match(headless, /task this chat was doing/)
+  assert.match(headless, /`reply`/)
+  assert.match(boardFollowUpPrompt(messages, 'p', 'k'), /slack-eyes skill/)
+})
+
+test('a posted chat can move to headless like any board job', () => {
+  const job = { hit: { key: 'posted-C1-1.0', kind: 'posted', text: 'ask' }, name: 'spacex carousels', status: 'on_board', sessionId: 's1', boardId: 'a173ab43' }
+  const plan = lowerPosted(job, { id: 'a173ab43', sessionId: 's1', status: 'idle', pid: 1 })
+  assert.equal(plan.fields.boardId, null)
+  assert.equal(plan.fields.status, 'done')
+  assert.equal(plan.name, 'spacex carousels')
+})
+
+import { ownThreadPeople, blocksHeadless, isPostedKey, raisedPrompt as raisedPosted } from './slack-eyes.mjs'
+
+test('a posted job reads vendor posts in its own thread and they block a headless run', () => {
+  const thread = [
+    { ts: '1.0', user: LIAM, bot_id: 'B1', text: 'the ask' },
+    { ts: '2.0', user: 'U09QLHGEZBL', user_team: 'T09QN89CY3B', text: 'eta friday' },
+  ]
+  const posted = { hit: { kind: 'posted', channel: 'C1', threadTs: '1.0', author: LIAM } }
+  const own = ownThreadPeople(posted, thread, '1.0')
+  assert.equal(own.length, 1)
+  assert.equal(blocksHeadless(posted, own[0]), true)
+  // Other kinds keep the SideShift-only read.
+  assert.equal(ownThreadPeople({ hit: { kind: 'eyes', channel: 'C1', threadTs: '1.0', author: LIAM } }, thread, '1.0').length, 0)
+})
+
+test('a posted job handed back to the board gets no triage-job wording', () => {
+  const messages = [{ user: 'U09QLHGEZBL', ts: '2.0', text: 'eta friday', channel: 'C1', threadTs: '1.0', outside: true }]
+  const text = raisedPosted({ outside: true, messages, permalink: 'p', key: 'posted-C1-1.0' })
+  assert.equal(isPostedKey('posted-C1-1.0'), true)
+  assert.doesNotMatch(text, /slack-eyes skill|Eyes triage/)
+  assert.match(raisedPosted({ outside: true, messages, permalink: 'p', key: 'C1:1.0' }), /Eyes triage/)
+  assert.doesNotMatch(followUpPrompt(messages, 'p', '', 'posted'), /skill step 4|slack-eyes skill/)
+})

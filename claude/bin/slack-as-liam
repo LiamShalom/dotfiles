@@ -215,6 +215,7 @@ api() { SLACK_USER_TOKEN="$token" env -u SLACK_BOT_TOKEN slack api --skip-update
 
 # A Slack :eyes: job's session that posts in another thread (an escalation to a vendor's channel)
 # keeps following it: the watcher reads that thread too and sends the replies to this session.
+# A Session Board chat that is no job's becomes one when it posts in a channel (not a DM).
 follow() {
   [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -x "$HOME/.claude/bin/slack-eyes.mjs" ] || return 0
   "$HOME/.claude/bin/slack-eyes.mjs" --posted "$@" >/dev/null || true
