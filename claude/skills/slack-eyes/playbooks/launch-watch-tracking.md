@@ -135,6 +135,13 @@ empty row cells and added `agency_client_billing_action_opened` (action, source 
 `minmax(152px,…)`, or at 768-1024 wide the button ran into the next column (the responsive sweep catches it only after the fix:
 measure button right vs cell right).
 
+Signup chooser day 7 (12-04, "checkout returns outside the markets 58%"): the drop sits before checkout and before launch. Split
+non-market `fl_s1_site`/`fl_s3_confirm`/`fl_s9_approve` (uniq person_id) and `onboarding_checkout_returned` by day and in 6-hour
+buckets. s3/s1 fell from ~50% to ~30% at Nov 11 ~01:00 ET, the hour #9575/#9403 (brand-name refusals) merged; s9 fell from ~155/day
+to ~65-90/day by Nov 13 (#9892 creator-switch offer, Nov 12). Returns: 9.6/day Nov 5-12, 14.3/day Nov 13-16 (a bump that inflates
+the 14-day baseline), 6.5/day Nov 17-26, 6.0/day after launch. `outcome` (launching/not_entitled) did not change. Current
+`companies.active_subscription_id` is biased by cohort age (older cohorts have churned): do not compare cohorts with it.
+
 ## "Tracking broken": DB writes with no success event
 
 Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
