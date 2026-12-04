@@ -25,6 +25,20 @@ expired date is not covered). Repair: `companiesDomainRepo.clearGrace(id, graceC
 with `import './env'` and `PG_ALLOW_PRODUCTION=1` on the command line. For a shared-billing client the access
 check reads the PARENT's grant (`resolveLegacySubscriptionOwner`), so check the agency too.
 
+## Cause seen (next percent media: yaay seat cap stuck at 15, 2026-12-04)
+
+Agency on per-client platform billing (`entitlements.agencyPlatformBilling`, `agencyClientItem.tier=growth`,
+`freeClientId`=the client) upgraded the included client to Growth, but the client kept 15 creator seats
+("All 15 creator seats are in use"). The client still had its OWN old sub (`activeSubscriptionId`, $150
+"Per Client Billing"). Plan propagation in `updateUserPlanFields` skipped any client with
+`activeSubscriptionId`, and the old sub's own sync rewrote Starter. The brand had also re-activated the old
+sub from the billing page (POST /api/reactivate-subscription), undoing the dedup cancel.
+Check: `billing_events` for the client around the upgrade; Stripe `cancel_at_period_end` on the old sub.
+Fix: PR #13957 (agency item tier reaches the included client while its own sub is set to end; reactivate
+refuses a `plan_switch_dedup`-replaced sub). Repair: set `cancel_at_period_end=true` on the old sub again
+(Idempotency-Key), then touch the agency sub's metadata to fire a sync; check `maxHires`/`planTier` on
+`users/<client>`.
+
 ## Checks
 
 1. `postgres_query` (dashboard): `select id,name,stripe_customer_id,active_subscription_id,plan,plan_tier,separate_agency_subs,grace_started_at,offboarded_at,offboarded_reason from companies where id='<agency>' or parent_company_id='<agency>'`.
