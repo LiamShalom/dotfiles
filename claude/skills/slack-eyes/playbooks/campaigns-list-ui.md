@@ -108,6 +108,14 @@ line here no longer matches, fix this file (step 7 of the skill).
    `emulate viewport=<w>x<h>x2` and scroll with CDP `Input.dispatchMouseEvent type=mouseWheel`.
    **Switch the test brand back afterwards**: `activeCompany` is shared state (check `users/<uid>.activeCompany`).
 
+## Selecting many creators (campaign Creators tab)
+
+Since #13140 (merged 2026-12-04) the campaign Creators tab and the Creators page both draw
+`components/creators/roster/roster-table.tsx`. Header select-all = every row on the current page
+(the selection survives paging); Shift-click a row = range from the last clicked row (#13834).
+Before #13140 the campaign tab drew `components/campaign-details/creators-table.tsx`, with no
+select-all. Run `git log origin/main` on both files first: a fix built on the old table conflicts.
+
 ## Reply
 
 - Not reproduced: one line saying you cannot get it to happen and asking for the clip file. Do not
