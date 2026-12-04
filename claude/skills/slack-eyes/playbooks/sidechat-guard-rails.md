@@ -30,6 +30,21 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   schema applied"); a REVOKE in it makes `--agent-confirmed` refuse, so it needs Liam's OK.
 - Runs exiting 1 on one account's Meta code 10 are old noise (about 3 of 60 runs), not a deploy failure.
 
+## "Automations show failed" / "comments not replied to" (next percent media, 2026-12-04)
+
+- SideChat runs as a workflow `sidechat_<campaignId>`; sends run in the Vercel cron `/api/cron/workflow-engine`, not the
+  `instagram-comment-dm` job. Per-run state: `workflow_engine_run_summaries` (status, problems, reason_code,
+  waiting_node_id) and steps in `workflow_engine_runs` (node `sc_open_main` = DM, `sc_reply_main` = public reply,
+  `sc_wait_main` = wait for their answer; `fired` reason `sideChatComment ig:<account>:<comment>`). Read them with the
+  cloud-sql read-replica MCP (`sql=`); internal-dashboard `postgres_query` is refused on the SideChat tables.
+- A run marked failed with the DM sent = a soft failure: the public comment reply did not post
+  (`public_reply_failed`, `instagram_comment_dm_deliveries.public_reply_status='failed'`) or the person opted out.
+  The public reply is never retried (`workflow-send.usecase.ts` sendPublicReply). Its reason is only in the
+  `comment_dm_public_reply_failed` warn line, which neither GCP logs nor `vercel logs --query` returned.
+- `Send DM: request_budget` waits are our 12/min pacing (`budget.data.ts`); they resume and send.
+- Only comments that match a keyword and are on a SideChat-connected creator's post start a run; comments that
+  matched nothing leave no row you can read (comment_dm_events and consents are refused). Ask for an example.
+
 ## Creator cannot connect Instagram for SideChat (mode mobile, 2026-11-30)
 
 - System message "the campaign needs an Instagram sign-in for <handle>, and no Instagram sign-in is connected; a handle typed by hand is not enough": the contract's live Instagram (`contract_social_profiles`, `oauth_verified_at` null) differs from the username she signed in with (`creator_social_oauth_accounts.username` joined via `creator_social_oauth_grants.id = grant_id`, `grants.creator_id`). She connects Instagram while logged in as the contract's account.
