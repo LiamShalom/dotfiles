@@ -61,3 +61,13 @@ replica: `contracts` by `company_id` and `contractor_name` gives the contract id
 `app.sideshift.app/b/<brand slug>/<creator slug>/<ig|tt|yt>`. The creator sees it on her contract under
 "Link in bio" (web `contract-detail-modal.tsx`, iOS ActiveJob overview). `contracts.creator_id` can be
 null in PG: match on `contract_id`, not creator. (afina: creator bio link, 2026-11-30)
+
+## "Make links for her second account"
+
+A link is unique per (company, creator) (`creator_bio_links_company_creator_key`), so a creator with two accounts on
+one contract gets one slug. Since #13553 (2026-12-03) a second slug opens the same link: dispatch
+`add-bio-link-alias.yml` on main with `company`, `link` (current slug), `alias` (new slug); run `execute=false` first,
+read the `link … | contract …` line, then `execute=true`. Rows land in `creator_bio_link_aliases`. Proof: curl
+`<domain>/<alias>/ig` and a `/go/<product>` tap. Website taps carry the alias in `utm_content`; a campaign on Amazon
+provider links (Melaxin since 2026-12-03, `melaxin-amazon-attribution-setup`) gives both slugs the same per-contract
+Amazon tag, so Amazon shows them as one creator. (melaxin: second account links, 2026-12-03)
