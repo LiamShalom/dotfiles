@@ -128,3 +128,15 @@ agency is `PlMGSmHTJOYG9QzdbemHiKgPIJB3` (its clients have email `support+1@side
   and attach to a unified agency sets the agency's. Verify with
   `select id, stripe_customer_id from companies where id = '<child>'` against the new parent's.
 - The internal-dashboard MCP has no detach/attach action; `preview_dashboard_action` needs a human approval card.
+
+## Move request 504s and refusal reasons (launch readout, 2026-12-05)
+
+- Timing of a move is on the replica: `contracts.migration_started_at`, `migration_domain_move_completed_at`,
+  `migration_completed_at`, joined to `count(contract_posts)`. The Cloud Function repoints posts 400 per page
+  (~0.7-1.1 s each); 2,262-2,932 posts took 91-201 s. The 5 gcloud lines `[vercel-http-5xx] status=504 POST
+  /api/programs/move-creator` matched those 5 moves, and every one ended `completed`: a 504 here was not a failed move.
+- Since #14381: the route waits 45 s, then answers `{success:true, inProgress:true}` and finishes in `after()`
+  (maxDuration 800). Every error body carries `reason` (`mapMoveCreatorError`), and `creator_move_finished` has
+  `failure_reasons`, `first_failure_message`, `in_progress_count`. Split a guardrail by `failure_reasons` first.
+- A preview refuses every move write with 503 "paused for a short maintenance step"; check a move on prod as the test
+  brand (Dev Testing Liam, contract `rnsiKLQbgi555lcXv7JO` between its two e2e campaigns, then move it back).
