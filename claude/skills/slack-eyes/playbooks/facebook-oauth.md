@@ -194,6 +194,15 @@ Never fill the gap with a guess in the reply.
    connected Page "the wrong one". In melaxin: fb tracking for paige d (2026-11-17), the connected
    Page belonged to her Klover contract, and the thread needed two corrections.
 
+   **One-off flag, Page reads fine now** (praktika: facebook page not tracking, 12-05): one sitewide run
+   stamped `contract_social_profiles.scrape_error_code = PROFILE_RESTRICTED` and synced no FB post, while
+   Crawlzo `facebook-profile` answered OK 7/7 minutes later with newer reels. A flagged handle is still
+   fetched on every run for 3 days (`services/scrape-contracts/src/pipeline/dead-handle-backoff.ts`), so the
+   next run fixes it. Don't wait: run the app's one-handle scrape (`lib/scrape-single-handle.ts`):
+   `gcloud run jobs execute scrape-contracts-ts --region us-central1 --project sideshift-d84ee --update-env-vars
+   CONTRACT_ID=<id>,PLATFORM=facebook,HANDLE=<fb id>,COMPANY_ID=<company> --async`. About 10 min later the flag was
+   null and the missing reels were in `contract_posts`. A creator re-adding the same handle does not clear it.
+
 8. **Logs older than ~3 days** (Vercel refuses them): PostHog `call execute-sql` on `events` where
    `distinct_id` = creator id and `event like 'creator_social_oauth%'`. `oauth_account_discovery` details
    give `pageCount`; `oauth_permissions` give `pageTargetCount`. Both 0 on every try = the Facebook login
