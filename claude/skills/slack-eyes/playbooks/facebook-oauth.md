@@ -143,8 +143,14 @@ Never fill the gap with a guess in the reply.
    `/accounts/convert_to_professional_account/`; that path is NOT excluded in Instagram's AASA (`/*` opens the app),
    so on iPhone the Instagram app opens on "profile doesn't exist". Reproduced with personal @sideshift.commentqa1109.
    Fix #13430 (live 12-03): on iPhone, Connect Instagram on `/audience-connect/instagram` first asks "Creator or
-   Business account?" and shows the in-app switch steps. Not covered: the signed-in connect in
-   `components/creator-social-oauth/index.tsx`. `social_profile_previews.preview.isProfessional` is always null.
+   Business account?" and shows the in-app switch steps; #13461 (12-03) asks it in the signed-in connect too
+   (`components/creator-social-oauth/index.tsx`). Skipped only on `purpose=sidechat` links. A creator can still
+   tap "Yes, connect" on a personal account and land on the 404 (sade: sidechat instagram link fails, 12-04, two
+   starts on the request link after both fixes were live; nothing logs her answer). Nothing we can reach shows
+   the CURRENT account type: `social_profile_previews.preview.isProfessional` is always null, Crawlzo
+   `instagram-profile` and `instagram-details` carry no type field, and Instagram's `web_profile_info` 404s from
+   here. A past Instagram-login grant for the handle proves only that it was professional then. Reply with the
+   switch steps and the desktop workaround, without saying the account is personal.
    Read a screen recording with ffmpeg: frames at `fps=1/2`, tiled `5x2` into one image.
    **A screenshot can be hours old.** Its time may be a reshared one (a screenshot of a screenshot shows
    an inner clock). When a 10-minute window around the Slack post finds nothing, search the requested
