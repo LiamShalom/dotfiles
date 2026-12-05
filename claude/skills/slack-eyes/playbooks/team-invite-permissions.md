@@ -118,3 +118,11 @@ person's own brand account was deleted, and that also removed their login. `dele
   #13943 makes the filter also hide `creatorsLimitedSeatMayNotLink` (60 s cache). With the filter off they still show.
 - Find the seat: `users/<companyId>/members` docs with `campaignIds`. Count refused creators with the guard's union
   on the replica, grouped by creator, `bool_or(links_chat and campaign_id in (<limit>))`.
+
+## "Give X Billing so they can create client accounts" (vernon: briana billing, 2026-12-04)
+
+Creating a client sub-account checks `canSendPayments(uid, parentCompanyId, 'billing:write')`
+(`lib/api/settings/create.usecase.ts:124`) on the agency ROOT seat only; sub-account seats do not matter. Check
+`users/<agencyId>/members/<uid>.permissions.scopes` and replica `memberships.capability_scopes` first: here it was
+already granted before the run started. A member uid can look like `invite_<hash>`: that is a real Firebase uid
+(`persons.id`), not a pending invite. The grant itself is `update_team_member_scopes` (internal-dashboard MCP).
