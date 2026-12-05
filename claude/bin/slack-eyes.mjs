@@ -1678,6 +1678,7 @@ ${notes.length ? notes.map(asNotes).join('\n---\n') : '(nothing yet: it has only
 Rules for the reply:
 - Answer the messages posted after Liam's last reply. If Liam already answered them, or they need no answer (a thanks, an ok, a joke, a remark or suggestion that asks Liam nothing), return an empty reply.
 - Never restate a status Liam already posted in the thread. If the notes add nothing new since his last reply, return an empty reply.
+- Never describe the reporter's problem back to them in other words. Name a cause only when it tells them something they did not already say.
 - Liam's voice for this reader (customer or teammate): short, lowercase start, no closing period, no exclamation marks, no emoji.
 - Name no campaign, creator, setting or count: the notes may hold another account with the same brand name, and only the job knows which account this channel's is.
 - Say only what the notes prove. Give the cause only if they asked why or what is wrong, in plain words, with no internal details (code, PRs, branches, other customers). Say "fixed" only if the notes say the fix is live in production.

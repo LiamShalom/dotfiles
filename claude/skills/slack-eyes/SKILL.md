@@ -143,9 +143,14 @@ drop, so the thread never reads a guess that a correction takes back.
 
 **Tell them first.** A fix, its PR and the deploy take an hour or more, and nobody in the thread
 sees that work. Before you write code, read the thread again and post one short update as Liam
-(step 5's voice rules), with no tag: what you found in plain words and that a fix is on the way,
-with no date. For example "found it, that warning doesnt say which video it means. fixing it
-so it names them". Skip it only if Liam already said the same thing in the thread.
+(step 5's voice rules), with no tag: that a fix is on the way, with no date, plus the cause only
+when it tells the reporter something they did not already say. For example "found it, that
+warning doesnt say which video it means. fixing it so it names them". Never describe their
+problem back to them in other words: when what you found is the symptom they reported (a
+visual bug, a wrong label), post only "found it, fixing it now". (2026-12-04, comments
+timestamp: the reporter said the timestamp sits over the text, and the update said "the
+timestamp stays pinned while the text scrolls under it".) Skip the update if Liam already said
+the same thing in the thread.
 
 If the cause is in code, follow the `quick-fix` skill from its Phase 1, in a worktree on a
 branch off `origin/main`. Its size check and Phase 9 are the merge rule:
