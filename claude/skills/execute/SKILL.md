@@ -129,6 +129,9 @@ awful and needs to be greatly improved".)
    - Existing records work without a manual step (backfill written and run, or not needed).
    - Installed iOS apps still decode every changed response (`messaging-compat` for
      messaging).
+   - SideShift monorepo, brand-side feature: the Demo Org shows it with seeded data (repo
+     `AGENTS.md`, "Demo Org"): seed script in the daily refresh, plan run green from the
+     branch, `Demo Org:` line in the PR.
    - Failures are handled and logged: a provider error, a timeout, or a partial write leaves
      the user a clear state, not a hang or a blank page.
    - No dev preview routes, fixtures, TODOs, flags, debug logs or placeholder copy left.
