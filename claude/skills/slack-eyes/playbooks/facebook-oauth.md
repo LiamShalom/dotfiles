@@ -145,12 +145,15 @@ Never fill the gap with a guess in the reply.
    Fix #13430 (live 12-03): on iPhone, Connect Instagram on `/audience-connect/instagram` first asks "Creator or
    Business account?" and shows the in-app switch steps; #13461 (12-03) asks it in the signed-in connect too
    (`components/creator-social-oauth/index.tsx`). Skipped only on `purpose=sidechat` links. A creator can still
-   tap "Yes, connect" on a personal account and land on the 404 (sade: sidechat instagram link fails, 12-04, two
-   starts on the request link after both fixes were live; nothing logs her answer). Nothing we can reach shows
-   the CURRENT account type: `social_profile_previews.preview.isProfessional` is always null, Crawlzo
-   `instagram-profile` and `instagram-details` carry no type field, and Instagram's `web_profile_info` 404s from
-   here. A past Instagram-login grant for the handle proves only that it was professional then. Reply with the
-   switch steps and the desktop workaround, without saying the account is personal.
+   still hit the same 404 with a PROFESSIONAL account: sade: sidechat instagram link fails (12-04, request link
+   opened in the SideShift iOS app, two starts with no callback; her screenshot showed Profile type
+   Professional). So the 404 has a second, unproven trigger. Instagram's AASA (fetched 12-05) excludes only
+   `/accounts/login|log_in|signup|password/reset/*` and a few others; every other `/accounts/*` page (for example
+   the post-login "save login info" page) opens the app. Which page she hit needs a real-iPhone repro. Do not
+   tell a creator the account is personal: ask for a screenshot of Profile type and tools first. Nothing we can
+   reach shows the current type (`social_profile_previews.preview.isProfessional` is null; Crawlzo
+   `instagram-profile`/`instagram-details` have no type field; IG `web_profile_info` 404s from here). The desktop
+   workaround (same link on a computer) avoids the app either way.
    Read a screen recording with ffmpeg: frames at `fps=1/2`, tiled `5x2` into one image.
    **A screenshot can be hours old.** Its time may be a reshared one (a screenshot of a screenshot shows
    an inner clock). When a 10-minute window around the Slack post finds nothing, search the requested
