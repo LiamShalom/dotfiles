@@ -52,7 +52,9 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   each consent about every 2 h (~40 consents a pass, ~961 enabled). On 12-04 every visit for one account ended
   `request_budget` within seconds. Rate-limit buckets live in `chat_private.rate_limit_windows`
   (subject `comment-dm:` + sha256 of `instagram:<appId>` (2/s) or `instagram:<appId>:<account>:<endpoint>`; rows
-  expire within ~35 s, so sample during a failing pass).
+  expire within ~35 s, so sample during a failing pass). The app-wide 2/s and the 30 reads/min were SideShift-made
+  (Meta's limits are per account) and #14332 removed them; only 12 sends/min per account (Meta: 750 private
+  replies/h) and the Meta usage-header hold remain.
 
 ## Creator cannot connect Instagram for SideChat (mode mobile, 2026-11-30)
 

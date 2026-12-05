@@ -206,6 +206,11 @@ Structural causes this codebase has had, and the long-term fix for each:
 - **No check at the boundary** → add the test, lint rule, guard or assertion that fails when
   this comes back.
 - **Bad data already written** → repair the affected rows, or say why not and how many.
+- **Our own limit refuses the work** (a rate limit, budget, cap or queue we wrote) → find the
+  provider's published limit it claims to mirror. If ours is stricter or has no source, remove
+  it; never tune it or queue behind it. (12-04: SideChat's app-wide 2 calls a second, which Meta
+  never set, dropped comments; #13991 queued behind it and Liam asked "we should never rate
+  limit ourselves?"; #14332 removed it.)
 
 Then decide:
 
