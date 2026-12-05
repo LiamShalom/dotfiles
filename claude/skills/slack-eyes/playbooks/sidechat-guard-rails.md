@@ -63,3 +63,17 @@ for "guard rails" so SideChat stops messaging people who did not ask.
 - SideChat only answers comments left after it was switched on (`pass.usecase.ts:112`, `message-trigger.usecase.ts:77`). No per-creator "SideChat live" view exists in the brand app (11-30).
 - Scope: Mode Mobile runs campaigns on several company ids (R0g337…, PBhTrw…, BLR4…); the channel's saved scope covers only one, and the watcher refuses replies stating another's data. Widening it is Liam's `slack-eyes.mjs --accounts`.
 - Wrong Instagram connected: do NOT tell creators to disconnect or "Replace account" (that ends a connection other campaigns may use; 3,747 creators keep several Instagram accounts connected, 11-30). The brand sends "Request connection" from the creator's profile (or "Request connections" in bulk on the Creators page): the DM link pins the contract's handle, and a different account fails with "Meta sent us a different Instagram account" (`instagram.entry.ts` audienceRequest check). Refused when the handle is already connected or asked within 7 days.
+
+## "Lots of runs failing, no DMs" right after creators turn SideChat on (amboras, 2026-12-04)
+
+- Count by reason first: `workflow_engine_run_summaries` by `reason_code` for the company's `sidechat_%` workflows
+  (read-replica MCP; `instagram_comment_dm_deliveries` and `_consents` are refused there too).
+- `answered_elsewhere` = Meta subcode 2534023 (`ports.ts` classifyMetaError), the comment already had a private reply. It
+  spiked platform-wide from ~90/day to 1,100+/day on 12-03 as new brands' creators turned SideChat on. Not our own
+  double send: no other SideShift run sent to those comment ids (join `workflow_engine_runs` fired reason
+  `sideChatComment ig:<account>:<comment>` across all companies).
+- Why so many: Instagram SideChat answers any comment inside Meta's 7-day window (`run.usecase.ts` answersFrom), so
+  turning it on sweeps the backlog. Lag = `run_summaries.started_at` minus `workflow_engine_timers.scope->'trigger'->>'commentedAtMs'`:
+  median ~2.6 days for Amboras, still 1-4 days a day later. Most old comments were already answered.
+- `consent_changed` bursts: check `contracts` ended that day (`ended_by='company'`, "Creator removed"): the brand removed
+  creators. A whole-account `reconnect_required` or `comment_ineligible` streak is one creator's account.
