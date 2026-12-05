@@ -12,7 +12,8 @@
 #
 # Runs after every Bash call in every session: one jq call decides; git runs only after a push in a SideShift repo.
 input=$(cat)
-parsed=$(printf '%s' "$input" | jq -r '(.tool_input.command // "") as $c | (.cwd // "") as $d
+parsed=$(printf '%s' "$input" | jq -r '(.tool_input.command // "") as $c
+  | (($c | capture("git -C (?<d>[^ ]+) push") | .d) // .cwd // "") as $d
   | if ($c | test("(^|[;&|[:space:]])git( -C [^ ]+)? push\\b")) and ($d | test("sideshift-(monorepo|mobile)"))
     then [$d, $c, ((.tool_response.stdout // "") + "\n" + (.tool_response.stderr // "") | gsub("\n"; " "))] | @tsv
     else empty end' 2>/dev/null)
