@@ -73,6 +73,11 @@ callback worked for both. #12611 saves the reason in `last_error` and sends `sto
 Reconnect click does not fire `store_connect_started`. Vercel logs older than a day answer ExceedsBillingLimitError,
 and Cloud Logging has no webapp logs, so check today's attempts with `logs_search_webapp` (route `/api/commerce/amazon`).
 
+Connect-store card (#12844, day 3, 12-05, "3 started, 0 connected"): `store_connect_*` events carry no `company_id`. Map
+people by `person.properties.email` in PostHog `call execute-sql` (`query-run` is removed), then `find_account`. The 3 starts
+were 2 people, and `commerce_stores` had 0 rows for both companies, so there was no `last_error` to read. The internal-dashboard
+`postgres_query` refuses `commerce_oauth_states`, so abandonment could not be proven; use the replica MCP for that table.
+
 Pay per install (#12776, day 3, 12-03: "show the connect-your-app row as soon as a no-app brand turns on Commission only"):
 the readout's fix was already live. On prod as the Don test brand (no app), Pay step → Commission only → Next shows Rule 1 with
 What counts "App install" and the row "Add your iOS app to count installs from creator links. · Add app"
