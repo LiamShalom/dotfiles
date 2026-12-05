@@ -97,3 +97,9 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   median ~2.6 days for Amboras, still 1-4 days a day later. Most old comments were already answered.
 - `consent_changed` bursts: check `contracts` ended that day (`ended_by='company'`, "Creator removed"): the brand removed
   creators. A whole-account `reconnect_required` or `comment_ineligible` streak is one creator's account.
+
+## Send DM fails `variable_missing` on a trigger variable (storytale, 2026-12-05, #14326)
+
+- The run's subject never holds the commenter's handle (`pollers/sidechat.ts` `sideChatSubject` sets `commenterUsername: ''`, because read-only logins can read timers). Before #14326, every DM with `{{@trigger.commenterUsername}}` failed. After it, the send reads `comment_dm_events.sender_username` by the comment key (`readSideChatCommenterHandle`).
+- To count failures: `workflow_engine_run_summaries` grouped by `reason_code` for the `workflow_id`. To prove the handle exists: `audience_handle` on the same rows. `comment_dm_events` and `instagram_comment_dm_consents` are refused on the replica MCP and in `postgres_query`.
+- A handle with a dot (`jane.doe`) still fails with `variable_has_link`: the send's link check (`variableValue` in `workflow-send.usecase.ts`) refuses it, as it does for `{{creatorUsername}}`. That was about 19% of one workflow's commenters.
