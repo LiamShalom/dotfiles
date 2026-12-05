@@ -147,7 +147,13 @@ Never fill the gap with a guess in the reply.
    (`components/creator-social-oauth/index.tsx`). Skipped only on `purpose=sidechat` links. A creator can still
    still hit the same 404 with a PROFESSIONAL account: sade: sidechat instagram link fails (12-04, request link
    opened in the SideShift iOS app, two starts with no callback; her screenshot showed Profile type
-   Professional). So the 404 has a second, unproven trigger. Instagram's AASA (fetched 12-05) excludes only
+   Professional). **Cause proven 12-05:** App Store 2.30 (11-14) opens `/audience-connect/instagram` links from chat
+   in its WKWebView (`ChatURLRoute`, before mobile #494 of 12-01), where instagram.com pages can hand off to the
+   Instagram app. #494 (in 2.31) routes them to the native sign-in sheet; Liam's repro on a 2.31 build connected
+   @side.shiftadcodesqa cleanly (callback `returnTo=/oauth/creator-social`). A web-page start
+   (`returnTo=/audience-connect/...`) from an iPhone chat link = an app older than 2.31. Fix for the creator:
+   update the app once 2.31 is live (App Store lookup bundle com.SideShift), or open the link on a computer.
+   Earlier note, kept for context: Instagram's AASA (fetched 12-05) excludes only
    `/accounts/login|log_in|signup|password/reset/*` and a few others; every other `/accounts/*` page (for example
    the post-login "save login info" page) opens the app. Which page she hit needs a real-iPhone repro. Do not
    tell a creator the account is personal: ask for a screenshot of Profile type and tools first. Nothing we can
