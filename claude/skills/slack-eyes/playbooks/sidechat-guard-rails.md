@@ -64,6 +64,24 @@ for "guard rails" so SideChat stops messaging people who did not ask.
 - Scope: Mode Mobile runs campaigns on several company ids (R0g337…, PBhTrw…, BLR4…); the channel's saved scope covers only one, and the watcher refuses replies stating another's data. Widening it is Liam's `slack-eyes.mjs --accounts`.
 - Wrong Instagram connected: do NOT tell creators to disconnect or "Replace account" (that ends a connection other campaigns may use; 3,747 creators keep several Instagram accounts connected, 11-30). The brand sends "Request connection" from the creator's profile (or "Request connections" in bulk on the Creators page): the DM link pins the contract's handle, and a different account fails with "Meta sent us a different Instagram account" (`instagram.entry.ts` audienceRequest check). Refused when the handle is already connected or asked within 7 days.
 
+## "Connected but messages aren't coming through" (mode mobile, 2026-12-05)
+
+- Sort each creator first: contract handle (`contract_social_profiles`, platform instagram, not retired) vs that username's
+  `creator_social_oauth_accounts` -> grant. Three groups: (a) connected with only `instagram_business_basic` +
+  `manage_insights` (no `manage_messages`/`manage_comments`) = SideChat can never run, creator reconnects and allows
+  messages; (b) grant `needs_reauthentication` (`meta_token_invalid`) = login expired; (c) handle with no oauth account
+  at all (extra or wrong accounts). Creators often have 5-15 IG accounts; only the contract handle matters.
+- For connected ones, runs per creator: `workflow_engine_run_summaries` join `persons` on `creator_id`. Contracts join
+  persons on `contractor_id` (contracts.creator_id is NOT persons.id). Provider account per creator: `workflow_engine_runs`
+  node `sc_start` reason `sideChatComment ig:<account>:<comment>`.
+- Late DMs, proof per account: `vercel logs --project sideshift-web --environment production --query <providerAccountId> --since 48h`
+  shows `comment_dm_webhook_sidechat_error stage comment_fetch code request_budget` for the comment, then the run's
+  sent time is hours later (poller). Until #13991/#14247 (deployed ~01:00Z 12-05) the webhook dropped 50+ comments
+  per 2 h this way; 0 from 01:00Z to 06:00Z with live traffic. Count with `--since/--until` 1-hour windows (the CLI caps
+  at 50 lines per call; it is slow, run it in the background).
+- Newer timers have an empty `scope.trigger`, so the lag query only works on older runs. `workflow_engine_fired.outputs`
+  has `sentAt`, not the comment time.
+
 ## "Lots of runs failing, no DMs" right after creators turn SideChat on (amboras, 2026-12-04)
 
 - Count by reason first: `workflow_engine_run_summaries` by `reason_code` for the company's `sidechat_%` workflows
