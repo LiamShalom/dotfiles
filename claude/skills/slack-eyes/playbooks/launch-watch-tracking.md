@@ -115,6 +115,15 @@ insights and the annotation (the runner reuses a dashboard by name, with the old
 day-0 query must stay one grouped scan of app opens with a LIMIT: every iOS event over 60 days returns 504
 after about 10 s, and HogQL returns 100 rows without a LIMIT.
 
+**Sidekick connector launch with connects but 0 tool calls** (HubSpot day 7, 12-06): before you blame the
+callback, check that the turn ever saw the connector. Replica `sideshift_ai_executions.turn_config->'historyState'->
+'telemetry'->'latency'->'controllerMs'`, daily median of `connectors`. It went from about 120 ms to about 4–6.7 s from 11-30. Vercel
+logs showed `[connectors] advertisement failed … TimeoutError` on 8 of 8 turns. Cause: the synchronous toolset build
+(`consolidated-tools/scope-reach.ts`, seconds per instance) ran inside the 3 s optional-context deadline. #14516
+starts that deadline after the build. A callback is fine when other connectors connect through the same route
+(Slack, Notion did). Vercel logs return ExceedsBillingLimitError past about 1 day, so read old turns from that table.
+A prompt-only "offer the connector" rule was ignored by the model. Use a deterministic appended line.
+
 Before you trust a fix that re-runs a sweep, check that the stuck rows can be rebuilt. For workflow
 summaries: each has a `workflow_engine_runs` row with `outcome = 'fired'`.
 
