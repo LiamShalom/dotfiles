@@ -148,6 +148,13 @@ to ~65-90/day by Nov 13 (#9892 creator-switch offer, Nov 12). Returns: 9.6/day N
 the 14-day baseline), 6.5/day Nov 17-26, 6.0/day after launch. `outcome` (launching/not_entitled) did not change. Current
 `companies.active_subscription_id` is biased by cohort age (older cohorts have churned): do not compare cohorts with it.
 
+Reddit UGC day 3 (12-05, "0 of 208 savers picked Reddit"): `result.json` had `needs_code_fix` false. The tracking prop
+already carried snapchat and linkedin, so this was a discovery problem. The readout's "New" badge shipped in #14508:
+`PlatformChip` (`components/campaigns/wizard/primitives.tsx`) takes `isNew`, and `isNewCampaignPlatform` in `lib/platforms.ts`
+dates each tag (Reddit until 2027-02-01). On a selected chip, a `bg-white/20` tag on the blue sheen failed contrast (2.4:1).
+Use a transparent fill with a `border-white/40` outline. Prod check: `agent-signin.mjs https://app.sideshift.app/campaigns/create`
+(not sideshift.app), name the campaign, Continue, then Clear Draft.
+
 ## "Tracking broken": DB writes with no success event
 
 Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
