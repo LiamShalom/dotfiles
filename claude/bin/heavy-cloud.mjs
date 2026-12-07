@@ -187,18 +187,18 @@ async function start(cfg) {
 // The VM side: packages, the official Node build heavy-remote expects, the
 // mirror repo, and a timer that powers it off after IDLE_MIN minutes with no
 // job holding a slot. Taking every slot lock first means no job starts while
-// it shuts down.
-export function cloudInit({ user, pubkey, idleMin = 20, slots = 4, maxHours = 8 }) {
+// it shuts down. It runs as the job user, not root (jobs can replace these files
+// with symlinks); sudoers lets that user run only the power-off.
+export function cloudInit({ user, pubkey, hostKey, idleMin = 20, slots = 4, maxHours = 8 }) {
   const R = `/home/${user}/heavy-remote.noindex`;
   const idle = `#!/bin/bash
 R=${R}
 stamp=$R/state/last-busy
-# This runs as root: anything it creates must stay usable by the jobs (${user}).
-install -d -o ${user} -g ${user} $R/slots $R/state
-[ -e $stamp ] || install -o ${user} -g ${user} /dev/null $stamp
+mkdir -p $R/slots $R/state
+[ -e $stamp ] || touch $stamp
 poweroff_now() {
   logger "heavy-idle: $1, powering off"
-  systemctl poweroff --no-block
+  sudo -n /usr/bin/systemctl poweroff --no-block
   # Hold the slots until the power-off ends this script.
   sleep 300
   exit 0
@@ -207,13 +207,14 @@ poweroff_now() {
 # or set-up gets at most 45 min more), then power off, busy or not.
 if awk '{ exit !($1 > ${maxHours} * 3600) }' /proc/uptime; then
   for f in $R/slots/slot.*; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
     exec {fd}>"$f"
     flock -w 2700 $fd
   done
   poweroff_now "up ${maxHours} h"
 fi
 for f in $R/slots/slot.*; do
-  [ -e "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
   flock -n "$f" true || { touch $stamp; exit 0; }
 done
 # Any job set-up still running (an install, a checkout) counts as busy too.
@@ -221,6 +222,7 @@ pgrep -u ${user} -f 'helper-.*\\.sh (run|build-install)' >/dev/null && { touch $
 [ -n "$(find $stamp -mmin -${idleMin})" ] && exit 0
 awk '{ exit ($1 < ${idleMin} * 60) }' /proc/uptime || exit 0
 for f in $R/slots/slot.*; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
   exec {fd}>"$f"
   flock -n $fd || exit 0
 done
@@ -235,6 +237,11 @@ users:
       - ${pubkey}
 ssh_pwauth: false
 disable_root: true
+# The host key comes from setup on the MacBook, so it is pinned before first contact.
+ssh_keys:
+  ed25519_private: |
+${ind(hostKey.priv.trim(), 4)}
+  ed25519_public: ${hostKey.pub.trim()}
 package_update: true
 packages: [zsh, git, perl, build-essential, python3, curl, xz-utils, ca-certificates]
 write_files:
@@ -246,7 +253,12 @@ ${ind(idle, 6)}
     content: |
       [Service]
       Type=oneshot
+      User=${user}
       ExecStart=/usr/local/bin/heavy-idle
+  - path: /etc/sudoers.d/heavy-idle
+    permissions: '0440'
+    content: |
+      ${user} ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff --no-block
   - path: /etc/systemd/system/heavy-idle.timer
     content: |
       [Timer]
@@ -286,6 +298,7 @@ async function setup(args) {
   if (!fs.existsSync(identity)) spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'heavy-cloud', '-f', identity], { stdio: 'inherit' });
   const pubkey = fs.readFileSync(identity + '.pub', 'utf8').trim();
   const step = (m) => console.log(`heavy-cloud: ${m}`);
+  const known = () => (fs.existsSync(knownHosts) ? fs.readFileSync(knownHosts, 'utf8').split('\n').filter(Boolean) : []);
 
   const subnets = nebius(cfg, ['vpc', 'subnet', 'list']).items ?? [];
   if (!subnets.length) throw new Error('no VPC subnet in this project');
@@ -294,6 +307,14 @@ async function setup(args) {
   const existing = (nebius(cfg, ['compute', 'instance', 'list']).items ?? []).find((i) => i.metadata?.name === 'heavy-remote');
   let id = existing?.metadata?.id;
   if (!id) {
+    // The VM's SSH host key, made here and pinned (under the alias) before the VM
+    // exists, so its first answer is checked like every later one.
+    const kdir = fs.mkdtempSync(path.join(os.tmpdir(), 'heavy-cloud-hostkey-'));
+    spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', HOST_KEY_ALIAS, '-f', path.join(kdir, 'k')]);
+    const hostKey = { priv: fs.readFileSync(path.join(kdir, 'k'), 'utf8'), pub: fs.readFileSync(path.join(kdir, 'k.pub'), 'utf8') };
+    fs.rmSync(kdir, { recursive: true, force: true });
+    const pin = `${HOST_KEY_ALIAS} ${hostKey.pub.trim().split(' ').slice(0, 2).join(' ')}`;
+    fs.writeFileSync(knownHosts, [...known().filter((l) => !l.startsWith(HOST_KEY_ALIAS + ' ')), pin].join('\n') + '\n');
     const disk = nebius(cfg, ['compute', 'disk', 'create', '--name', 'heavy-remote-boot', '--size-gibibytes', diskGb, '--type', 'network_ssd',
       '--source-image-family-image-family', 'ubuntu24.04-driverless', '--block-size-bytes', '4096'], 600_000);
     const diskId = disk.metadata?.id ?? disk.resource_id;
@@ -303,24 +324,17 @@ async function setup(args) {
       '--boot-disk-existing-disk-id', diskId, '--boot-disk-attach-mode', 'read_write', '--boot-disk-device-id', 'boot-disk',
       '--recovery-policy', 'fail',
       '--network-interfaces', JSON.stringify([{ name: 'eth0', subnet_id: subnet, ip_address: {}, public_ip_address: {} }]),
-      '--cloud-init-user-data', cloudInit({ user, pubkey, slots })], 600_000);
+      '--cloud-init-user-data', cloudInit({ user, pubkey, hostKey, slots })], 600_000);
     id = inst.metadata?.id ?? inst.resource_id;
     step(`instance ${id} (cpu-d3 ${preset})`);
-  } else step(`instance ${id} already exists`);
+  } else {
+    step(`instance ${id} already exists`);
+    if (!known().some((l) => l.startsWith(HOST_KEY_ALIAS + ' '))) throw new Error(`no pinned host key for ${HOST_KEY_ALIAS} in ${knownHosts}; delete the instance and its disk, then run setup again`);
+  }
   cfg.instanceId = id;
   const s = await waitFor(cfg, 'RUNNING', 600);
-  step(`running at ${s.ip}; recording its host key`);
-  // First contact: trust the key the VM shows now, under the alias, so a new
-  // public address after a restart needs no new entry.
-  let keys = '';
-  for (let i = 0; i < 40 && !keys; i++) {
-    keys = spawnSync('ssh-keyscan', ['-T', '5', '-t', 'ed25519', s.ip], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l && !l.startsWith('#')).join('\n');
-    if (!keys) await sleep(5000);
-  }
-  if (!keys) throw new Error('the VM never answered on port 22');
-  const kept = fs.existsSync(knownHosts) ? fs.readFileSync(knownHosts, 'utf8').split('\n').filter((l) => l && !l.startsWith(HOST_KEY_ALIAS + ' ')) : [];
-  fs.writeFileSync(knownHosts, [...kept, ...keys.split('\n').map((l) => l.replace(/^\S+/, HOST_KEY_ALIAS))].join('\n') + '\n');
-  await waitForSsh(cfg, s.ip, 300);
+  step(`running at ${s.ip}`);
+  await waitForSsh(cfg, s.ip, 600);
   step('waiting for cloud-init (packages, Node)');
   spawnSync('ssh', [...sshArgs(cfg, s.ip), 'cloud-init status --wait >/dev/null; cloud-init status'], { stdio: 'inherit', timeout: 900_000 });
   fs.writeFileSync(CONFIG, [`CLOUD_PROFILE=${profile}`, `CLOUD_INSTANCE_ID=${id}`, `CLOUD_USER=${user}`, `CLOUD_IDENTITY=${identity}`, `CLOUD_KNOWN_HOSTS=${knownHosts}`].join('\n') + '\n');

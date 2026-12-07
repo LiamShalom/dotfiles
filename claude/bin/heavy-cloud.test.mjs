@@ -21,7 +21,7 @@ test('config is read with ~ expanded and defaults', () => {
 });
 
 test('cloud-init installs Node, the mirror, slots and the idle power-off', () => {
-  const y = cloudInit({ user: 'heavy', pubkey: 'ssh-ed25519 AAAA test', idleMin: 20, slots: 4 });
+  const y = cloudInit({ user: 'heavy', pubkey: 'ssh-ed25519 AAAA test', hostKey: { priv: '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n', pub: 'ssh-ed25519 HOSTKEY heavy-cloud\n' }, idleMin: 20, slots: 4 });
   assert.match(y, /^#cloud-config\n/);
   assert.match(y, /node-v24\.22\.1-linux-x64\.tar\.xz/);
   assert.match(y, /git init -q --bare \/home\/heavy\/heavy-remote\.noindex\/mirror\.git/);
@@ -30,6 +30,9 @@ test('cloud-init installs Node, the mirror, slots and the idle power-off', () =>
   assert.match(y, /systemctl poweroff --no-block/);
   assert.match(y, /-mmin -20/);
   assert.match(y, /ssh-ed25519 AAAA test/);
+  assert.match(y, /ed25519_public: ssh-ed25519 HOSTKEY/);
+  assert.match(y, /User=heavy/);
+  assert.doesNotMatch(y, /install -d -o/);
 });
 
 // heavy-remote's cloud gating, end to end with a stub Nebius CLI and an
