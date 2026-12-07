@@ -34,3 +34,7 @@ set up from <companyId> and apply it to <companyId> & <companyId>"). The ids are
 - The hourly cron `/api/cron/creator-oauth-identity` (:17) runs the auto-enable sweep with the real secrets and turns
   those on over a few runs (4-minute budget, random creator order). Check `instagram_comment_dm_consents` by
   contract_id with the internal-dashboard postgres_query (the replica MCP login is refused on that table).
+
+## Reply
+
+- Say it is done and on which campaigns. Do not add "next time just send the ids": the 12-07 reporter read it as a request and asked "send what IDs?", and Liam had to wave it off.
