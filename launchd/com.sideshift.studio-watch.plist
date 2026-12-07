@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Pings Liam in Slack when the Mac Studio stops answering SSH, and when it is back. See claude/bin/studio-watch.mjs.
+     Install: cp to ~/Library/LaunchAgents/ and `launchctl bootstrap gui/$(id -u) <plist>`.
+     Pause: touch ~/.claude/state/studio-watch.PAUSED
+     Standard, not Background: in the background band macOS stretches the probe's timers several-fold. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.sideshift.studio-watch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>node</string>
+		<string>/Users/liamshalom/.claude/bin/studio-watch.mjs</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>/Users/liamshalom</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>StandardOutPath</key>
+	<string>/Users/liamshalom/.claude/logs/studio-watch.launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/liamshalom/.claude/logs/studio-watch.launchd.log</string>
+</dict>
+</plist>
