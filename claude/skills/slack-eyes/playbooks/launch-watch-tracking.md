@@ -188,3 +188,11 @@ Before you call capture broken, check that the writes came through the screen at
 The alert is a bot post. If Liam answered it in the thread ("ill take a look"), close it with one untagged
 line: what shipped and the number that proves it. Example: "fixed in #12261, the backfill re-ran and
 all 279 are grouped now (0 left without a group)". Do not react to the bot message.
+
+Attribution redesign day 7 (12-07, "4 of 23, preselect a step"): a `bqsql` check runs by hand with `bq query --use_legacy_sql=false < file.sql`,
+after you replace `{{day0}}`/`{{until}}` and `events_prod` with `` `sideshift-d84ee.product_analytics.events_prod` ``. In a list of companies,
+events with no `company_id` form one blank "company" that counts in both seen and used, so 4 of 23 was 3 real companies.
+`attribution_row_highlighted` (row clicks, #13488, 12-03) was not in the used list. #14739 fixes both in that watch. The spotlight-pool,
+sale-commission, attribution-all-sources and connect-fee-statement watches use the same `DISTINCT company_id` pattern. The readout's
+"preselect a step" changes the approved default view (no step picked, so the table ranks by sales). Replays with no clicks do not prove
+that brands missed the controls, so that is Liam's product call.
