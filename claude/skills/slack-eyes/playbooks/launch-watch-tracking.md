@@ -78,6 +78,16 @@ callback worked for both. #12611 saves the reason in `last_error` and sends `sto
 Reconnect click does not fire `store_connect_started`. Vercel logs older than a day answer ExceedsBillingLimitError,
 and Cloud Logging has no webapp logs, so check today's attempts with `logs_search_webapp` (route `/api/commerce/amazon`).
 
+Amazon store day 14 (12-07, "fire store_connect_started when sign-in opens"): do not move `store_connect_started`. The pixel
+spec and the onboarding card watch read it as the Connect click. #14740 adds `store_connect_submitted` (provider, reconnect).
+It fires when Amazon's sign-in URL returns (`startAmazonSignIn`, the one caller of `amazon/connect`) and when a Shopify domain
+becomes a store row in `ConnectShopifyStoreModal`. The watch's target and guardrail read it with `reconnect = 'false'`. In the
+replica, 23 Amazon stores were pending with no credentials, 1 per company, and none of those companies had a connected Amazon
+store. The store list marks them `Finish connecting` (`signInUnfinished`, using the same rule as `findAbandonedConnection`).
+That rule excludes a row with an open OAuth state (10 min) or an open handoff link. To test it, start Amazon on the test
+brand, leave Amazon's page, then wait for the state to expire. The shared `sideshift_test` local-pg DB can be dirty from
+another run: `PATH=/usr/local/bin:$PATH TEST_DB=<name>_test bash scripts/db/create-test-db.sh` builds your own copy.
+
 Connect-store card (#12844, day 3, 12-05, "3 started, 0 connected"): `store_connect_*` events carry no `company_id`. Map
 people by `person.properties.email` in PostHog `call execute-sql` (`query-run` is removed), then `find_account`. The 3 starts
 were 2 people, and `commerce_stores` had 0 rows for both companies, so there was no `last_error` to read. The internal-dashboard
