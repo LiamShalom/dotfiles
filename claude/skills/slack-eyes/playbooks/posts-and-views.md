@@ -196,3 +196,12 @@ with a `search` argument. Find the creator with `find_account` (the contract's `
 - No dashboard action approves posts. Repair: a tsx script calling `postsDomainRepo.setApprovalVerdict` +
   `upsertPosts` with `PG_ALLOW_PRODUCTION=1` and both Cloud SQL names (investigate-slack-issue repair.md);
   copy in `~/Documents/cs/sideshift/ops-manifests/_approve-paid-posts-fliki.ts`.
+
+**Posts wiped when a creator was removed or cancelled (`contract_posts.removed_reason = 'contract_wipe'`)**, so a cycle
+shows 0 posts and the creator cannot dispute (hype: restore wiped posts, 12-07):
+- The wipe (old "remove creator and delete posts", `deleteAllUnderContract`) deleted the Firestore docs under
+  `contractsv2/<id>/posts` but kept every field in Postgres. Removal on main now hides posts from analytics instead.
+- Repair: Actions workflow `restore-wiped-contract-posts.yml` (from main) with `contract`, `removed_at` (the stamp, ms;
+  each 400-post page has its own) and `expect` (the count). Dry run first, then `execute=true`. It rebuilds the docs
+  with `postFromRows` and revives both PG tables. Rows removed for other reasons (`repo_delete`) are not touched.
+- Check after: PG `cp.removed_at` and `p.removed_at` null for the count; Firestore count of the posts subcollection.
