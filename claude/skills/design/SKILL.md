@@ -167,7 +167,11 @@ The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec,
    the reference screen, and add them as one round with `node
    ~/session-board/scripts/board-canvas.mjs add "<feature>" <round.json> "<what to decide>"`:
    one option per direction with its preview link, the reference as its own option, and your
-   pick and why in the round's note. It opens in front of this session's pane. The operator
+   pick and why in the round's note. **When the round changes a shipped screen, show a before
+   and after:** the current screen (production or `main`, same account and width) next to each
+   direction, as a "Before" option or a before/after image pair per option. A new screen with no
+   current version uses its reference screen as the "before". (12-07 Liam: "show before and
+   afters".) It opens in front of this session's pane. The operator
    answers on the canvas (sticky notes, arrows, sketches over a screenshot) or in chat; before
    you change anything, run `board-canvas.mjs read "<feature>"`, look at the PNG it saves, and
    treat every item with `"by": "you"` as feedback. Each later round is another `add` to the
