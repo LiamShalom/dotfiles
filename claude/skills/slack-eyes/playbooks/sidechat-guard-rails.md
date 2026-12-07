@@ -81,6 +81,11 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   sent time is hours later (poller). Until #13991/#14247 (deployed ~01:00Z 12-05) the webhook dropped 50+ comments
   per 2 h this way; 0 from 01:00Z to 06:00Z with live traffic. Count with `--since/--until` 1-hour windows (the CLI caps
   at 50 lines per call; it is slow, run it in the background).
+- "Can't connect their other accounts": `creator_social_oauth_states` (decode `signed_state`, `returnTo` has the handle)
+  shows Instagram starts never consumed, and `vercel logs --query <creatorId>` shows `oauth_start` + `oauth_struggling`
+  with no `oauth_callback` at all = they never came back from Instagram (an error or a cancel would log a callback).
+  A creator with a grant gets `force_reauth=true` (`instagram.entry.ts` addsAnotherAccount), so Instagram asks for that
+  account's own login; Meta refuses personal (non-professional) accounts. Reply with those two steps.
 - Newer timers have an empty `scope.trigger`, so the lag query only works on older runs. `workflow_engine_fired.outputs`
   has `sentAt`, not the comment time.
 
