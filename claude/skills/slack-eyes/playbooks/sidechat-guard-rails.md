@@ -88,6 +88,13 @@ for "guard rails" so SideChat stops messaging people who did not ask.
   account's own login; Meta refuses personal (non-professional) accounts. Reply with those two steps.
 - Newer timers have an empty `scope.trigger`, so the lag query only works on older runs. `workflow_engine_fired.outputs`
   has `sentAt`, not the comment time.
+- "Replied in French/another language": read `sidechat_post_languages` (platform, `post_key` = IG shortcode). A
+  `caption` row wins forever (the save only upgrades null or caption→transcript), so a wrong answer must be fixed in
+  the row. The nano model read `Comment “TLDL” for the link` as French (#14750 adds a prompt line; live: CTA captions
+  en 3/3, French `Comment faire…` stays fr). Reproduce with a temp vitest file that calls the real `detectCaptionLanguage`
+  (OPENROUTER_API_KEY from .env.local; `--reporter=verbose --silent=false` to see logs). Fix rows with a one-off
+  script (`getDb`, update only where still fr/caption, `writtenByKind: 'manual-script'`); even a dry run needs
+  `PG_ALLOW_PRODUCTION=1` on the command line. 4 such rows fixed 12-07.
 
 ## "Lots of runs failing, no DMs" right after creators turn SideChat on (amboras, 2026-12-04)
 
