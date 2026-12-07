@@ -245,8 +245,9 @@ export function peopleInThread(messages, after) {
     .filter((m) => Number(m.ts) > Number(after) && (!m.subtype || m.subtype === 'thread_broadcast') && isPerson(m))
     .map((m) => ({ user: m.user, ts: m.ts, text: messageText(m), ...(m.user !== LIAM && (m.user_team ?? m.team) !== SIDESHIFT_TEAM && { outside: true }) }))
 }
-// A post from outside SideShift stops an unattended run, unless Liam put :eyes: on it.
-export const blocksHeadless = (job, m) => Boolean(m.outside) && !(job.approved ?? []).includes(`${m.channel ?? job.hit.channel}:${m.ts}`)
+// A post from outside SideShift stops an unattended run, unless Liam put :eyes: on it or moved the
+// job to headless himself (`outsideOk`): then the thread's next post would only bounce it back.
+export const blocksHeadless = (job, m) => Boolean(m.outside) && !job.outsideOk && !(job.approved ?? []).includes(`${m.channel ?? job.hit.channel}:${m.ts}`)
 // The posts in the job's own thread that reach its session. A chat that posted in a channel itself
 // hears back from anyone there, as in an added thread; other jobs only from SideShift and the reporter.
 export const ownThreadPeople = (job, thread, after) => job.hit.kind === 'posted'
@@ -1874,7 +1875,8 @@ async function pollOpen() {
         continue
       }
       // A post from outside SideShift (in a thread the job posted in) never resumes an unattended
-      // run: the job moves to Liam's board with the messages, where he sees them first.
+      // run, unless Liam moved the job to headless himself: the job moves to Liam's board with the
+      // messages, where he sees them first.
       if (messages.some((m) => blocksHeadless(job, m))) {
         // Saved before the hand-off: a retry, or a hand-off another process holds, still has them.
         const raised = { messages, outside: true }
@@ -2179,6 +2181,7 @@ export function lowerPlan(job, agent) {
       // The board conversation ran on Opus; switching model mid-conversation loses its cache too.
       model: 'opus',
       lowered: { stopped },
+      outsideOk: true,
     },
   }
 }

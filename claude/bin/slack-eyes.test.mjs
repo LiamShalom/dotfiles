@@ -814,7 +814,7 @@ test('--headless: an idle board chat is removed and its conversation waits headl
   assert.equal(plan.busy, false)
   assert.equal(plan.stop, 'b1')
   assert.equal(plan.remove, 'b1')
-  assert.deepEqual(plan.fields, { sessionId: 's-new', boardId: null, formerSessions: ['s-older', 's-old'], formerBoardIds: ['b1'], loweredBoardIds: ['b1'], status: 'done', turns: 0, model: 'opus', lowered: { stopped: false } })
+  assert.deepEqual(plan.fields, { sessionId: 's-new', boardId: null, formerSessions: ['s-older', 's-old'], formerBoardIds: ['b1'], loweredBoardIds: ['b1'], status: 'done', turns: 0, model: 'opus', lowered: { stopped: false }, outsideOk: true })
 })
 
 test('--headless: a chat mid-turn is stopped and carries on headless', () => {
@@ -1131,4 +1131,11 @@ test('a vendor thanks never drops a posted chat held reply; it goes to the board
   assert.equal(blocksHeadless(held, thanks[0]), true)
   assert.equal(onlyThanks({ ...held, unpostedReply: null }, thanks), true)
   assert.equal(onlyThanks({ ...held, hit: { kind: 'eyes' } }, thanks), true)
+})
+
+test('--headless: after Liam moves a job to headless, an outside post resumes it instead of raising it back', () => {
+  const post = { ts: '5.000002', user: 'U0X1', text: 'thanks', outside: true }
+  assert.equal(blocksHeadless(boardJob({ boardId: null, status: 'done' }), post), true)
+  const lowered = { ...boardJob(), ...lowerPlan(boardJob(), { id: 'b1', pid: 42, status: 'idle', sessionId: 's-new' }).fields }
+  assert.equal(blocksHeadless(lowered, post), false)
 })
