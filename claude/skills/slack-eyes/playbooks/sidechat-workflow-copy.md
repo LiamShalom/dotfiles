@@ -31,9 +31,13 @@ set up from <companyId> and apply it to <companyId> & <companyId>"). The ids are
   `CREATOR_SOCIAL_OAUTH_TOKEN_ENCRYPTION_KEY`, `CREATOR_SOCIAL_OAUTH_STATE_SECRET`, `CHAT_WIDGETS_SIGNING_SECRET`, so in
   the 12-07 run the asks went out with a plain campaign-page link (no signed button), and 11 ready accounts logged
   "Unable to decrypt creator social OAuth token" and stayed off.
-- The hourly cron `/api/cron/creator-oauth-identity` (:17) runs the auto-enable sweep with the real secrets and turns
-  those on over a few runs (4-minute budget, random creator order). Check `instagram_comment_dm_consents` by
-  contract_id with the internal-dashboard postgres_query (the replica MCP login is refused on that table).
+- Required step after every execute: run the internal-dashboard action `admin-tools/sidechat-enable:POST`
+  (`{ companyId }`) for each target yourself. Preview it, approve it in the agent Chrome, then call
+  run_dashboard_action. Liam gave standing permission on 12-07 (memory `sidechat-enable-agent-approves`), so never
+  hand him the link. On 12-07 it switched on all 9 waiting creators at once. The hourly sweep (`/api/cron/creator-oauth-identity`)
+  had reached only 2 of them in two runs.
+- Check `instagram_comment_dm_consents` by contract_id with the internal-dashboard postgres_query (the replica MCP
+  login is refused on that table).
 
 ## Reply
 
