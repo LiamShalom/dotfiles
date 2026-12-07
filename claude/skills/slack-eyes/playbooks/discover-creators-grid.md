@@ -37,3 +37,15 @@ Facts checked on origin/main and production on 2026-12-02 (job "hivescales: disc
 - Stub `window.fetch` for `/api/recruit/send-invite` in the page to fake sends.
 - Real send: the test creator `UILEVb521GbeG2NjMYGoYhVxZW03` opens in the deck with
   `history.pushState(..., '?tab=creators&creator=<uid>')` while the grid stays scrolled.
+
+## Discover empty, or invites refused, on an agency sub-account
+
+- Proof: `logs_search_webapp` route `/api/recruit/creators` (or `send-invite`), 4xx, around the report time.
+  The 2026-12-06 case: 403 "Cannot create Whop Company for sub-account - no usable email candidates".
+  The cause was `isRecruitmentEnabled` (`lib/jwt.ts`): a sub-account with `recruitmentEnabled: false` had to get a
+  Whop company first, which failed with a blank email on the account and on its parent.
+- Fixed on main: browsing no longer runs the check (#14690). Invites let every sub-account through (#14685).
+  Liam (12-07): sub-accounts never need a Whop company for Discover. Do not fix this class by provisioning Whop.
+- Prove it for a company: run `agent-signin.mjs --as staff https://app.sideshift.app/discover`, then in that tab
+  POST `/api/recruit/creators` with `{companyId, page: 1, batchSize: 8, filters: {}}` and the Firebase token from
+  IndexedDB `firebaseLocalStorageDb` as Bearer. A 200 with `students` means fixed. This only reads.
