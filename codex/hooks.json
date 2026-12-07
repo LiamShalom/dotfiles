@@ -1,5 +1,5 @@
 {
-  "description": "Queue heavy jobs and check completion evidence before Codex stops.",
+  "description": "Queue heavy jobs, release reviewed iPhone builds, and check completion evidence before Codex stops.",
   "hooks": {
     "PreToolUse": [
       {
@@ -27,6 +27,17 @@
             "command": "node \"$HOME/.codex/hooks/finish-gate.mjs\"",
             "timeout": 180,
             "statusMessage": "Checking completion evidence"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/phone-build-reviewed.sh\"",
+            "timeout": 5
           }
         ]
       }

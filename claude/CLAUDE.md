@@ -284,10 +284,13 @@ my phone is the latest one. Do it without asking. Tests-only and docs-only chang
   command's output), what changed, and which screen to open. If it went to the page, I open it on
   the phone with Tailscale on and tap Install. This is how you put an iOS change in front of me
   for approval; do not show me the simulator unless I ask for it.
-- **One build at a time.** The page holds one build and my phone one SideShift, so a later push
-  from any chat replaces yours. Keep your branch current with `main` before you push, so
-  installing it never takes my phone back. If I ask about a build that is no longer on the page,
-  push it again.
+- **One build at a time, queued.** My phone holds one SideShift. A build another chat put there
+  stays until I reply in that chat; until then your push is built and **queued** (the command
+  prints `QUEUED` and what it waits behind) and goes on my phone by itself after that reply. Tell
+  me it is queued and behind which build; your chat gets a note when it lands. Your own newer build
+  replaces your own at once. `ios-phone-push --status` shows the queue; run `--clear` only when I
+  say to. Keep your branch current with `main` before you push, so installing it never takes my
+  phone back. If I ask about a build that is no longer on the phone, push it again.
 - **TestFlight copies block the page.** The page cannot replace a TestFlight or App Store copy of
   the app: iOS answers "already installed". If I installed one since the last phone build, tell me
   to delete SideShift from the phone first. Send a TestFlight build (`ios-testflight-studio`) only

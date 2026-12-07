@@ -4,6 +4,14 @@
 #
 #   ios-phone-push [<ref>] [--debug] [--no-deliver]        (default ref: HEAD)
 #   ios-phone-push --helper
+#   ios-phone-push --status        what is on the phone and what waits in the queue
+#   ios-phone-push --clear         only when Liam says so: count the build on the phone as reviewed
+#
+# The phone holds one build, and a build that one chat put there is never replaced by another
+# chat's push until Liam has replied in the chat that pushed it (the phone-build-reviewed hook sees
+# the reply). Until then a push from another chat is built, signed and queued, and it goes on the
+# phone by itself, in order, after that reply. A chat's own newer build replaces its own build at
+# once. --next delivers the head of the queue if the phone is free (the hook runs it).
 #
 # The commit does not need to be pushed. It is built in a kept checkout and DerivedData
 # (~/.cache/sideshift-phone), so after the first build only what changed is compiled. The default
@@ -25,7 +33,8 @@ set -euo pipefail
 
 SIGN="$HOME/.config/sideshift-ios-signing"
 PROFILES="${IOS_PHONE_PROFILES:-$SIGN/profiles}"
-W="$HOME/.cache/sideshift-phone"
+W="${IOS_PHONE_PUSH_DIR:-$HOME/.cache/sideshift-phone}"
+Q="$(dirname "$(readlink -f "$0")")/ios-phone-push-queue.py"
 KC="$HOME/Library/Keychains/sideshift-dev.keychain-db"
 TEAM=95793GC27L
 TAILSCALE=/Applications/Tailscale.app/Contents/MacOS/Tailscale
@@ -37,21 +46,31 @@ HERE=$(dirname "$SELF")
 die() { echo "ios-phone-push: $*" >&2; exit 1; }
 step() { echo "== $(date '+%H:%M:%S') $*"; }
 
-ref=HEAD release=1 deliver=1 helper=0
+q() { python3 -I "$Q" "$@"; }
+
+ref=HEAD release=1 deliver=1 helper=0 next=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --status) mkdir -p "$W"; q status "$W"; exit 0 ;;
+    --clear) mkdir -p "$W"; q release "$W"; echo "ios-phone-push: the build on the phone counts as reviewed"; next=1; shift ;;
+    --next) next=1; shift ;;
     --debug) release=0; shift ;;
     --release) release=1; shift ;;
     --no-deliver) deliver=0; shift ;;
     --helper) helper=1; shift ;;
-    -h|--help) sed -n '2,23p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) ref="$1"; shift ;;
   esac
 done
-compgen -G "$PROFILES/*.mobileprovision" >/dev/null || die "no development profiles in $PROFILES (Apple has to enable the test iPhone first; see $SIGN/README.md)"
+test_app="${IOS_PHONE_PUSH_TEST_APP:-}"
+[ "$next" = 1 ] || [ -n "$test_app" ] || compgen -G "$PROFILES/*.mobileprovision" >/dev/null || die "no development profiles in $PROFILES (Apple has to enable the test iPhone first; see $SIGN/README.md)"
 
-if [ "$helper" = 0 ]; then
+if [ "$next" = 1 ]; then
+  :
+elif [ -n "$test_app" ]; then
+  root=$PWD sha=$ref label=${IOS_PHONE_PUSH_LABEL:-test} subject=test
+elif [ "$helper" = 0 ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run it inside a sideshift-mobile checkout"
   git -C "$root" remote get-url origin | grep -q 'SideShiftApp/sideshift-mobile' || die "$root is not sideshift-mobile"
   sha=$(git -C "$root" rev-parse --verify "$ref^{commit}") || die "no commit '$ref'"
@@ -69,7 +88,11 @@ fi
 mkdir -p "$W"
 if [ -z "${IOS_PHONE_PUSH_LOCKED:-}" ]; then
   export IOS_PHONE_PUSH_LOCKED=1
+  if [ "$next" = 1 ]; then exec lockf "$W/lock" "$SELF" --next; fi
   if [ "$helper" = 1 ]; then exec lockf "$W/lock" "$SELF" --helper; fi
+  # Who is pushing, worked out here where the claude process is still above this shell.
+  IOS_PHONE_PUSH_OWNER=$(q owner)
+  export IOS_PHONE_PUSH_OWNER
   cd "$root"
   exec lockf "$W/lock" "$SELF" "$sha" $([ "$release" = 1 ] || echo --debug) $([ "$deliver" = 0 ] && echo --no-deliver)
 fi
@@ -77,9 +100,6 @@ started=$SECONDS
 
 # Signing: unlock the keychain, install the profiles where Xcode looks, and point each target at
 # the profile for its own bundle ID (targets without one, such as packages, get none).
-"$SIGN/keychain.sh" >/dev/null
-identity=$(security find-identity -v -p codesigning "$KC" | grep -oE '\b[A-F0-9]{40}\b' | head -1 || true)
-[ -n "$identity" ] || die "no signing identity in $KC"
 install_profiles() {
 python3 -I - "$PROFILES" "$W/signing.xcconfig" "$identity" "$TEAM" <<'PY'
 import plistlib, re, shutil, subprocess, sys
@@ -104,7 +124,12 @@ lines += ["PROVISIONING_PROFILE_SPECIFIER = $(SIDESHIFT_DEV_PROFILE_$(PRODUCT_BU
 Path(out).write_text("\n".join(lines) + "\n")
 PY
 }
-install_profiles
+if [ "$next" = 0 ] && [ -z "$test_app" ]; then
+  "$SIGN/keychain.sh" >/dev/null
+  identity=$(security find-identity -v -p codesigning "$KC" | grep -oE '\b[A-F0-9]{40}\b' | head -1 || true)
+  [ -n "$identity" ] || die "no signing identity in $KC"
+  install_profiles
+fi
 
 # build <project> <scheme> <configuration> <DerivedData> [build settings...]: through the shared
 # queue for iOS builds; on this Mac, because the signing key is here.
@@ -187,6 +212,109 @@ PY
   echo "Install page (open on the iPhone, Tailscale on): $base/$([ "$name" = index ] || echo "$name.html")"
 }
 
+# A paired iPhone that this Mac can reach gets the app directly. The phone pairs over Wi-Fi with
+# Xcode 27 (Device Hub > File > Pair Nearby Device), so use its devicectl when it is installed.
+# Over Wi-Fi devicectl lists the phone with no "reality" field and its tunnel down until a command
+# opens it, so pick any paired iPhone that is not a simulator and probe it before installing.
+# deliver_app <app>: put the app on the phone (devicectl) or on the install page, and set $via.
+# Uses $label, $sha, $subject, $config, $version and $number of that build.
+deliver_app() {
+  local app="$1"
+  if [ -n "${IOS_PHONE_PUSH_FAKE_DELIVER:-}" ]; then
+    [ ! -e "$IOS_PHONE_PUSH_FAKE_DELIVER.fail" ] || die "test delivery failed"
+    echo "$label $number" >>"$IOS_PHONE_PUSH_FAKE_DELIVER"
+    via="test delivery"
+    return 0
+  fi
+  dctl=(xcrun devicectl)
+  [ -d /Applications/Xcode-27.app ] && dctl=(env DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer xcrun devicectl)
+  devices=$(mktemp)
+  "${dctl[@]}" list devices --json-output "$devices" >/dev/null 2>&1 || true
+  udid=$(python3 -I - "$devices" <<'PY'
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))["result"]["devices"]
+except Exception:
+    rows = []
+ok = [d for d in rows
+      if d.get("hardwareProperties", {}).get("reality") != "simulated"
+      and d.get("hardwareProperties", {}).get("deviceType") == "iPhone"
+      and d.get("connectionProperties", {}).get("pairingState") == "paired"
+      and d.get("connectionProperties", {}).get("transportType") in ("wired", "localNetwork")]
+print(ok[0]["hardwareProperties"]["udid"] if ok else "")
+PY
+  )
+  # lockState is the lightest call (about 20 s over Wi-Fi here); "info details" gathers everything and
+  # can pass 30 s even with the phone in reach. Two tries: after the phone sleeps, the first call can
+  # land on the old tunnel while it is torn down (RSD heartbeat timeout); the second opens a new one.
+  phone_answers() {
+    "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1 ||
+      "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1
+  }
+  if [ -n "$udid" ] && ! phone_answers; then
+    echo "ios-phone-push: the paired iPhone did not answer (off this Wi-Fi or asleep); using the install page" >&2
+    udid=""
+  fi
+  rm -f "$devices"
+  if [ -n "$udid" ]; then
+    install_started=$SECONDS
+    if "${dctl[@]}" device install app --device "$udid" "$app" --quiet; then
+      # Not opened: several chats push builds, and opening would pull the person out of whatever app
+      # they are in each time.
+      step "installed on the iPhone in $((SECONDS - install_started)) s; $((SECONDS - started)) s in total"
+      via="installed on the iPhone"
+      return 0
+    fi
+    echo "ios-phone-push: the direct install failed; putting the build on the install page instead" >&2
+  fi
+  publish "$app" index "SideShift $version ($number)" \
+    "$label at ${sha:0:9}, $config build, $(date '+%b %-d, %-I:%M %p')" "$subject" \
+    "Safari shows nothing after you tap Install in the pop-up. Go to the Home Screen: the SideShift icon shows the download, then the new build. If iOS says SideShift is already installed, the copy on the phone came from TestFlight or the App Store: this page cannot replace that one."
+  via="on the install page"
+}
+
+with_field() { python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); m[sys.argv[2]]=sys.argv[3]; print(json.dumps(m))' "$@"; }
+
+# advance: when the phone is free (or held by the head's own chat), deliver the head of the queue,
+# then leave its chat a note and tell Liam. Sets $via and the build variables to the delivered build.
+advance() {
+  local entry meta session note
+  entry=$(q next "$W")
+  [ -n "$entry" ] || return 0
+  meta=$(cat "$entry/meta.json")
+  label=$(q field "$meta" label) sha=$(q field "$meta" sha) subject=$(q field "$meta" subject)
+  config=$(q field "$meta" config) version=$(q field "$meta" version) number=$(q field "$meta" number)
+  step "delivering the queued build ${sha:0:9} ($label, $number)"
+  deliver_app "$entry/SideShift.app"
+  find "$W/notices" -type f -mtime +7 -delete 2>/dev/null || true
+  # The note goes first: Liam can reply in that chat as soon as the build is recorded as on the phone.
+  if [ "$(q field "$meta" owner)" != "${IOS_PHONE_PUSH_OWNER:-}" ]; then
+    note="Your queued iOS build ($label at ${sha:0:9}, build $number) went on Liam's phone at $(date '+%-I:%M %p') ($via); it had waited in the queue behind another chat's build. Tell him it is there now if he has not said he saw it."
+    mkdir -p "$W/notices"
+    for session in $(python3 -I -c 'import json,sys; print(" ".join(json.loads(sys.argv[1]).get("owner",{}).get("sessions") or []))' "$meta"); do
+      printf '%s\n' "$note" >"$W/notices/$session"
+    done
+    [ -n "${IOS_PHONE_PUSH_FAKE_DELIVER:-}" ] ||
+      osascript -e "display notification \"$label, build $number ($via)\" with title \"Next SideShift build is on your phone\"" >/dev/null 2>&1 || true
+  fi
+  q hold "$W" "$(with_field "$meta" via "$via")"
+  rm -rf "$entry"
+}
+
+# drain: advance until the phone holds a build that waits for review or the queue is empty.
+drain() {
+  advance
+  while [ ! -f "$W/hold.json" ] && [ -n "$(q next "$W")" ]; do advance; done
+}
+
+if [ "$next" = 1 ]; then
+  mkdir -p "$W"
+  via=""
+  drain
+  [ -n "$via" ] || echo "ios-phone-push: nothing delivered: $(q status "$W" | head -1)"
+  exit 0
+fi
+
 if [ "$helper" = 1 ]; then
   step "building the Dev Mode helper app"
   rm -rf "$W/helper"
@@ -204,6 +332,9 @@ if [ "$helper" = 1 ]; then
   exit 0
 fi
 
+if [ -n "$test_app" ]; then
+  app=$test_app config=Release version=test number=$(date +%y%m%d%H%M%S) build_started=$SECONDS
+else
 # The kept checkout is a worktree of the same repository, so any local commit is already there,
 # and only the files that differ from the last build get a new timestamp.
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
@@ -230,53 +361,36 @@ codesign --verify --deep --strict "$app" || die "the built app's signature does 
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
 number=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
 step "built and signed $config $version ($number) in $((SECONDS - build_started)) s, $(du -sh "$app" | cut -f1)"
+fi
 [ "$deliver" = 1 ] || { echo "ios-phone-push: not delivered (--no-deliver); app at $app"; exit 0; }
 
-# A paired iPhone that this Mac can reach gets the app directly. The phone pairs over Wi-Fi with
-# Xcode 27 (Device Hub > File > Pair Nearby Device), so use its devicectl when it is installed.
-# Over Wi-Fi devicectl lists the phone with no "reality" field and its tunnel down until a command
-# opens it, so pick any paired iPhone that is not a simulator and probe it before installing.
-dctl=(xcrun devicectl)
-[ -d /Applications/Xcode-27.app ] && dctl=(env DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer xcrun devicectl)
-devices=$(mktemp)
-trap 'rm -f "$devices"' EXIT
-"${dctl[@]}" list devices --json-output "$devices" >/dev/null 2>&1 || true
-udid=$(python3 -I - "$devices" <<'PY'
-import json, sys
-try:
-    rows = json.load(open(sys.argv[1]))["result"]["devices"]
-except Exception:
-    rows = []
-ok = [d for d in rows
-      if d.get("hardwareProperties", {}).get("reality") != "simulated"
-      and d.get("hardwareProperties", {}).get("deviceType") == "iPhone"
-      and d.get("connectionProperties", {}).get("pairingState") == "paired"
-      and d.get("connectionProperties", {}).get("transportType") in ("wired", "localNetwork")]
-print(ok[0]["hardwareProperties"]["udid"] if ok else "")
-PY
-)
-# lockState is the lightest call (about 20 s over Wi-Fi here); "info details" gathers everything and
-# can pass 30 s even with the phone in reach. Two tries: after the phone sleeps, the first call can
-# land on the old tunnel while it is torn down (RSD heartbeat timeout); the second opens a new one.
-phone_answers() {
-  "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1 ||
-    "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1
-}
-if [ -n "$udid" ] && ! phone_answers; then
-  echo "ios-phone-push: the paired iPhone did not answer (off this Wi-Fi or asleep); using the install page" >&2
-  udid=""
+# Never put this build over another chat's build that Liam has not replied to yet: queue it.
+me="$IOS_PHONE_PUSH_OWNER"
+meta=$(python3 -I -c 'import json,sys; print(json.dumps(dict(zip(["label","sha","subject","config","version","number"], sys.argv[1:]))))' \
+  "$label" "$sha" "$subject" "$config" "$version" "$number")
+if [ "$(q mine "$W" "$me")" = yes ]; then
+  # The build on the phone is this chat's own: replace it now.
+  q drop "$W" "$me"
+  deliver_app "$app"
+  q hold "$W" "$(with_field "$(with_field "$meta" via "$via")" owner "$me")"
+  echo "ios-phone-push: $label build $number is on the phone ($via)"
+  exit 0
 fi
-if [ -n "$udid" ]; then
-  install_started=$SECONDS
-  if "${dctl[@]}" device install app --device "$udid" "$app" --quiet; then
-    # Not opened: several chats push builds, and opening would pull the person out of whatever app
-    # they are in each time.
-    step "installed on the iPhone in $((SECONDS - install_started)) s; $((SECONDS - started)) s in total"
-    exit 0
-  fi
-  echo "ios-phone-push: the direct install failed; putting the build on the install page instead" >&2
+if [ "$(q field "$me" sessions)" = "[]" ]; then
+  # No chat to reply in, so this build could never be reviewed: it goes on only a free phone,
+  # holds nothing, and never waits in the queue.
+  [ ! -f "$W/hold.json" ] && [ -z "$(ls "$W/queue" 2>/dev/null)" ] ||
+    die "the phone holds another chat's build that Liam has not reviewed, and this run belongs to no Claude Code or Codex chat, so it cannot queue; run it from a chat ($(q status "$W" | head -1))"
+  deliver_app "$app"
+  q hold "$W" "$(with_field "$(with_field "$meta" via "$via")" owner "$me")"
+  echo "ios-phone-push: $label build $number is on the phone ($via)"
+  exit 0
 fi
-
-publish "$app" index "SideShift $version ($number)" \
-  "$label at ${sha:0:9}, $config build, $(date '+%b %-d, %-I:%M %p')" "$subject" \
-  "Safari shows nothing after you tap Install in the pop-up. Go to the Home Screen: the SideShift icon shows the download, then the new build. If iOS says SideShift is already installed, the copy on the phone came from TestFlight or the App Store: this page cannot replace that one."
+entry=$(q enqueue "$W" "$me" "$app" "$meta")
+drain
+if [ -d "$entry" ]; then
+  echo "ios-phone-push: QUEUED, not on the phone yet. $(q waiting "$W" "$entry")."
+  echo "ios-phone-push: it goes on the phone by itself after Liam replies in that chat. Tell him it is queued, behind what, and that this chat gets a note when it lands. Do not run --clear unless he says so."
+  exit 0
+fi
+echo "ios-phone-push: $label build $number is on the phone ($via)"
