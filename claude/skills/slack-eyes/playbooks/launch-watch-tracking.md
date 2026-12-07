@@ -54,6 +54,11 @@ Explore viewers per day. Then non-pool apply-per-explore was 0.25-0.27 on 11-16.
 11-23; pool listings fell from 0.13-0.17 (11-19..21) to ~0.10. A step on 11-22, when two Explore ranking merges landed
 (#11107 tiers + per-creator Spotlight, then #11510 paid pool). The data cannot split those two PRs. Reversing
 "nothing unpaid fills the row" undoes the approved spec, so that is Liam's call.
+Day 14 (12-07): Liam picked 5 paid + 5 matched on 11-29, live in #12616 (11-30). The readout still said "fill the row back
+to 10" (its text was stale). Per-day `bq` on `product_analytics.events_prod` (guardrail SQL grouped by day): 0.234 avg 11-23..29,
+0.242 avg 12-01..06, against ~0.30 on 11-19..21. The fill did not move it, so do not build the next row reorder (matched
+ahead of paid) on the readout alone. `listing_surface=spotlight` appliers: ~0.8k-1.5k/day since 11-28. Before you build a
+readout fix, `git log origin/main -- <file>` the code it names: the fix may already be live.
 
 Attribution redesign day 3 (12-03, "2 of 278 used a new part"): the exposure counted every tab open, and the sidebar v4
 (#11504, 11-28) made Attribution a nav item, so tab opens jumped from 42 to 101 a day. Split the seen companies with
