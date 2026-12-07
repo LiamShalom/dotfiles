@@ -115,8 +115,12 @@ esac
 # Run the job on the Mac Studio when it can run there: first, and again while
 # it waits here (bin/heavy-remote.mjs; pools `slot` and `xcode`, at most one
 # attempt per HEAVY_REMOTE_RETRY_SECS). Exits with the job's code when it ran there.
+# A job that keeps waiting goes to the cloud VM (bin/heavy-cloud.mjs) instead.
 REMOTE="$(dirname "$(readlink -f "$0")")/heavy-remote.mjs"
 remote_next=0
+# When this job began to wait here: heavy-remote sends a job that has waited
+# HEAVY_CLOUD_AFTER_SECS to the cloud VM when the Studio is busy too.
+wait_start=$(date +%s)
 try_remote() {
 	{ [ "$POOL" = slot ] || [ "$POOL" = xcode ]; } && [ "${HEAVY_REMOTE:-1}" != 0 ] && [ -f "$REMOTE" ] && [ ! -e "$remote_skip" ] || return 1
 	local now rc
@@ -124,7 +128,7 @@ try_remote() {
 	[ "$now" -ge "$remote_next" ] || return 1
 	remote_next=$((now + ${HEAVY_REMOTE_RETRY_SECS:-30}))
 	rm -f "$started"
-	node "$REMOTE" --pool "$POOL" --started "$started" --queued "$queued" --pinwait "$pinwait" --skip "$remote_skip" --max-secs "$MAX_SECS" -- "$@"
+	node "$REMOTE" --pool "$POOL" --started "$started" --queued "$queued" --pinwait "$pinwait" --skip "$remote_skip" --max-secs "$MAX_SECS" --waited "$((now - wait_start))" -- "$@"
 	rc=$?
 	if [ -e "$started" ]; then
 		rm -f "$started"

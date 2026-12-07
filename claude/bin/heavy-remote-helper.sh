@@ -1,8 +1,10 @@
 #!/bin/bash
 #
-# heavy-remote-helper.sh — the Mac Studio side of heavy-remote.mjs. The MacBook
-# copies this file to ~/heavy-remote.noindex/bin/helper-<hash>.sh on the Studio and
-# runs it over SSH. Nothing here runs on the MacBook.
+# heavy-remote-helper.sh — the remote side of heavy-remote.mjs: the Mac Studio, or
+# the Linux cloud VM (bin/heavy-cloud) that takes jobs when the Studio and the
+# MacBook are both full. The MacBook copies this file to
+# ~/heavy-remote.noindex/bin/helper-<hash>.sh there and runs it over SSH. Nothing
+# here runs on the MacBook.
 #
 # Layout under ~/heavy-remote.noindex (R). Spotlight skips a folder named *.noindex;
 # indexing every checkout and DerivedData kept the Studio busy. ~/heavy-remote is a
@@ -47,7 +49,21 @@ fi
 MIN_MEM="${HEAVY_REMOTE_MIN_MEM_PCT:-15}"
 START_MARK=$'\x01HEAVY-REMOTE-START'
 
+# macOS and Linux spell these differently. LOCK: run a command under a file lock,
+# exit 75 at once when it is held. CLONE: copy as a clone where the disk can.
+if [ "$(uname)" = Linux ]; then
+	LOCK=(flock -n -E 75)
+	CLONE=(cp --reflink=auto -P)
+else
+	LOCK=(lockf -s -t 0)
+	CLONE=(cp -c)
+fi
+
 mem_free_pct() {
+	if [ -r /proc/meminfo ]; then
+		awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (!t) exit 1; printf "%d", a * 100 / t }' /proc/meminfo
+		return
+	fi
 	vm_stat 2>/dev/null | awk -v total="$(sysctl -n hw.memsize 2>/dev/null)" '
 		/page size of/ { for (i = 1; i < NF; i++) if ($i == "of") ps = $(i + 1) }
 		/^Pages wired down/ { w = $NF }
@@ -59,17 +75,20 @@ mem_free_pct() {
 			printf "%d", (f < 0 ? 0 : f)
 		}'
 }
-disk_free_gb() { df -g "$R" | awk 'NR == 2 { print $4 }'; }
+disk_free_gb() {
+	if [ -r /proc/meminfo ]; then df -BG --output=avail "$R" | awk 'NR == 2 { print $1 + 0 }'
+	else df -g "$R" | awk 'NR == 2 { print $4 }'; fi
+}
 free_slots() {
 	local n=0 i
 	for ((i = 1; i <= SLOTS; i++)); do
-		lockf -s -t 0 "$R/slots/$POOL.$i" true 2>/dev/null && n=$((n + 1))
+		"${LOCK[@]}" "$R/slots/$POOL.$i" true 2>/dev/null && n=$((n + 1))
 	done
 	echo "$n"
 }
 install_state() {
 	if [ "$1" = none ] || [ -f "$R/installs/$1/manifest" ]; then echo yes
-	elif ! lockf -s -t 0 "$R/installs/$1.lock" true 2>/dev/null; then echo building
+	elif ! "${LOCK[@]}" "$R/installs/$1.lock" true 2>/dev/null; then echo building
 	else echo no; fi
 }
 
@@ -79,7 +98,7 @@ build_install() {
 	rm -rf "$tmp"
 	mkdir -p "$tmp" || return 1
 	# APFS clone of the source tree minus node_modules: costs no disk until written.
-	(cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name node_modules ! -name .git -exec cp -cR {} "$tmp/" \;) || return 1
+	(cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name node_modules ! -name .git -exec "${CLONE[@]}" -R {} "$tmp/" \;) || return 1
 	find "$tmp" -name node_modules -type d -prune -exec rm -rf {} + 2>/dev/null
 	(cd "$tmp" && PATH="$NODE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" npm ci --no-audit --no-fund) >"$R/installs/$depkey.log" 2>&1 || return 1
 	local dirs
@@ -94,7 +113,7 @@ build_install() {
 	rm -rf "$tmp"
 	# Keep the three newest installs.
 	ls -1t "$R/installs" | grep -v '\.' | tail -n +4 | while read -r old; do
-		lockf -s -t 0 "$R/installs/$old.lock" rm -rf "$R/installs/$old"
+		"${LOCK[@]}" "$R/installs/$old.lock" rm -rf "$R/installs/$old"
 	done
 }
 
@@ -105,7 +124,8 @@ mkdir -p "$R/slots" "$R/state" "$R/work" "$R/installs" "$R/out" "$R/dd" "$R/mirr
 case "$cmd" in
 probe)
 	[ -n "${2:-}" ] && POOL="$2" && [ "$POOL" = xcode ] && SLOTS="${HEAVY_REMOTE_XCODE_SLOTS:-2}"
-	envsum=$(shasum -a 256 "$R/secrets/env.local" 2>/dev/null | cut -c1-12)
+	envsum=$(sha256sum "$R/secrets/env.local" 2>/dev/null || shasum -a 256 "$R/secrets/env.local" 2>/dev/null)
+	envsum=${envsum:0:12}
 	echo "slots=$(free_slots) disk_gb=$(disk_free_gb) mem=$(mem_free_pct) install=$(install_state "$1") env=${envsum:-none}"
 	;;
 
@@ -113,7 +133,7 @@ run)
 	key="$1" sha="$2" depkey="$3" job="$4" maxsecs="$5" script="$6"
 	# Take a slot, then this worktree's lock. Busy: exit 75 without the start mark.
 	for ((i = 1; i <= SLOTS; i++)); do
-		lockf -s -t 0 "$R/slots/$POOL.$i" lockf -s -t 0 "$R/state/$key.lock" \
+		"${LOCK[@]}" "$R/slots/$POOL.$i" "${LOCK[@]}" "$R/state/$key.lock" \
 			"$0" run-locked "$key" "$sha" "$depkey" "$job" "$maxsecs" "$script" "$i"
 		rc=$?
 		# 75 from lockf: that slot or this worktree is busy, nothing read from stdin yet.
@@ -146,7 +166,7 @@ run-locked)
 	t_checkout=$((SECONDS - t0))
 	tar -xf - -C "$out" || fail "could not unpack the files"
 	if [ -d "$out/wd" ]; then
-		(cd "$out/wd" && find . -mindepth 1 -maxdepth 1 -exec cp -cR {} "$wd/" \;) || fail "could not copy the files"
+		(cd "$out/wd" && find . -mindepth 1 -maxdepth 1 -exec "${CLONE[@]}" -R {} "$wd/" \;) || fail "could not copy the files"
 		rm -rf "$out/wd"
 	fi
 	if [ -f "$out/wd.deleted" ]; then
@@ -175,13 +195,13 @@ run-locked)
 		yes) ;;
 		building) fail "dependencies are still installing" ;;
 		*)
-			(lockf -s -t 0 "$R/installs/$depkey.lock" "$0" build-install "$depkey" "$wd" </dev/null >/dev/null 2>&1 &)
+			("${LOCK[@]}" "$R/installs/$depkey.lock" "$0" build-install "$depkey" "$wd" </dev/null >/dev/null 2>&1 &)
 			fail "dependencies are not installed yet; installing in the background"
 			;;
 		esac
 		(cd "$wd" && find . -name node_modules -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +)
 		while read -r d; do
-			[ -n "$d" ] && [ -d "$wd/$(dirname "$d")" ] && cp -cR "$R/installs/$depkey/$d" "$wd/$d"
+			[ -n "$d" ] && [ -d "$wd/$(dirname "$d")" ] && "${CLONE[@]}" -R "$R/installs/$depkey/$d" "$wd/$d"
 		done <"$R/installs/$depkey/manifest"
 		(cd "$wd" && npm run -s postinstall) >"$st/postinstall.log" 2>&1 || fail "postinstall failed (see $st/postinstall.log)"
 		echo "$depkey" >"$st/deps"
@@ -272,7 +292,7 @@ run-locked)
 		while IFS= read -r -d '' f; do
 			f=${f#./}
 			mkdir -p "$out/wd-changed/$(dirname "$f")"
-			cp -c "$f" "$out/wd-changed/$f"
+			"${CLONE[@]}" "$f" "$out/wd-changed/$f"
 		done
 	{
 		git ls-files -d -z
@@ -301,7 +321,7 @@ collect)
 		[ -d "$wdir" ] || continue
 		n=$((n + 1))
 		if { [ "$n" -gt "${WORK_KEEP:-6}" ] || [ -n "$(find "$R/state/$k" -maxdepth 0 -mtime +0 2>/dev/null)" ]; } &&
-			lockf -s -t 0 "$R/state/$k.lock" true; then
+			"${LOCK[@]}" "$R/state/$k.lock" true; then
 			repo=$(git -C "$wdir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 			git -C "${repo:-$MIRROR}" worktree remove --force "$wdir" 2>/dev/null || rm -rf "$wdir"
 			rm -rf "$R/state/$k" "$R/state/$k.lock" "$R/dd/$k" "$R/dd/$k-spm"

@@ -289,3 +289,14 @@ for (const [script, reason] of [
     assert.match(r.reason, reason);
   });
 }
+
+test('the cloud VM (linux) takes Node jobs only', () => {
+  const lin = (script, pool = 'slot') => planJob(['/bin/zsh', '-c', script], { cwd: root, root, home, remote, stat, env: {}, pool, linux: true });
+  assert.equal(lin('node scripts/agent-preflight.mjs').ok, true);
+  assert.equal(lin('npx vitest run lib/x.test.ts 2>&1 | tail -5').ok, true);
+  assert.equal(lin('./gradlew testDebugUnitTest').reason, 'needs macOS tools');
+  assert.equal(lin('xcodebuild test -destination id=0D4C7A4E-1B2C-4D5E-8F90-123456789ABC', 'xcode').reason, 'needs macOS tools');
+  assert.match(lin('/opt/homebrew/opt/openjdk@21/bin/java -version').reason, /only exists here/);
+  // The same path is fine on the Studio, which has it.
+  assert.equal(planJob(['/bin/zsh', '-c', '/opt/homebrew/opt/openjdk@21/bin/java -version'], { cwd: root, root, home, remote, stat, env: {} }).ok, true);
+});

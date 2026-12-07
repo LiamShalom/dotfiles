@@ -4,7 +4,11 @@
 // it waits for one (pools `slot` and `xcode`); the agent sees the same output,
 // exit code and files.
 //
-//   node heavy-remote.mjs --started F --queued F --skip F --max-secs N -- <command...>
+// When the Studio is down or full and the job has already waited here for
+// HEAVY_CLOUD_AFTER_SECS, a monorepo `slot` job goes to the Nebius cloud VM
+// instead (bin/heavy-cloud.mjs; Linux, started on demand, stops itself when idle).
+//
+//   node heavy-remote.mjs --started F --queued F --skip F --max-secs N --waited SECS -- <command...>
 //
 // The job ran remotely only when F(--started) exists afterwards; then the exit
 // code is the job's. Otherwise nothing ran and heavy keeps waiting locally.
@@ -20,6 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HOST_KEY_ALIAS, cloudTarget, readConfig as readCloudConfig } from './heavy-cloud.mjs';
 
 const HOME = os.homedir();
 const HERE = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
@@ -31,6 +36,9 @@ const MAX_UPLOAD = 200 * 1024 * 1024;
 // A job's install, checkout and builds take about 5 GB; the floor keeps the
 // Studio's own user from running out of disk.
 const MIN_DISK_GB = Number(process.env.HEAVY_REMOTE_MIN_DISK_GB || 10);
+// The cloud VM costs money while it runs: use it only for a job that has
+// already waited this long for a local slot or memory.
+const CLOUD_AFTER_SECS = Number(process.env.HEAVY_CLOUD_AFTER_SECS || 60);
 
 const SHELLS = new Set(['/bin/zsh', '/bin/bash', '/bin/sh', 'zsh', 'bash', 'sh']);
 // Anything that needs this Mac, its secrets or an outside account stays local.
@@ -77,7 +85,7 @@ export const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
  * {ok:true, script, subdir, outputs: [local paths], uploads: [local files]}.
  * `stat` is injectable for tests.
  */
-export function planJob(argv, { cwd, root, home, remote, pool = 'slot', stat = statOrNull, env = process.env, rootDirExists = (d) => fs.existsSync('/' + d) }) {
+export function planJob(argv, { cwd, root, home, remote, pool = 'slot', linux = false, stat = statOrNull, env = process.env, rootDirExists = (d) => fs.existsSync('/' + d) }) {
   let script;
   if (argv.length === 3 && SHELLS.has(argv[0]) && argv[1] === '-c') script = argv[2];
   else if (SHELLS.has(argv[0])) return { ok: false, reason: 'unusual shell invocation' };
@@ -86,6 +94,9 @@ export function planJob(argv, { cwd, root, home, remote, pool = 'slot', stat = s
   const subdir = path.relative(root, cwd);
   if (subdir.startsWith('..') || path.isAbsolute(subdir)) return { ok: false, reason: 'runs outside its worktree' };
   for (const [re, reason] of LOCAL_ONLY) if (re.test(script)) return { ok: false, reason };
+  // The cloud VM is Linux: Node jobs only, no Xcode, Java or Android SDK.
+  if (linux && (pool !== 'slot' || /\b(xcodebuild|xcrun|gradlew?)\b/.test(script))) return { ok: false, reason: 'needs macOS tools' };
+  const systemPaths = linux ? SYSTEM_PATHS.filter((s) => !/^\/(Applications|opt\/homebrew)\//.test(s)) : SYSTEM_PATHS;
   // iOS (pool xcode): simulator builds and tests only. The MacBook's simulators
   // are named by id; the Studio maps each to one of its own.
   let sims = [];
@@ -145,7 +156,7 @@ export function planJob(argv, { cwd, root, home, remote, pool = 'slot', stat = s
       return remote.wd + clean.slice(root.length);
     }
     if (p.startsWith(NODE24)) return remote.node + '/' + p.slice(NODE24.length);
-    if (SYSTEM_PATHS.some((s) => p === s.replace(/\/$/, '') || p.startsWith(s))) return p;
+    if (systemPaths.some((s) => p === s.replace(/\/$/, '') || p.startsWith(s))) return p;
     if (outRoots.some((r) => clean.startsWith(r))) {
       const st = stat(clean);
       if (st?.isDirectory()) {
@@ -286,10 +297,14 @@ function connection() {
     if (m) vars[m[1]] = m[2].trim();
   }
   return {
+    name: 'studio',
+    label: 'the Mac Studio',
     host: process.env.HEAVY_REMOTE_HOST || vars.POOL_HOST,
     user: vars.POOL_USER,
     identity: vars.POOL_IDENTITY,
     knownHosts: vars.POOL_KNOWN_HOSTS,
+    home: `/Users/${vars.POOL_USER}`,
+    linux: false,
   };
 }
 
@@ -300,6 +315,9 @@ function sshOptions(c, { shared = true } = {}) {
     // reads while the screen is locked; a copy in ssh-agent keeps working.
     '-i', c.identity, '-o', 'IdentitiesOnly=yes', '-o', 'UseKeychain=yes', '-o', 'AddKeysToAgent=yes', '-o', 'BatchMode=yes',
     '-o', `UserKnownHostsFile=${c.knownHosts}`, '-o', 'ConnectTimeout=4',
+    // The cloud VM's address can change when it restarts; its key is filed under one name.
+    ...(c.alias ? ['-o', `HostKeyAlias=${c.alias}`] : []),
+    ...(c.port ? ['-o', `Port=${c.port}`] : []),
     // The job itself runs on a connection of its own: when this side dies, even
     // by SIGKILL, the Studio's session ends and the helper stops the job.
     ...(shared ? ['-o', 'ControlMaster=auto', '-o', `ControlPath=${HOME}/.ssh/cm-heavy-%C`, '-o', 'ControlPersist=600'] : ['-o', 'ControlMaster=no', '-o', 'ControlPath=none']),
@@ -358,14 +376,43 @@ async function main() {
   }
   const mirror = repo === 'sideshift-monorepo' ? 'mirror.git' : `mirrors/${repo}.git`;
 
-  const c = connection();
+  const forceCloud = process.env.HEAVY_CLOUD_FORCE === '1';
+  let r = forceCloud ? { busy: 'skipped (HEAVY_CLOUD_FORCE=1)' } : await attempt(connection());
+  if (typeof r === 'number') return r;
+  if (r.skip) return skip(r.skip);
+  log(`busy: ${r.busy}`);
+  // The cloud VM: only once this job has waited here, so it runs (and costs
+  // money) only while the Studio and the MacBook are both full.
+  const cloud = readCloudConfig();
+  if (!cloud || process.env.HEAVY_CLOUD === '0' || pool !== 'slot' || repo !== 'sideshift-monorepo') return 0;
+  if (!forceCloud && Number(opts.waited || 0) < CLOUD_AFTER_SECS) return 0;
+  // Before cloudTarget, which starts a stopped VM: a job the VM cannot take must not start it.
+  const fit = planJob(command, { cwd, root, home: HOME, pool, linux: true, remote: { wd: '/w', out: '/o', node: '/n' } });
+  if (!fit.ok) return log(`cloud busy: cannot run there: ${fit.reason}`), 0;
+  const t = cloudTarget(cloud);
+  if (!t.ok) return log(`cloud busy: ${t.reason}`), 0;
+  r = await attempt({
+    name: 'cloud', label: 'the cloud VM', host: t.host, user: cloud.user, identity: cloud.identity,
+    knownHosts: cloud.knownHosts, port: cloud.port, alias: HOST_KEY_ALIAS, home: `/home/${cloud.user}`, linux: true,
+  });
+  if (typeof r === 'number') return r;
+  log(`cloud busy: ${r.busy ?? r.skip}`);
+  return 0;
+
+  // One remote host: the job's exit code when it ran there, else {busy} (try
+  // again later) or {skip} (it can never run remotely).
+  async function attempt(c) {
+  const where = c.name === 'cloud' ? 'cloud ' : '';
+  const busy = (m) => ({ busy: m });
+  // Only the Studio's answer decides that a job is local-only: the cloud VM refuses more.
+  const noRun = (m) => (c.name === 'studio' ? { skip: m } : { busy: `cannot run there: ${m}` });
   const job = `${Date.now()}-${process.pid}`;
   const key = `${path.basename(root).replace(/[^\w.-]/g, '_').slice(0, 40)}-${sha256(root).slice(0, 8)}`;
   // The real path, not the ~/heavy-remote symlink: Xcode prints real paths (see the helper).
-  const rhome = `/Users/${c.user}/heavy-remote.noindex`;
+  const rhome = `${c.home}/heavy-remote.noindex`;
   const remote = { wd: `${rhome}/work/${key}`, out: `${rhome}/out/${job}/abs`, node: `${rhome}/node24/bin`, dd: `${rhome}/dd/${key}`, gradle: `${rhome}/gradle-home` };
-  const plan = planJob(command, { cwd, root, home: HOME, remote, pool });
-  if (!plan.ok) return skip(plan.reason);
+  const plan = planJob(command, { cwd, root, home: HOME, remote, pool, linux: c.linux });
+  if (!plan.ok) return noRun(plan.reason);
   // Each MacBook simulator the job names: its device type and runtime, so the
   // Studio can use one of the same kind.
   let sims = '';
@@ -374,8 +421,8 @@ async function main() {
     const specs = [];
     for (const udid of plan.sims) {
       const found = Object.entries(list.devices ?? {}).flatMap(([rt, ds]) => ds.map((d) => ({ ...d, rt }))).find((d) => d.udid === udid);
-      if (!found) return skip(`simulator ${udid} is not on this Mac`);
-      if (!/\.iOS-/.test(found.rt)) return skip(`simulator ${udid} is not an iOS simulator`);
+      if (!found) return noRun(`simulator ${udid} is not on this Mac`);
+      if (!/\.iOS-/.test(found.rt)) return noRun(`simulator ${udid} is not an iOS simulator`);
       specs.push([udid, found.name, found.deviceTypeIdentifier, found.rt].join('|'));
     }
     sims = specs.join(';');
@@ -394,35 +441,35 @@ async function main() {
   let probe = remoteCall(`${helper} probe ${depkey} ${pool}`);
   if (probe.status === 127 || /No such file/.test(probe.stderr ?? '')) {
     const up = remoteCall(`mkdir -p ${rhome}/bin && cat > ${helper}.tmp && chmod +x ${helper}.tmp && mv ${helper}.tmp ${helper}`, fs.readFileSync(HELPER));
-    if (up.status !== 0) return log(`busy: helper upload failed: ${up.stderr?.trim()}`), 0;
+    if (up.status !== 0) return busy(`helper upload failed: ${up.stderr?.trim()}`);
     probe = remoteCall(`${helper} probe ${depkey} ${pool}`);
   }
-  if (probe.status !== 0) return log(`busy: studio unreachable (${(probe.stderr || '').trim().split('\n').pop()})`), 0;
+  if (probe.status !== 0) return busy(`${c.name} unreachable (${(probe.stderr || '').trim().split('\n').pop()})`);
   const p = Object.fromEntries(probe.stdout.trim().split(/\s+/).map((kv) => kv.split('=')));
-  if (Number(p.slots) < 1) return log('busy: no free studio slot'), 0;
+  if (Number(p.slots) < 1) return busy(`no free ${c.name} slot`);
   // The helper's own floor: an iOS build's DerivedData is about 9 GB.
   const minDisk = pool === 'xcode' ? Math.max(MIN_DISK_GB, Number(process.env.HEAVY_REMOTE_XCODE_MIN_DISK_GB || 30)) : MIN_DISK_GB;
-  if (Number(p.disk_gb) < minDisk) return log(`busy: studio disk ${p.disk_gb} GB`), 0;
-  if (Number(p.mem) < 15) return log(`busy: studio memory ${p.mem}%`), 0;
-  if (p.install === 'building') return log('busy: studio install building'), 0;
+  if (Number(p.disk_gb) < minDisk) return busy(`${c.name} disk ${p.disk_gb} GB`);
+  if (Number(p.mem) < 15) return busy(`${c.name} memory ${p.mem}%`);
+  if (p.install === 'building') return busy(`${c.name} install building`);
   // Keep the Studio's copy of this worktree's .env.local current (owner-only).
   const envFile = path.join(root, '.env.local');
   const envData = statOrNull(envFile)?.isFile() ? fs.readFileSync(envFile) : null;
   if (envData && sha256(envData).slice(0, 12) !== p.env) {
     const up = remoteCall(`umask 077 && mkdir -p ${rhome}/secrets && cat > ${rhome}/secrets/env.local.tmp && mv ${rhome}/secrets/env.local.tmp ${rhome}/secrets/env.local`, envData);
-    if (up.status !== 0) return log('busy: env upload failed'), 0;
-    log('synced .env.local to the studio');
+    if (up.status !== 0) return busy('env upload failed');
+    log(`synced .env.local to ${c.label}`);
   }
 
   // A repo's first job creates its mirror, filled from GitHub so the push is small.
   if (mirror !== 'mirror.git') {
     const init = spawnSync('ssh', [...ssh, target, `${helper} init-mirror ${mirror} ${repo}`], { encoding: 'utf8', timeout: 900_000 });
-    if (init.status !== 0) return log(`busy: mirror init failed: ${(init.stderr || '').trim().split('\n').pop()}`), 0;
+    if (init.status !== 0) return busy(`mirror init failed: ${(init.stderr || '').trim().split('\n').pop()}`);
   }
   const tProbe = Date.now();
   // 2. Code: push HEAD (and origin/main, the preflight's base) to the mirror.
   const sha = git(root, ['rev-parse', 'HEAD'])?.trim();
-  if (!sha) return skip('no HEAD commit');
+  if (!sha) return noRun('no HEAD commit');
   const sshCmd = ['ssh', ...ssh].map(shq).join(' ');
   const refspecs = [`+${sha}:refs/heavy/${key}`];
   if (git(root, ['rev-parse', '-q', '--verify', 'refs/remotes/origin/main'])) refspecs.push('+refs/remotes/origin/main:refs/remotes/origin/main');
@@ -431,7 +478,7 @@ async function main() {
     if (full?.startsWith('refs/')) refspecs.push(`+${full}:${full}`);
     else {
       const commit = git(root, ['rev-parse', '-q', '--verify', `${ref}^{commit}`])?.trim();
-      if (!commit) return skip(`--base ${ref} does not resolve here`);
+      if (!commit) return noRun(`--base ${ref} does not resolve here`);
       refspecs.push(`+${commit}:refs/heavy-base/${key}`);
     }
   }
@@ -440,7 +487,7 @@ async function main() {
     env: { ...process.env, GIT_SSH_COMMAND: sshCmd },
     timeout: 300_000,
   });
-  if (push.status !== 0) return log(`busy: push failed: ${(push.stderr || '').trim().split('\n').pop()}`), 0;
+  if (push.status !== 0) return busy(`push failed: ${(push.stderr || '').trim().split('\n').pop()}`);
 
   const tPush = Date.now();
   // 3. Stage uncommitted files (wd/), deletions and input files (abs/) as APFS clones.
@@ -471,11 +518,11 @@ async function main() {
     }
   } catch (e) {
     cleanup();
-    return skip(`could not stage files: ${e.message}`);
+    return noRun(`could not stage files: ${e.message}`);
   }
   if (bytes > MAX_UPLOAD) {
     cleanup();
-    return skip(`uncommitted files total ${Math.round(bytes / 1e6)} MB`);
+    return noRun(`uncommitted files total ${Math.round(bytes / 1e6)} MB`);
   }
 
   const tStage = Date.now();
@@ -512,10 +559,10 @@ async function main() {
     const secs = (a, b) => ((b - a) / 1000).toFixed(1);
     const studio = pre.match(/heavy-remote: timing (.*)/)?.[1] ?? '';
     for (const [, studioId, macId] of (pre.match(/heavy-remote: sims (.*)/)?.[1] ?? '').matchAll(/([0-9A-F-]{36})=([0-9A-F-]{36})/g)) {
-      pairs.push([`/Users/${c.user}/Library/Developer/CoreSimulator/Devices/${studioId}`, `${HOME}/Library/Developer/CoreSimulator/Devices/${macId}`], [studioId, macId]);
+      pairs.push([`${c.home}/Library/Developer/CoreSimulator/Devices/${studioId}`, `${HOME}/Library/Developer/CoreSimulator/Devices/${macId}`], [studioId, macId]);
     }
     sortPairs();
-    log(`remote: started ${key} after ${secs(started, Date.now())}s (probe ${secs(started, tProbe)}s, push ${secs(tProbe, tPush)}s, stage ${secs(tPush, tStage)}s, studio ${studio}) :: ${command.join(' ').slice(0, 200)}`);
+    log(`${where}remote: started ${key} after ${secs(started, Date.now())}s (probe ${secs(started, tProbe)}s, push ${secs(tProbe, tPush)}s, stage ${secs(tPush, tStage)}s, studio ${studio}) :: ${command.join(' ').slice(0, 200)}`);
     const rest = pre.slice(i + START_MARK.length).replace(/^\n/, '');
     if (rest) err.write(Buffer.from(rest));
   });
@@ -534,8 +581,9 @@ async function main() {
   err.flush();
   cleanup();
   if (!seen) {
-    log(`busy: not started (${pre.trim().split('\n').filter((l) => l.startsWith('heavy-remote:')).pop() ?? `exit ${code}`})`);
-    return cancelled ? 130 : 0;
+    // Cancelled before it started: nothing ran, and heavy is exiting anyway.
+    if (cancelled) return 130;
+    return busy(`not started (${pre.trim().split('\n').filter((l) => l.startsWith('heavy-remote:')).pop() ?? `exit ${code}`})`);
   }
   let rc = code ?? 128 + (os.constants.signals[signal] ?? 15);
   if (cancelled) rc = cancelled === 'SIGINT' ? 130 : 143;
@@ -548,11 +596,11 @@ async function main() {
   try {
     rc = copyBack();
   } catch (e) {
-    process.stderr.write(`heavy: could not copy the job's output files back from the Mac Studio (${e.message})\n`);
+    process.stderr.write(`heavy: could not copy the job's output files back from ${c.label} (${e.message})\n`);
     if (rc === 0) rc = 1;
   }
   fs.rmSync(back, { recursive: true, force: true });
-  log(`remote: finished ${key} rc=${rc} in ${((Date.now() - started) / 1000).toFixed(1)}s, ${copied} files back`);
+  log(`${where}remote: finished ${key} rc=${rc} in ${((Date.now() - started) / 1000).toFixed(1)}s, ${copied} files back`);
   return rc;
 
   function copyBack() {
@@ -563,7 +611,7 @@ async function main() {
   const jobRc = statOrNull(path.join(back, '.rc')) ? Number(fs.readFileSync(path.join(back, '.rc'), 'utf8').trim()) : null;
   if (!cancelled) {
     if (Number.isInteger(jobRc)) rc = jobRc;
-    else if (code === 255) process.stderr.write('heavy: lost the connection to the Mac Studio while the job ran\n');
+    else if (code === 255) process.stderr.write(`heavy: lost the connection to ${c.label} while the job ran\n`);
   }
   const walk = (dir, fn) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -602,6 +650,7 @@ async function main() {
   }
   return rc;
   }
+  }
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -614,7 +663,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       // Before the start nothing ran and heavy queues locally; after it, the
       // job's result is unknown, which must not read as success.
       const ranRemotely = opts0.started && statOrNull(opts0.started);
-      if (ranRemotely) process.stderr.write(`heavy: the Mac Studio run failed: ${e.message}\n`);
+      if (ranRemotely) process.stderr.write(`heavy: the remote run failed: ${e.message}\n`);
       process.exit(ranRemotely ? 1 : 0);
     },
   );
