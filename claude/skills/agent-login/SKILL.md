@@ -90,6 +90,17 @@ account's username with this item's password. If the adapter reports a filled
 password, it is available: report the observed sign-in failure, not a missing-password
 blocker. Keep the one-failed-sign-in handoff rule below.
 
+## Sites that sign in with Google
+
+These sites have no password item: sign in with the site's Google button as `liam@sideshift.app`. The agent
+Chrome holds that Google session, so it is usually one account pick and one Continue. If Google asks for a
+password, passkey or code, use the Google steps above.
+
+- **AppsFlyer** (`https://hq1.appsflyer.com/auth/login`): "Log in with Google", pick `liam@sideshift.app`, then
+  Continue on "You're signing back in to AppsFlyer". It opens the dashboard (verified 2026-12-07). Do not use
+  the email form or the sign-up page: `sideshift.app` belongs to an existing organization.
+- **Cursor** (`cursor.com`): "Continue with Google". Its email-code path fails Cursor's human check.
+
 ## Codex in-app browser
 
 For the staff dashboard at `https://sideshifters.vercel.app`, use the saved `SideShift Internal Dashboard` login and `emailCode: true`. The six boxes accept the full code in the first textbox; filling it submits automatically, so use `submit: false`. If its saved login is missing and the operator authorizes saving it, create an email-only Login in Agent Logins before a manual handoff.
