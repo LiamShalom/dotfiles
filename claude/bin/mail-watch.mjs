@@ -15,7 +15,7 @@
 //
 // Usage: mail-watch.mjs                 one check of every open job (launchd runs this)
 //        mail-watch.mjs --dry-run       print each open job and the new mail it sees; change nothing
-//        mail-watch.mjs add (--from <domain,...> | --slack <channel id> [--slack-thread <ts>]) --prompt-file <file>
+//        mail-watch.mjs add (--from <domain,...> [--thread <Gmail thread id>] | --slack <channel id> [--slack-thread <ts>]) --prompt-file <file>
 //                           [--name <chat name>] [--inbox <address>] [--since <ms>] [--max-days <n>]
 //                           [--session <conversation id>] [--keep-chat]
 //                                       run from the chat that goes headless, as the last step of
@@ -24,6 +24,8 @@
 //                                       read (default: now); mail after it ends the wait.
 //                                       --keep-chat leaves the chat on the board. After --max-days
 //                                       (7) with no mail the chat comes back and says so.
+//                                       --thread names the email thread Session Board opens from
+//                                       the chat (default: the newest thread with those domains).
 //        mail-watch.mjs list            every job and its state
 //        mail-watch.mjs open <chat name | chat id>     bring the chat back to the board now
 //        mail-watch.mjs cancel <chat name | chat id>   stop watching; a chat off the board stays off
@@ -55,7 +57,7 @@ const LOCK_MS = 30 * 60_000
 const NOTIFY_EVERY_MS = 6 * 3_600_000
 const MAX_TRIES = 3
 const OPEN = ['lowering', 'waiting', 'delivering']
-const USAGE = 'usage: mail-watch.mjs [--dry-run] | add (--from <domain,...> | --slack <channel id> [--slack-thread <ts>]) --prompt-file <file> [--name <name>] [--inbox <address>] [--since <ms>] [--max-days <n>] [--session <id>] [--keep-chat] | list | open <chat name | chat id> | cancel <chat name | chat id>'
+const USAGE = 'usage: mail-watch.mjs [--dry-run] | add (--from <domain,...> [--thread <Gmail thread id>] | --slack <channel id> [--slack-thread <ts>]) --prompt-file <file> [--name <name>] [--inbox <address>] [--since <ms>] [--max-days <n>] [--session <id>] [--keep-chat] | list | open <chat name | chat id> | cancel <chat name | chat id>'
 
 const log = (event, fields = {}) => {
   try {
@@ -445,7 +447,16 @@ const realDeps = {
   },
 }
 
-function add(argv) {
+// The newest thread in the inbox with mail from, to or copied to one of the domains: the thread the
+// chat waits on, so Session Board can open it before any reply comes.
+async function newestThread(inbox, from) {
+  const who = from.join(' OR ')
+  const query = `in:anywhere (from:(${who}) OR to:(${who}) OR cc:(${who}))`
+  const { messages = [] } = await gmail(await accessToken(inbox), `messages?q=${encodeURIComponent(query)}&maxResults=1`)
+  return messages[0]?.threadId ?? null
+}
+
+async function add(argv) {
   const flag = (name) => {
     const i = argv.indexOf(name)
     return i >= 0 ? argv[i + 1] ?? null : null
@@ -460,6 +471,8 @@ function add(argv) {
   // The domains go into a Gmail search, so they must be plain domains.
   const bad = from.find((d) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d))
   if (bad) throw new Error(`"${bad}" is not a domain`)
+  const thread = flag('--thread')
+  if (thread && (slack || !/^[0-9a-f]{10,}$/i.test(thread))) throw new Error('--thread needs --from and a Gmail thread id such as 1a23c9ce70cecbbd')
   const prompt = readFileSync(promptFile, 'utf8').trim()
   if (!prompt) throw new Error(`${promptFile} is empty`)
   const sessionId = flag('--session') ?? process.env.CLAUDE_CODE_SESSION_ID
@@ -476,10 +489,20 @@ function add(argv) {
   const worktree = Boolean(repo) && repo !== git('rev-parse', '--show-toplevel')
   const remote = git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}').replace(/^origin\//, '') || null
   const keep = argv.includes('--keep-chat')
+  const inbox = (flag('--inbox') ?? 'liam@sideshift.app').toLowerCase()
+  let gmailThread = thread
+  if (!slack && !gmailThread) {
+    try {
+      gmailThread = await newestThread(inbox, from)
+    } catch (error) {
+      console.log(`mail-watch: warning: could not find the email thread, so Session Board shows no Email button until mail comes (${words(error)}). Pass --thread <Gmail thread id> to set it.`)
+    }
+  }
   const job = {
     name: flag('--name') ?? agent.name ?? agent.id,
-    inbox: (flag('--inbox') ?? 'liam@sideshift.app').toLowerCase(),
+    inbox,
     from,
+    ...(gmailThread ? { gmailThread } : {}),
     ...(slack ? { slack } : {}),
     ...(slackThread ? { slackThread } : {}),
     since: Number(flag('--since')) || Date.now(),
