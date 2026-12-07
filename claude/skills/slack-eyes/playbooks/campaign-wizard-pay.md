@@ -67,3 +67,15 @@ anything about lines the message did not flag.
 An earlier run found the server accepts $0 CPM brackets (`lib/payment-structure-validation.ts`) while
 the wizard and job-listing validators blocked them; relaxing only the validators left "$0/1k views"
 on about ten displays. Grep every `cpmRate`/`tiers` display before relaxing a pay rule.
+
+## Milestone stacking with per-platform terms (koupon, 12-07, #14695)
+
+"Pay every milestone a post hits" (Settings) is stored as `payment_structure.singleBonusPerPost`
+(`false` = stack). Each platform's own terms (`payment_structure.platformPayments.<platform>`) keep
+their own copy, and the payout engine reads that copy for the platform's posts
+(`resolvePlatformPaymentStructure`, lib/payments/platform-payment-terms.ts). Before #14695, turning the
+switch on after saving platform terms left the copies `true`, so the Pay card read "N rungs · highest
+only". Since #14695, flipping the switch writes every copy (components/campaigns/wizard/bonus-stacking.ts).
+Check a campaign: compare top-level `singleBonusPerPost` with each `platformPayments.*.singleBonusPerPost`
+on the read replica. Per-creator contracts with their own `platformPayments` still do not follow the
+switch (pre-existing, not fixed).
