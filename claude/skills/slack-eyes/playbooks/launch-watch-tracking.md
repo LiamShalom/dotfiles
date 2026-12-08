@@ -206,3 +206,11 @@ events with no `company_id` form one blank "company" that counts in both seen an
 sale-commission, attribution-all-sources and connect-fee-statement watches use the same `DISTINCT company_id` pattern. The readout's
 "preselect a step" changes the approved default view (no step picked, so the table ranks by sales). Replays with no clicks do not prove
 that brands missed the controls, so that is Liam's product call.
+
+Sale commission day 3 (12-08, "both Whop connections fell to error: key missing a permission"): not the keys. Both stores
+(`commerce_stores` platform 'whop') got `updated_at` 51 ms apart at 21:45:22Z, on the first request of one cron run, 5 min after
+both had synced; the brands are unrelated. The text was our fallback "This Whop API key is missing a permission.", so the 403 had
+no Whop JSON error: Whop's own refusals carry `{"error":{"type":"forbidden","message":…}}` (probed live with `WHOP_APP_API_KEY`).
+A refunds cursor "stuck" in `provider_state` is only the ceiling at the oldest watched pending payment, not a 403. #15017: a bare
+401/403 is a failed read, and refused stores of every provider are read again hourly and reconnect on a good read. Agents cannot
+decrypt store keys (no `META_TOKEN_ENCRYPTION_KEY` in Actions), so a store repair goes through the deployed cron.
