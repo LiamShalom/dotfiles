@@ -76,7 +76,7 @@ function createOp() {
     const dir = template ? mkdtempSync(join(tmpdir(), "agent-login-")) : null;
     if (dir) { writeFileSync(join(dir, "item.json"), template, { mode: 0o600 }); args = [...args, "--template", join(dir, "item.json")]; }
     let r;
-    try { r = spawnSync("op", ["--cache=false", ...args], { encoding: "utf8", env, timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }); }
+    try { r = spawnSync("op", ["--cache=false", ...args], { encoding: "utf8", env, timeout: 90_000, maxBuffer: 64 * 1024 * 1024 }); }
     finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
     // CLI stderr can include item content. Never forward it to the agent transcript.
     if (r.status !== 0) fail(r.error?.code === "ETIMEDOUT" ? "1Password request timed out" : "1Password refused the service-account request");
