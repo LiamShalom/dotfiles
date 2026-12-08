@@ -67,3 +67,14 @@ Firestore `contractsv2/<id>.socialProfiles`.
 The borrowed workspace is another company account. Never name it, its Page, or its other brands in the
 customer's channel. An agency channel with no saved scope takes only the agency id; its sub-accounts
 (where these campaigns live) need Liam's several-account scope before a reply can state their data.
+
+## Brand's own Meta connect: "No Facebook Page found on this login"
+
+Pages come only from Meta `/me/accounts` for the brand's token (`lib/meta/api.ts` `fetchPages`). Every try writes a new
+`ad_connections` row (provider meta, `pending_asset_share`) whose `metadata->'metaDebugSnapshot'->'pages'` is what Meta
+returned. `pages = []` on every try for the same `meta_user_id` = that Facebook login shares no Page; reconnecting the same
+way repeats it (blyss: meta ads no page found, 12-08: 3 tries, 0 Pages, 17 ad accounts). A Page from another business
+portfolio than the ad account is NOT the cause: 5 verified connections use a Page whose `businessId` differs from
+`meta_business_id` (query `jsonb_array_elements(metadata->'metaDebugSnapshot'->'pages')` where `id = meta_page_id`).
+The live token is encrypted (`META_TOKEN_ENCRYPTION_KEY`, prod only) and `/api/admin/meta-diagnostics` needs an admin
+session, so an agent cannot call Meta as the brand.
