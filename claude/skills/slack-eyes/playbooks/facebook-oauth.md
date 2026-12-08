@@ -278,3 +278,18 @@ Never fill the gap with a guess in the reply.
   `handle_requests` (status `approved`) and `contract_social_profiles`, then stop it.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
+
+## Instagram: "it keeps showing my other account" on iOS (picsart: instagram connect wrong account, 12-08)
+
+- Symptom: the creator types account A's Instagram login in the app, and Instagram shows "Continue as <account B>" /
+  "Use another profile" again. Proof: `creator_social_oauth_states` for the creator has many `provider='instagram'`
+  starts with `consumed_at` null, and `creator_social_oauth_failures` has no row for them: the callback never ran.
+  Find the creator by handle in `creator_social_oauth_accounts.username` -> `creator_social_oauth_grants.creator_id`
+  (`find_account` by email found nothing).
+- Cause: the iOS app's sign-in sheet used the shared Safari session for Instagram (registry `browserSession: 'shared'`
+  in `lib/api/creator-social-oauth/providers/instagram.entry.ts`), so Safari's saved Instagram account came back.
+  Fixed in #15190 (12-08): Instagram is `'ephemeral'` like Facebook (#9863). No app release needed: iOS 2.30 reads the
+  field from `connect/start`. Android ignores it. Check the live value with a test-creator `POST
+  /api/internal/creator/social-oauth/connect/start {provider}` and read `browserSession`.
+- The creator-social-oauth tests are listed in `scripts/ci/test-files-not-in-ci.json`, so CI does not run them: run
+  them locally.
