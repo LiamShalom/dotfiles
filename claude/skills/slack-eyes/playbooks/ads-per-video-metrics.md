@@ -1,0 +1,55 @@
+# Ads: per-video metrics and conversion columns (Ads tab, Home Ad performance)
+
+Use when: a brand or agency says the Ads or Creatives table is missing a column (hook rate, hold rate),
+or that a conversion ("Start trial", "Conversion events", "Cost per result") shows 0 or a dash while
+Meta Ads Manager shows the events. The count is often only in a screenshot of the Ad performance card
+or the per-ad table.
+
+Facts below were checked on `origin/main` and the read replica on 2026-12-08. Code moves: if a file or
+line here no longer matches, fix this file (step 7 of the skill).
+
+## How it works
+
+- **Which account.** Ads connected by a brand live on the company that holds the `ad_connections` row
+  (`select company_id, provider, status, meta_ad_account_id from ad_connections where company_id in (...)`).
+  An agency's client sub-account is a separate company: check `companies.parent_company_id` and
+  `memberships` of the sub-account for the reporter's seat before you pick the channel's account.
+- **Where the numbers come from.** Ads that SideShift imported from Meta Ads Manager (`ad_launches.id`
+  starts with `external_meta_`, `metadata.provenance.source = external_partnership_import`) store daily
+  rows in `ad_launch_daily_stats` (`actions` jsonb = Meta's `[{action_type, value}]` list). The
+  per-account table `ad_account_ad_daily_stats` was EMPTY for such a company: use `ad_launch_daily_stats`.
+- **What counts as "Start trial".** `lib/ads/meta-commission-events.ts` maps `start_trial` to exactly two
+  Meta action types: `start_trial` and `offsite_conversion.fb_pixel_start_trial`. `metaEventActions` in
+  `lib/analytics/paid-result-events.ts` sums only those (custom conversions count only as
+  `offsite_conversion.custom.<id>`, selected by id). An event Meta reports under another name never
+  adds to "Start trial".
+- Hook and hold rate columns: `attentionColumns()` in
+  `components/analytics/dashboard/widgets/paid/paid-metric-columns.tsx`. `PaidCreativesTable` is shared
+  with the Home paid-creatives widget through a `hiddenColumns` list: a new column leaks onto Home unless
+  added there (a past review caught it). A PR for it needs a `## Prod change` section.
+
+## Symptom, cause, proof
+
+| Symptom | Cause | Proof |
+| --- | --- | --- |
+| "Start trial" 0 while Meta shows trials (jigsaw, 2026-12-08) | Meta returns no `start_trial` action for the ads: the brand's trial is a custom event or custom conversion, or was sent under another name | action-type query below: no `start_trial` row across all days. Which event the brand means: not proven in that run, ask for its name or id |
+
+## Checks
+
+1. Which action types did Meta give us for the company, and how many?
+   `select a->>'action_type' t, sum((a->>'value')::numeric) v, count(*) n from ad_launch_daily_stats s, jsonb_array_elements(case when jsonb_typeof(s.actions)='array' then s.actions else '[]'::jsonb end) a where s.company_id='<id>' group by 1 order by 2 desc limit 40`
+   A `start_trial` or `offsite_conversion.fb_pixel_start_trial` row with a value means the column should
+   count it: then look at the selected event and the date range in the UI instead.
+2. Do rows exist and how far do they reach?
+   `select count(*), min(stat_date), max(stat_date), sum(spend_cents)/100, count(actions) from ad_launch_daily_stats where company_id='<id>'`
+3. Custom events show as `offsite_conversion.fb_pixel_custom` (generic, no name) and
+   `offsite_conversion.custom.<customConversionId>` (one per custom conversion). Only the latter can be
+   picked by id. The id's name is in the brand's Meta Events Manager, not in our data: ask the brand.
+4. Imported ads carry no stored optimization event (`metadata.promotedObject` null), so the table's
+   event label is the picker's choice, not the ad's own setting.
+
+## Reply
+
+- Say what Meta sends and what the column counts, in one line, then ask for the event's name or id in
+  Meta Events Manager. Do not promise a custom-event picker until the code shows it exists for imported ads.
+- Tag the reporter once; later replies untagged.
