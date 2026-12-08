@@ -47,8 +47,9 @@ const MAX_PER_RUN = 3
 // must not run up cost forever. Past it the job goes to Liam.
 const MAX_TURNS = 8
 // A job stays open, its thread read again for people's new messages, until Liam archives its chat on
-// Session Board. A thread is read less often the longer it is quiet; a job that never reached the
-// board (Liam has no chat to archive) closes after a month of quiet.
+// Session Board, and for a day after that (AFTER_ARCHIVE_MS). A thread is read less often the longer
+// it is quiet; a job that never reached the board (Liam has no chat to archive) closes after a month
+// of quiet.
 export const pollEvery = (quietMs) => (quietMs < 86_400_000 ? 60_000 : quietMs < 7 * 86_400_000 ? 5 * 60_000 : 30 * 60_000)
 const QUIET_CLOSE_MS = 30 * 86_400_000
 const MAX_POLLS_PER_RUN = 15
@@ -494,7 +495,8 @@ This session is on Liam's Session Board. Work without asking; when the skill say
 export const noteAfterSend = (onFile, sent) => (onFile && onFile.ts !== sent?.ts ? onFile : null)
 // A job that started as a request never ran headless; an :eyes: job turned into one did.
 export const isNativeRequest = (job) => job.hit?.kind === 'request' && !(job.turns > 0)
-// A deleted board chat closes its job, unless Liam asked for a build since: then it comes back.
+// A deleted board chat goes on headless for a day (archivedPlan), unless Liam asked for a build
+// since: then it comes back.
 export const goneAction = (job) => (job.requestNote ? 'raise' : 'close')
 // A request's row: null = no row. What the chat set last (done, needs_you) holds until new work.
 export const requestRowStatus = (job) => job.status === 'done' || job.requestRow === 'done' ? null
@@ -874,6 +876,11 @@ const startRequest = async (file, hit, permalink) => {
     log('to_board_failed', { key: hit.key, name, reason: 'request', tries: 1, error: String(error.message ?? error) })
   }
 }
+
+// Another job resuming the same conversation right now: a board chat that also posted in another
+// thread is two jobs on one session, and two runs at once would fork it. The messages wait a check.
+export const sessionBusy = (job, jobs) => jobs.some((other) => other !== job && other?.hit?.key !== job.hit.key
+  && other.sessionId === job.sessionId && ['queued', 'running'].includes(other.status))
 
 // Resumes a job's own session with new thread messages (a follow-up :eyes:, or a reply it waited for).
 export const resumeJob = async (file, messages) => {
@@ -1532,11 +1539,58 @@ async function recoverJobs() {
 const readArchive = () => {
   try {
     const raw = JSON.parse(readFileSync(ARCHIVE, 'utf8'))
-    return { sessions: new Set(Object.keys(raw)), ids: new Set(Object.values(raw).map((entry) => entry?.id)), bySession: new Map(Object.entries(raw).map(([session, entry]) => [session, entry?.id])) }
+    return { sessions: new Set(Object.keys(raw)), ids: new Set(Object.values(raw).map((entry) => entry?.id)), bySession: new Map(Object.entries(raw).map(([session, entry]) => [session, entry?.id])), entries: Object.entries(raw) }
   } catch {
     return { sessions: new Set(), ids: new Set() }
   }
 }
+// Archiving (or deleting) a job's board chat does not stop the watch: people often write back after
+// the fix. The conversation goes on headless, and the job closes only once its threads have been
+// quiet for a day after the archive. A later archive of a new board chat starts a new day.
+export const AFTER_ARCHIVE_MS = 24 * 3_600_000
+// The conversation a board chat ran in is often not job.sessionId (a request chat, or a chat the
+// board resumed under a new id), so the headless follow-up resumes the archived chat's own one.
+export const archivedSessionOf = (job, archive) => {
+  const boards = [job.boardId, ...[...(job.formerBoardIds ?? [])].reverse()].filter(Boolean)
+  const rank = ([, e]) => boards.indexOf(e?.id)
+  return (archive?.entries ?? []).filter((x) => rank(x) >= 0)
+    .sort((a, b) => rank(a) - rank(b) || (b[1]?.archivedAt ?? 0) - (a[1]?.archivedAt ?? 0))[0]?.[0] ?? null
+}
+// A deleted chat leaves no archive entry: its conversation is the one transcript named after it.
+export const deletedChatArchive = (job) => {
+  if (!job.boardId) return null
+  const root = join(HOME, '.claude/projects')
+  let found = []
+  try {
+    found = readdirSync(root).flatMap((dir) => {
+      try { return readdirSync(join(root, dir)).filter((f) => f.startsWith(job.boardId) && f.endsWith('.jsonl')) } catch { return [] }
+    })
+  } catch {}
+  const sessions = [...new Set(found.map((f) => f.slice(0, -'.jsonl'.length)))]
+  return sessions.length === 1 ? { entries: [[sessions[0], { id: job.boardId }]] } : null
+}
+export function archivedPlan(job, archive, now = Date.now()) {
+  const archivedIds = archive?.bySession ? [job.sessionId, ...(job.formerSessions ?? [])].map((s) => archive.bySession.get(s)) : []
+  const sessionId = archivedSessionOf(job, archive) ?? job.sessionId
+  return {
+    sessionId,
+    formerSessions: [...new Set([...(job.formerSessions ?? []), job.sessionId])].filter((s) => s && s !== sessionId),
+    boardId: null,
+    formerBoardIds: [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter(Boolean),
+    // These board ids no longer count as archived, so the job is not archived again at once.
+    loweredBoardIds: [...new Set([...(job.loweredBoardIds ?? []), job.boardId, ...(job.formerBoardIds ?? []), ...archivedIds])].filter(Boolean),
+    status: 'done',
+    turns: 0,
+    // The board conversation ran on Opus; switching model mid-conversation loses its cache too.
+    ...(job.boardId && { model: 'opus' }),
+    lowered: { archived: true },
+    archivedAt: now,
+    deliveryFailures: 0,
+  }
+}
+export const afterArchiveOver = (job, now = Date.now()) => Boolean(job.archivedAt) && !job.boardId
+  && now - Math.max(job.archivedAt, lastActivity(job) * 1000) > AFTER_ARCHIVE_MS
+
 // A resumed board chat runs under a new id; the ones it had before still count.
 // A chat Liam moved back to headless (`--headless`) that stayed on the board does not count: archiving
 // it is how he clears it, and the job goes on headless.
@@ -1787,7 +1841,8 @@ export const lastActivity = (job) => Math.max(Number(job.seenTs || job.hit.ts), 
 
 // Each check: every open job's thread is read again (more often while it is active). People's new
 // messages go to the job's own session: a headless one is resumed with them, a board chat gets them
-// as its next prompt. A job closes when Liam archives its board chat (or deletes it).
+// as its next prompt. Once Liam archives its board chat (or deletes it), the job goes on headless and
+// closes after a day with no new message.
 async function pollOpen() {
   const archive = readArchive()
   const due = []
@@ -1798,6 +1853,12 @@ async function pollOpen() {
     if (['running', 'handing_off'].includes(job.status) && !job.rowId) await listSet(file, { status: rowStatusOf(job) })
     if (!OPEN.includes(job.status) || !job.sessionId) continue
     if (isArchived(job, archive)) {
+      updateJob(file, archivedPlan(job, archive))
+      await listRemove(file)
+      log('archived_watching', { key: job.hit.key, name: job.name, until: 'a day of quiet' })
+      continue
+    }
+    if (afterArchiveOver(job)) {
       updateJob(file, { status: 'archived', undelivered: null })
       await listRemove(file)
       log('archived', { key: job.hit.key, name: job.name })
@@ -1892,6 +1953,11 @@ async function pollOpen() {
         continue
       }
       // A headless job: its own session, resumed headless.
+      if (sessionBusy(job, allJobs().map(({ job: j }) => j))) {
+        updateJob(file, { undelivered: messages })
+        log('session_busy_wait', { key: job.hit.key, sessionId: job.sessionId, messages: messages.length })
+        continue
+      }
       await resumeJob(file, messages)
       updateJob(file, { undelivered: null })
       continue
@@ -1904,10 +1970,11 @@ async function pollOpen() {
         continue
       }
       if (how === 'gone') {
-        // The chat was deleted from the board rather than archived: nothing is left to answer in.
-        updateJob(file, { status: 'closed', undelivered: null })
+        // The chat was deleted from the board rather than archived: as with an archive, the thread is
+        // still watched for a day. The next check answers these messages headless.
+        updateJob(file, { ...archivedPlan(job, deletedChatArchive(job)), undelivered: messages })
         await listRemove(file)
-        log('closed_chat_gone', { key: job.hit.key, name: job.name })
+        log('chat_gone_watching', { key: job.hit.key, name: job.name, messages: messages.length })
         continue
       }
       if (how === 'wait') {
@@ -2156,7 +2223,7 @@ function raiseIdle(file) {
 }
 
 // The note on the first headless turn after Liam moved a job off the board (`--headless`).
-export const loweredPrompt = ({ stopped }) => `Liam moved this job off his Session Board: it runs headless again. Nobody reads this chat now, so ask Liam nothing here: anything only he can do goes in your result as needs_liam. Return your result in the JSON format this run asks for.${stopped ? ' Your last turn was stopped partway when it moved: carry on from where it stopped and finish the job.' : ''}`
+export const loweredPrompt = ({ stopped, archived }) => `${archived ? 'Liam closed this job\'s Session Board chat after it was resolved, but the watcher still follows the thread for a day after its last message, so these are new messages in it: this turn runs headless.' : 'Liam moved this job off his Session Board: it runs headless again.'} Nobody reads this chat now, so ask Liam nothing here: anything only he can do goes in your result as needs_liam. Return your result in the JSON format this run asks for.${stopped ? ' Your last turn was stopped partway when it moved: carry on from where it stopped and finish the job.' : ''}`
 
 // What `--headless` does to a job, given its board chat (`claude agents` entry, or null when the
 // chat is gone). The same conversation goes on headless; Liam's move resets the turn budget. A

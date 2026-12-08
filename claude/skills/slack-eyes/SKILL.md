@@ -406,6 +406,7 @@ yourself, with the job key from your first prompt:
 - the job is finished: `~/.claude/bin/slack-eyes.mjs --set <job key> done`
 - you asked the reporter something: `~/.claude/bin/slack-eyes.mjs --set <job key> waiting "<question>"`.
 
-The job stays open until Liam archives its chat on Session Board, even after you set it done.
+The job stays open after you set it done, and after Liam archives or deletes its chat on Session
+Board: the watcher follows the thread until a full day has passed with no new message.
 When someone posts in the thread later (more context, a follow-up question), the watcher sends
 you their messages as your next prompt. Answer them in the thread as before.

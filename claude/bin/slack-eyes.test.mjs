@@ -1140,6 +1140,38 @@ test('--headless: after Liam moves a job to headless, an outside post resumes it
   assert.equal(blocksHeadless(lowered, post), false)
 })
 
+import { archivedPlan, afterArchiveOver, AFTER_ARCHIVE_MS } from './slack-eyes.mjs'
+
+test('an archived board chat keeps its thread watched headless, and is not archived again at once', () => {
+  const archive = { sessions: new Set(['s-old']), ids: new Set(['b0']), bySession: new Map([['s-old', 'b0']]) }
+  const job = boardJob({ boardId: 'b1', model: 'sonnet', turns: 5, seenTs: '1000.000001' })
+  assert.equal(isArchived(job, archive), true)
+  const fields = archivedPlan(job, archive, 5_000)
+  assert.deepEqual(fields, { sessionId: 's-old', formerSessions: [], boardId: null, formerBoardIds: ['b1'], loweredBoardIds: ['b1', 'b0'], status: 'done', turns: 0, model: 'opus', lowered: { archived: true }, archivedAt: 5_000, deliveryFailures: 0 })
+  assert.equal(isArchived({ ...job, ...fields }, archive), false)
+  assert.match(loweredPrompt(fields.lowered), /follows the thread for a day/)
+  assert.equal(fields.outsideOk, undefined)
+  // A job with an earlier board chat, archived under another session: that one no longer counts either.
+  const older = boardJob({ formerBoardIds: ['b9'], seenTs: '1000.000001' })
+  const both = { ...archive, ids: new Set(['b0', 'b9']) }
+  assert.equal(isArchived({ ...older, ...archivedPlan(older, both, 5_000) }, both), false)
+})
+
+test('the watch after an archive ends only after a full day with no new message', () => {
+  const archivedAt = 2_000_000_000_000
+  const job = { ...boardJob({ seenTs: String(archivedAt / 1000 - 60) }), ...archivedPlan(boardJob(), null, archivedAt) }
+  assert.equal(afterArchiveOver(job, archivedAt + AFTER_ARCHIVE_MS - 1), false)
+  assert.equal(afterArchiveOver(job, archivedAt + AFTER_ARCHIVE_MS + 1), true)
+  // A message 20 hours in restarts the day.
+  const talked = { ...job, seenTs: String((archivedAt + 20 * 3_600_000) / 1000) }
+  assert.equal(afterArchiveOver(talked, archivedAt + AFTER_ARCHIVE_MS + 1), false)
+  assert.equal(afterArchiveOver(talked, archivedAt + 20 * 3_600_000 + AFTER_ARCHIVE_MS + 1), true)
+  // Back on the board (a follow-up needed Liam): only a new archive ends it.
+  assert.equal(afterArchiveOver({ ...job, boardId: 'b2' }, archivedAt + 10 * AFTER_ARCHIVE_MS), false)
+  // A job never archived is untouched.
+  assert.equal(afterArchiveOver(boardJob({ boardId: null, status: 'done' }), archivedAt), false)
+})
+
 test("the reporter's teammate answering reaches the session; a stranger does not", async () => {
   const { ownThreadPeople } = await import('./slack-eyes.mjs')
   const thread = [
@@ -1151,4 +1183,31 @@ test("the reporter's teammate answering reaches the session; a stranger does not
   ]
   const got = ownThreadPeople({ hit: { kind: 'eyes', author: REPORTER } }, thread, '101.0').map((m) => m.ts)
   assert.deepEqual(got, ['102.0', '104.0'])
+})
+
+test('after an archive, the follow-up resumes the conversation the board chat ran in, not a stale job session', () => {
+  // A request job: its own session id never ran; the board chat b2 ran as conversation c-board.
+  const raw = { 'c-old-chat': { id: 'b1', archivedAt: 1 }, 'c-board': { id: 'b2', archivedAt: 2 } }
+  const archive = { sessions: new Set(Object.keys(raw)), ids: new Set(['b1', 'b2']), bySession: new Map(Object.entries(raw).map(([s, e]) => [s, e.id])), entries: Object.entries(raw) }
+  const job = boardJob({ sessionId: 's-never-ran', boardId: 'b2', formerBoardIds: ['b1'], seenTs: '1000.000001' })
+  assert.equal(isArchived(job, archive), true)
+  const after = { ...job, ...archivedPlan(job, archive, 5_000) }
+  assert.equal(after.sessionId, 'c-board')
+  assert.deepEqual(after.formerSessions, ['s-never-ran'])
+  assert.equal(isArchived(after, archive), false)
+  // No archive entry (a deleted chat whose transcript was not found): the job's own session stays.
+  assert.equal(archivedPlan(job, null, 5_000).sessionId, 's-never-ran')
+})
+
+import { sessionBusy } from './slack-eyes.mjs'
+
+test('two jobs on one conversation never resume it at once', () => {
+  const a = { hit: { key: 'C1:1.0' }, sessionId: 's1', status: 'done' }
+  const posted = { hit: { key: 'posted-C2-2.0' }, sessionId: 's1', status: 'running' }
+  const other = { hit: { key: 'C3:3.0' }, sessionId: 's2', status: 'running' }
+  assert.equal(sessionBusy(a, [a, posted, other]), true)
+  assert.equal(sessionBusy(a, [a, { ...posted, status: 'queued' }]), true)
+  assert.equal(sessionBusy(a, [a, { ...posted, status: 'done' }, other]), false)
+  // The job's own file read again is not "another job".
+  assert.equal(sessionBusy(a, [{ ...a, status: 'running' }]), false)
 })
