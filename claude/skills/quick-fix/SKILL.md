@@ -407,10 +407,12 @@ the evidence. If anything is unverified, lead with that.
   feature with UX (new screen, flow, modal) gets the Vercel preview itself, signed in on the
   changed screen, not a rebuilt page. Any visible UI change, merged or not, also gets a
   before/after: screenshots of the changed spot on production or `main` and on the preview,
-  same account and width, side by side in the pane (or in that page). **iOS change: the build on the operator's phone,
-  not a simulator or screenshots.** Commit, run `~/.claude/bin/ios-phone-push` from the mobile
-  worktree, and say in chat which branch and build number is on the install page and which
-  screen to open (see "iOS changes: send the build to my phone" in the global CLAUDE.md).
+  same account and width, side by side in the pane (or in that page). **iOS UI change: each round on the simulator in
+  Session Board's pane** (`board-browser.mjs --simulator "$(scripts/ios udid)" "<screen>"`), not
+  screenshots; **once the operator approves the UI, the final check goes to their phone**: commit,
+  run `~/.claude/bin/ios-phone-push` from the mobile worktree, and say in chat which branch and
+  build number is on the phone and which screen to open. A non-UI iOS change goes straight to the
+  phone (see "iOS changes: simulator for UI rounds, my phone for the final check" in the global CLAUDE.md).
   Clean up after the approval, not before. End with
   `**Status:** Needs your review · PR #123 <url> · preview <url> · merged: no`.
 
