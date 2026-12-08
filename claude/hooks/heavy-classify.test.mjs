@@ -54,6 +54,15 @@ test("text in a heredoc body is not a command", () => {
 	assert.ok(refused("cat > notes.md <<'EOF'\nsome text\nEOF\nnpm run typecheck"));
 });
 
+test("xcodebuild builds and tests run at most 6 build tasks unless they set -jobs", () => {
+	const test = classify("xcodebuild test -scheme S -destination id=X", OTHER);
+	assert.match(test, /xcodebuild -jobs 6 -parallel-testing-enabled NO test -scheme S/);
+	assert.match(test, /--pool xcode/);
+	assert.match(classify("xcodebuild build -scheme S", OTHER), /xcodebuild -jobs 6 build -scheme S/);
+	assert.doesNotMatch(classify("xcodebuild -jobs 12 build -scheme S", OTHER), /-jobs 6/);
+	assert.equal(classify("xcodebuild -list", OTHER), null);
+});
+
 test("LOCAL_TYPECHECK=1 runs the check, queued", () => {
 	assert.ok(queued("LOCAL_TYPECHECK=1 npm run typecheck"));
 	assert.ok(queued("LOCAL_TYPECHECK=1 npx tsc --noEmit"));

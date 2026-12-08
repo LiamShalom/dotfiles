@@ -14,7 +14,8 @@
 //    get -parallel-testing-enabled NO: the SideShift test scheme is marked
 //    parallelizable, so each run otherwise boots one simulator clone per
 //    worker ("Clone 1..5 of x-ads-202", 1.5-3 GB each). Runs that choose their
-//    own parallel-testing flags are left alone.
+//    own parallel-testing flags are left alone. Every build and test also gets
+//    -jobs 6 unless it sets -jobs itself.
 //  - Gradle (`./gradlew`) builds and tests queue with the other heavy jobs.
 //
 //  - A whole-repo type check in the SideShift monorepo is refused: PR CI runs
@@ -30,6 +31,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const VITEST_WORKERS = process.env.AGENT_VITEST_MAX_WORKERS || "4";
+// Build tasks per xcodebuild. Unset, each build runs one compiler per core (16+ swift-frontend),
+// and the xcode pool runs up to three builds at once (two slots and a pinned spare): 6 keeps
+// all three within this Mac's 18 cores.
+const XCODE_JOBS = process.env.AGENT_XCODE_JOBS || "6";
 const HEAVY_SCRIPTS = new Set(["build", "build:packages", "typecheck", "typecheck:tests", "typecheck:ts6", "lint", "test:firestore-writer-conformance"]);
 const VITEST_SCRIPTS = new Set(["test", "test:run", "test:coverage"]);
 const CI_TYPECHECK_SCRIPTS = new Set(["typecheck", "typecheck:tests", "typecheck:ts6"]);
@@ -203,6 +208,7 @@ function analyse(cmd, seg, cwd, hasCd) {
 		if (testing && !flag(/^-(parallel-testing-enabled|parallel-testing-worker-count|maximum-parallel-testing-workers)$/)) {
 			insert.push({ at: w[at].end, text: " -parallel-testing-enabled NO" });
 		}
+		if (!flag(/^-jobs$/)) insert.push({ at: w[at].end, text: ` -jobs ${XCODE_JOBS}` });
 		return { heavy: true, pool: "xcode", insert };
 	}
 

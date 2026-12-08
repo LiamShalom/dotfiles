@@ -5,6 +5,10 @@
 # told the operator ~195K live TikToks were missed, and sent Crawlzo a false bug report.
 # Repo code is not checked: lib/analytics.ts still names oEmbed for a different purpose.
 input=$(cat)
+# Runs on every Bash call in every session: exit before starting jq unless the raw input names tiktok.com.
+shopt -s nocasematch
+[[ $input == *tiktok.com* ]] || exit 0
+shopt -u nocasematch
 text=$(printf '%s' "$input" | jq -r '
   if .tool_name == "Bash" then .tool_input.command // ""
   elif (.tool_input.file_path // "") | test("/\\.claude/jobs/") then (.tool_input.content // .tool_input.new_string // "")

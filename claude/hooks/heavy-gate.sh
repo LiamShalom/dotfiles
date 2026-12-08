@@ -11,6 +11,9 @@
 #
 # Usage (settings): bash ~/.claude/hooks/heavy-gate.sh [--codex]
 input=$(cat)
+# Runs on every Bash call in every session: exit before starting jq unless the raw input names a tool
+# that some check below acts on (installs, dev servers, devices, tests, builds, type checks, e2e).
+[[ $input =~ npm|yarn|bun|next|run\ dev|vitest|tsc|eslint|xcodebuild|simctl|adb|emulator|agent-preflight|gradle|playwright|e2e ]] || exit 0
 cmd=$(jq -r '.tool_input.command | if type == "string" then . else empty end' <<<"$input" 2>/dev/null)
 [ -n "$cmd" ] || exit 0
 log="/tmp/agent-heavy-$(id -u)/hook.log"

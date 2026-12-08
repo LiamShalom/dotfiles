@@ -13,7 +13,11 @@
 # Only the parts of a command that run simctl, xcodebuild or board-browser.mjs are checked, so text
 # that mentions them (a note, a commit message) passes. A part that runs a script (bash/zsh/sh FILE)
 # is checked with the script's text, which is where a test script keeps its simulator id.
-cmd=$(jq -r '.tool_input.command // ""')
+input=$(cat)
+# Runs on every Bash call in every session: exit before starting jq unless the raw input could pass the
+# check below. In JSON a newline or tab after "sh" is written \n or \t, so those count as whitespace.
+[[ $input =~ simctl|xcodebuild|board-browser|sh([[:space:]]|\\[ntr]) ]] || exit 0
+cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
 printf '%s' "$cmd" | grep -Eq 'simctl|xcodebuild|board-browser|(^|[[:space:]])(ba|z)?sh[[:space:]]' || exit 0
 
 why='SideShift iOS is iPhone only: test, build for and show only iPhone simulators (or a real iPhone). This command targets an iPad simulator. For Picture in Picture (the floating guide card) use the iPhone simulator "SideShift iPhone 17 Pro (PiP)" (device type "iPhone 17 Pro PiP" in ~/Library/Developer/CoreSimulator/Profiles/DeviceTypes, a copy of the iPhone 17 Pro profile with PiPOverlay and PiPPinned on); stock iPhone simulators report it unsupported. Never move to an iPad.'

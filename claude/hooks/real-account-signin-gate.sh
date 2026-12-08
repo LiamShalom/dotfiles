@@ -11,6 +11,12 @@
 # 2. After such a mint, this session may not open a preview or local build: real identity +
 #    unmerged code is the incident. A lock file per session records it.
 input=$(cat)
+# The Bash check's cheap exit (below), run on the raw input before any jq: almost every Bash call
+# names no uid-shaped literal and no minting call, and this hook runs on every one in every session.
+if [[ ! $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] &&
+  [[ ! $input =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
+  exit 0
+fi
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""')
 sid=$(printf '%s' "$input" | jq -r '.session_id // "none"')
 lockdir="${REAL_ACCOUNT_LOCK_DIR:-$HOME/.cache/real-account-signin}"

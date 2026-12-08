@@ -12,7 +12,7 @@
 # Usage (settings): bash ~/.claude/hooks/review-merge-gate.sh
 input=$(cat)
 case "$input" in
-	*merge*) ;;
+	*[Mm]erge*) ;;
 	*) exit 0 ;;
 esac
 { IFS= read -r session; IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(jq -r '(.session_id // "unknown"), (.cwd // ""), (.tool_input.command // "" | tostring)' <<<"$input" 2>/dev/null)

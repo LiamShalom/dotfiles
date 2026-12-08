@@ -149,9 +149,13 @@ export function paneTabIds(file = join(HOME, "Library/Application Support/Sessio
 	}
 }
 
+// Throws when ps fails or times out. Under heavy load ps can take minutes (12-08: 7 min), and an
+// empty or cut-off list reads as "nothing uses any simulator", so the pass shut down simulators a
+// test was running in and forgot when each was last used.
 export function processes() {
 	const out = [];
-	for (const line of run("/bin/ps", ["-axww", "-o", "pid=,ppid=,rss=,etime=,command="]).split("\n")) {
+	const table = execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,rss=,etime=,command="], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 15000, stdio: ["ignore", "pipe", "ignore"] });
+	for (const line of table.split("\n")) {
 		const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
 		if (m) out.push({ pid: +m[1], ppid: +m[2], rssKB: +m[3], ageSec: etimeSeconds(m[4]), cmd: m[5] });
 	}
@@ -701,7 +705,19 @@ async function main() {
 		}
 	};
 
-	const procs = processes();
+	let procs;
+	try {
+		procs = processes();
+	} catch (err) {
+		// Skip the pass and keep the saved state: deciding without the process list stops things in use.
+		const line = `SKIP pass: the process list is unavailable (${err.code ?? err.signal ?? err.message}), so nothing was checked`;
+		if (dry) console.log(line);
+		else {
+			mkdirSync(dirname(LOG), { recursive: true });
+			appendFileSync(LOG, `${stamp()} ${line}\n`);
+		}
+		return;
+	}
 
 	for (const s of bootedSims(procs)) {
 		const st = (next.sims[s.udid] = { ...(state.sims?.[s.udid] ?? { firstSeen: now }) });

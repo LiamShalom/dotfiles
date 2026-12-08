@@ -9,8 +9,11 @@
 # It catches accidents, not intent: a script that prints op's output gets past any command-line
 # check. Each part of a chained command is judged on its own, so a redirect elsewhere in the
 # chain does not count.
-cmd=$(jq -r '.tool_input.command // ""')
-printf '%s' "$cmd" | grep -q 'op' || exit 0
+input=$(cat)
+# Runs on every Bash call in every session: exit before starting jq when the raw input has no "op".
+case "$input" in *op*) ;; *) exit 0 ;; esac
+cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
+[[ $cmd == *op* ]] || exit 0
 
 # A part starts with optional ( { ! then/do/else/xargs, variable settings and wrappers, then op
 # (or a path ending in /op) and any global flags before the subcommand.
