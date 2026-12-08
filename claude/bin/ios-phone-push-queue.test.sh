@@ -29,7 +29,7 @@ check "first push goes straight on the phone" '[ "$(delivered)" = a1 ] && [[ $ou
 out=$(push B b1)
 check "another chat's push is queued, not delivered" '[ "$(delivered)" = a1 ] && [[ $out == *QUEUED*"a1 build"*"Liam has not replied"* ]]'
 out=$(push A a2)
-check "the holder's own new build replaces its own at once" '[ "$(delivered)" = a1,a2 ]'
+check "the holder's own new build replaces its own at once" '[ "$(delivered)" = a1,a2 ] && [[ $out == *"a2 build"*"on the phone"* ]] && [ "$(jq -r .label "$T/w/hold.json")" = a2 ]'
 push C c1 >/dev/null
 push B b2 >/dev/null
 check "a chat's newer queued build keeps its place in the queue" '[ "$(ls "$T/w/queue" | wc -l | tr -d " ")" = 2 ] && "$BIN/ios-phone-push" --status | grep -A1 "Queued: 2" | grep -q "b2 build"'

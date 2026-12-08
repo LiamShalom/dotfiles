@@ -274,6 +274,8 @@ PY
 }
 
 with_field() { python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); m[sys.argv[2]]=sys.argv[3]; print(json.dumps(m))' "$@"; }
+# The owner is an object, not text: the queue reads its sessions.
+with_owner() { python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); m["owner"]=json.loads(sys.argv[2]); print(json.dumps(m))' "$@"; }
 
 # advance: when the phone is free (or held by the head's own chat), deliver the head of the queue,
 # then leave its chat a note and tell Liam. Sets $via and the build variables to the delivered build.
@@ -373,7 +375,7 @@ if [ "$(q mine "$W" "$me")" = yes ]; then
   # The build on the phone is this chat's own: replace it now.
   q drop "$W" "$me"
   deliver_app "$app"
-  q hold "$W" "$(with_field "$(with_field "$meta" via "$via")" owner "$me")"
+  q hold "$W" "$(with_owner "$(with_field "$meta" via "$via")" "$me")"
   echo "ios-phone-push: $label build $number is on the phone ($via)"
   exit 0
 fi
@@ -383,7 +385,7 @@ if [ "$(q field "$me" sessions)" = "[]" ]; then
   [ ! -f "$W/hold.json" ] && [ -z "$(ls "$W/queue" 2>/dev/null)" ] ||
     die "the phone holds another chat's build that Liam has not reviewed, and this run belongs to no Claude Code or Codex chat, so it cannot queue; run it from a chat ($(q status "$W" | head -1))"
   deliver_app "$app"
-  q hold "$W" "$(with_field "$(with_field "$meta" via "$via")" owner "$me")"
+  q hold "$W" "$(with_owner "$(with_field "$meta" via "$via")" "$me")"
   echo "ios-phone-push: $label build $number is on the phone ($via)"
   exit 0
 fi
