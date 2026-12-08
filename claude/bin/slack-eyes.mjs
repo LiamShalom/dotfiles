@@ -23,6 +23,7 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileS
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { channelKind } from './slack-channel-kind.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -1187,10 +1188,8 @@ export const autoSavable = (accounts) => { const ids = listOf(accounts); return 
 // Whether the channel is shared with another company (Slack Connect). Unknown counts as shared.
 export async function extShared(channel) {
   if (String(channel).startsWith('D')) return false
-  try {
-    const info = (await slack('conversations.info', { channel })).channel ?? {}
-    return Boolean(info.is_ext_shared || info.is_pending_ext_shared || info.is_shared)
-  } catch { return true }
+  // Shared also when a guest is in it: an outside party reads it either way.
+  return (await channelKind(channel)) !== 'team'
 }
 // What is wrong with the reply's accounts, or [] when nothing. The saved scope wins over the run's own.
 // `shared`: the channel is (or may be) shared with another company; "internal" does not hold there.
@@ -1346,8 +1345,9 @@ async function runJob(file) {
   // Why the account check held the reply at post time (a failed lookup on a new channel), kept for the hand-off.
   let accountsBlocked = null
   const shared = await extShared(job.hit.channel)
-  // A SideShift team channel is "internal": no account scope, whatever an earlier run saved.
-  if (!shared && !String(job.hit.channel).startsWith('D') && !scopeFor(job.hit.channel).saved?.includes('internal')) {
+  // A SideShift team channel with no scope yet is saved as "internal" (a saved scope stays as it is;
+  // the post-time check passes any team channel anyway).
+  if (!shared && !String(job.hit.channel).startsWith('D') && !scopeFor(job.hit.channel).saved) {
     rememberAccounts(job.hit.channel, ['internal'], ACCOUNTS_FILE, null)
     log('accounts_saved', { key: job.hit.key, channel: job.hit.channel, accounts: ['internal'] })
   }
