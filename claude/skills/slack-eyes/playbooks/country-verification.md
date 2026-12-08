@@ -34,6 +34,21 @@ verification". Brands never see the ID country; the creator sees it on `/verify-
 3. Whop still holds the foreign ID: the creator must reset and verify with a local ID (web `/verify-residence` →
    "Verify with another ID", iOS Profile → Wallet → Withdraw → ••• → Reset account).
 
+## Waiving the country for one creator (brand asks "approve her on our UK campaign")
+
+- Dashboard action `admin-tools/residence-exception:POST` `{contractId, action: grant, reason}` runs at once (no
+  approval card). The exception is stored per company + campaign + creator (`lib/api/creator-residence/exception.usecase.ts`),
+  and the apply, invite-sign and invite-link paths all honour it.
+- The action needs a contract. A **program invite link** (`/program-invite/<token>`, POST `/api/programs/invite/[token]`,
+  `lib/api/campaigns/tail/invite-token-post.usecase.ts` ~226) checks the country BEFORE it creates a contract and
+  answers 403 with the residence failure, so an unverified creator who opens the link never gets a contract and the app
+  loops back to "Verify country" (dealseek: eva, 12-08). A direct invite from the campaign does create a pending
+  contract: `inviteCountrySelection` (`lib/kyc/invite-country.ts`) blocks only a verified-elsewhere country. So ask the
+  brand to invite her directly, then grant on that contract. `setCampaignResidenceException` (campaign + creator, no
+  contract) exists but no route exposes it (12-08).
+- The brand's "email on file" can be a different account than the one holding the contract: search `persons.name`
+  and join `contracts` for the company.
+
 ## Reply
 
 "fixed, her country now shows <country> verified. she can accept the contract now", with no cause unless asked.
