@@ -1189,13 +1189,15 @@ export async function extShared(channel) {
   if (String(channel).startsWith('D')) return false
   try {
     const info = (await slack('conversations.info', { channel })).channel ?? {}
-    return Boolean(info.is_ext_shared || info.is_pending_ext_shared)
+    return Boolean(info.is_ext_shared || info.is_pending_ext_shared || info.is_shared)
   } catch { return true }
 }
 // What is wrong with the reply's accounts, or [] when nothing. The saved scope wins over the run's own.
 // `shared`: the channel is (or may be) shared with another company; "internal" does not hold there.
 export function accountProblems(out, channel, saved, shared = true, foreign = null) {
   if (!String(out?.reply ?? '').trim() || String(channel).startsWith('D')) return []
+  // A SideShift team channel (no other company in it) takes any account's data, whatever an earlier run saved.
+  if (!shared) return []
   if (saved === undefined) return ['the channel scope file cannot be read, so the reply cannot be checked: tell Liam']
   // "none": the channel's outside party has no SideShift company (a solo talent manager). Its replies state no account data.
   if (saved?.includes('none')) return listOf(out?.accounts?.used).map((id) => `the reply states data from account ${id}, but this channel has no SideShift company: drop it`)
@@ -1218,6 +1220,7 @@ This channel belongs to ${saved ? `account(s) ${saved.join(', ')} (saved scope)`
 export const accountsNote = (channel) => {
   if (String(channel).startsWith('D')) return ''
   const { saved = null } = scopeFor(channel)
+  if (saved?.includes('internal')) return '\n\nAccount scope: a SideShift team channel (no other company in it). Any account\'s data may be read and stated here; return `accounts.channel` ["internal"].'
   if (saved?.includes('none')) return '\n\nAccount scope: this channel\'s outside party has no SideShift company account (for example a solo talent manager). State only their own data (their user, the creators they manage), no company account\'s data; return `accounts.channel` ["none"] and `accounts.used` [].'
   return saved
     ? `\n\nAccount scope: this channel belongs to SideShift company account(s) ${saved.join(', ')}. Read and state only their data. Same-named accounts (another agency's, SideShift's managed one) are other customers: never post their campaigns, settings or creators here.`
@@ -1343,6 +1346,11 @@ async function runJob(file) {
   // Why the account check held the reply at post time (a failed lookup on a new channel), kept for the hand-off.
   let accountsBlocked = null
   const shared = await extShared(job.hit.channel)
+  // A SideShift team channel is "internal": no account scope, whatever an earlier run saved.
+  if (!shared && !String(job.hit.channel).startsWith('D') && !scopeFor(job.hit.channel).saved?.includes('internal')) {
+    rememberAccounts(job.hit.channel, ['internal'], ACCOUNTS_FILE, null)
+    log('accounts_saved', { key: job.hit.key, channel: job.hit.channel, accounts: ['internal'] })
+  }
   refreshForeign(job.hit.channel)
   for (;;) {
     // Everything up to now is known to the session (it reads the thread); later posts are new.
@@ -1472,7 +1480,7 @@ async function runJob(file) {
     let plan = !turn.raised && !turn.failure && !fresh.length && !ownHeld && turn.out && !raiseAsked(job) ? replyPlan(turn.out, job.hit.channel, scopeFor(job.hit.channel), shared) : null
     // A channel with no scope yet: save the run's one account with its same-named-account lookup, then
     // check the reply again against it. No lookup = nothing saved and the reply is held.
-    if (plan && !plan.blocked && !scopeFor(job.hit.channel).saved && !String(job.hit.channel).startsWith('D')) {
+    if (plan && !plan.blocked && shared && !scopeFor(job.hit.channel).saved && !String(job.hit.channel).startsWith('D')) {
       const one = autoSavable(turn.out.accounts?.channel)
       const foreign = one ? computeForeign(one[0]) : null
       if (one && foreign) {
@@ -1839,7 +1847,7 @@ async function runInterim(file) {
       return
     }
     // The notes it read may hold another same-named account's data: the text is checked, not trusted.
-    if (!String(job.hit.channel).startsWith('D')) {
+    if (!String(job.hit.channel).startsWith('D') && await extShared(job.hit.channel)) {
       const scope = scopeFor(job.hit.channel)
       const hits = scope.error ? [scope.error] : scope.saved?.some((a) => SPECIAL_SCOPES.includes(a)) ? [] : scope.saved && !scope.foreign ? ['no lookup of same-named accounts']
         : !scope.saved && await extShared(job.hit.channel) ? ['a shared channel with no saved account scope'] : foreignHits(reply, scope.foreign)

@@ -1281,3 +1281,10 @@ test('a legacy account moved onto current pricing passes; a non-legacy fix is no
   assert.deepEqual(rootFixGaps({ status: 'done', reply: 'fixed', summary: 'invite email bounced',
     root_fix: { why_possible: 'invite sender used a stale domain', durable_fix: 'merged #1 to send from the verified domain', same_state_accounts: 0, same_state_fixed: 0 } }), [])
 })
+
+test('product-bugs 12-08: a SideShift team channel takes any account\'s data, even with a wrongly saved scope', () => {
+  const reply = { reply: 'she already signed it, open app.sideshift.app/ad-authorization/4DuNqchVprvAoPa3AaHi', accounts: { channel: ['8OOo0f1J7dfkZG46uX3ZGOaw9xI3'], used: ['XK9CjXBVABY4PrUarNiVBMF2TL42'] } }
+  const foreign = { name: 'Supershift', names: [], others: [], terms: [] }
+  assert.deepEqual(accountProblems(reply, 'C09AYPYCXE3', ['8OOo0f1J7dfkZG46uX3ZGOaw9xI3'], false, foreign), [])
+  assert.match(accountProblems(reply, 'C09AYPYCXE3', ['8OOo0f1J7dfkZG46uX3ZGOaw9xI3'], true, foreign)[0], /not this channel's/)
+})

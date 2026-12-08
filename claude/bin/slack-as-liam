@@ -83,7 +83,17 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
       echo "slack-as-liam: give the channel by its ID (C…, G… or D…), not '$channel'." >&2
       exit 2
     fi
+    # A channel of SideShift's own workspace that no other company shares is a team channel: any
+    # account's data may go there, whatever scope an earlier run saved (product-bugs 12-08).
+    team_channel=""
     if [ "${channel#D}" = "$channel" ]; then
+      ttoken=$(security find-generic-password -s claude-slack-user-token -w 2>/dev/null || true)
+      tinfo=$( (cd "$HOME" && SLACK_USER_TOKEN="$ttoken" env -u SLACK_BOT_TOKEN slack api --skip-update conversations.info channel="$channel") 2>/dev/null | sed -n '/^{/,$p' || true)
+      if [ "$(jq -r 'if .ok == true and (.channel.is_ext_shared | not) and (.channel.is_pending_ext_shared | not) and (.channel.is_shared | not) then "team" else "shared" end' <<<"$tinfo" 2>/dev/null || true)" = team ]; then
+        team_channel=1
+      fi
+    fi
+    if [ "${channel#D}" = "$channel" ] && [ -z "$team_channel" ]; then
       scope_file="$HOME/.claude/state/slack-eyes-accounts.json"
       if [ -e "$scope_file" ] && ! jq -e 'type == "object"' "$scope_file" >/dev/null 2>&1; then
         echo "slack-as-liam: $scope_file cannot be read, so this post cannot be checked. Tell Liam." >&2
