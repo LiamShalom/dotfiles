@@ -116,6 +116,13 @@ Never fill the gap with a guess in the reply.
    Instagram links work the same way: `instagram.entry.ts` refuses any signed-in username other than the
    link's `handle` with `requested_account_mismatch`, and the page then asks for a new sign-in (it looks
    like a loop). Gloria (2026-11-17) was signed in to a different Instagram account than the link's.
+   **Second Instagram account by link** (mode mobile: extra instagram accounts won't connect, 12-07): links never
+   sent `force_reauth`, so a creator with one connected IG got signed in again as it (callback 4-5 s after
+   `oauth_start`, then `requested_account_mismatch`). Fixed in #14935: a link forces a fresh sign-in when its
+   handle is not one of the creator's connected accounts. Proof: PostHog web project 633691, `distinct_id` = creator
+   id, events `creator_social_oauth_oauth_*` with `properties.reason` (the dashboard log search misses these).
+   Which handle each try was for: decode `creator_social_oauth_states.signed_state` (base64url of the part before
+   the dot) → `audienceRequest.handle`; `consumed_at` stays null on a refused try too.
    **Instagram "Invalid Request … Invalid scope: …"** on `instagram.com/oauth/authorize/third_party/error`
    (2026-11-19, plutus): not our request. `creator_social_oauth_states.signed_state` (base64 JSON) shows what
    the start sent; a plain connect asks for basic, manage_insights, manage_comments, manage_messages. A
