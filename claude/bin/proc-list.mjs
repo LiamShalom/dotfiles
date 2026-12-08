@@ -48,12 +48,14 @@ export function parsePs(text) {
 
 // Throws when neither source answers in time. Never returns a short list: a cut-off list reads as
 // "that process is gone" to a caller that cleans up.
-export function listProcesses({ timeoutMs = 15000, helper = PROCS_HELPER, ps = process.env.PROC_LIST_PS || "/bin/ps" } = {}) {
-	const read = (file, args) => execFileSync(file, args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: timeoutMs, stdio: ["ignore", "pipe", "ignore"] });
+// The helper gets longer than ps: it does not hold the lock ps takes, so waiting on it slows no one,
+// and at peak load (12-08, load 600+) one read took 65 s.
+export function listProcesses({ timeoutMs = 15000, helperTimeoutMs = 60000, helper = PROCS_HELPER, ps = process.env.PROC_LIST_PS || "/bin/ps" } = {}) {
+	const read = (file, args, timeout = timeoutMs) => execFileSync(file, args, { encoding: "utf8", maxBuffer: 64 << 20, timeout, stdio: ["ignore", "pipe", "ignore"] });
 	let procs = null;
 	for (const file of helper === PROCS_HELPER ? [helper, OWN_HELPER] : [helper]) {
 		try {
-			procs = parseLong(read(file, ["--long"]));
+			procs = parseLong(read(file, ["--long"], Math.max(timeoutMs, helperTimeoutMs)));
 		} catch {
 			// missing, old or timed out: the next one, then ps
 		}
