@@ -1247,3 +1247,22 @@ test('a full fix, a question with nothing to fix, and a pending fact pass', () =
 test('needs_opus is not checked: the Opus run fills root_fix', () => {
   assert.deepEqual(rootFixGaps({ status: 'needs_opus' }), [])
 })
+
+test('security holds and unproven causes are not sent back for root_fix', () => {
+  for (const hold_reason of ['suspicious_request', 'cause_unproven'])
+    assert.deepEqual(rootFixGaps({ status: 'needs_liam', hold_reason, reply: 'x', root_fix: { why_possible: '', durable_fix: '', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+})
+
+test('a hold that names the long-term fix waiting on Liam passes; one that names none goes back', () => {
+  const rf = (durable_fix) => ({ why_possible: 'agency on retired per-client agency prices', durable_fix, same_state_accounts: 0, same_state_fixed: 0 })
+  assert.deepEqual(rootFixGaps({ status: 'needs_liam', hold_reason: 'only_liam_can', reply: '', root_fix: rf('needs liam: approve moving byNAME to current agency pricing') }), [])
+  assert.ok(rootFixGaps({ status: 'needs_liam', hold_reason: 'only_liam_can', reply: '', root_fix: rf('') }).length)
+})
+
+test('a reporter question for a needed fact may leave the cause pending', () => {
+  assert.deepEqual(rootFixGaps({ status: 'needs_reporter', reply: 'whats her email', root_fix: { why_possible: '', durable_fix: 'pending: her email', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+})
+
+test('a done with no reply (a thanks) is not sent back', () => {
+  assert.deepEqual(rootFixGaps({ status: 'done', reply: '', root_fix: { why_possible: '', durable_fix: '', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+})

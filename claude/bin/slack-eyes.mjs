@@ -96,7 +96,7 @@ export const resultSchema = (model) => JSON.stringify({
       description: 'The long-term fix, not the common workaround. Why the account could get into this state, what you changed so it cannot happen again, and how many other live accounts are in the same state',
       properties: {
         why_possible: { type: 'string', description: 'Why this account was in that state: a legacy or retired plan, an old setting or flow, a bug, a missing guard, two sources of truth. "not a problem: <why>" for a question, an FYI or the customer\'s own action' },
-        durable_fix: { type: 'string', description: 'What you changed so this account and every other one cannot hit it again: moved it onto the current plan or flow, the merged PR, the repair over every affected account. Not a workaround (moving a seat, a manual exception, a reply that explains the limit). "one-off: <why>" only when nothing deeper made it possible. "pending: <the fact you need>" only on needs_reporter, when the reporter must give a fact the investigation needs (not a choice between workarounds). Empty if not done yet' },
+        durable_fix: { type: 'string', description: 'What you changed so this account and every other one cannot hit it again: moved it onto the current plan or flow, the merged PR, the repair over every affected account. Not a workaround (moving a seat, a manual exception, a reply that explains the limit). "one-off: <why>" only when nothing deeper made it possible. "pending: <the fact you need>" only on needs_reporter, when the reporter must give a fact the investigation needs (not a choice between workarounds); why_possible may then be empty. "needs liam: <the step>" on needs_liam when the long-term fix itself waits on a held step. Empty if not done yet' },
         same_state_accounts: { type: 'integer', description: 'Other live (non-test) accounts in the same state, measured with a query this session. 0 when none' },
         same_state_fixed: { type: 'integer', description: 'How many of same_state_accounts you fixed in this job' },
       },
@@ -990,18 +990,24 @@ export const notAHoldPrompt = `You returned needs_liam without a hold_reason fro
 // retired per-client prices) got its billing link repaired, then a question about which client should
 // take the old plan's free seat, then "per-seat pricing is a commercial decision". The fix was to move
 // it onto current agency pricing; 4 other agencies with the same broken link were left unrepaired.
+// A security hold or an unproven cause has its own checks; a done with no reply (a thanks, an FYI) has
+// nothing to fix.
+const ROOT_FIX_EXEMPT_HOLDS = ['suspicious_request', 'cause_unproven']
 export function rootFixGaps(out) {
   if (!['done', 'needs_liam', 'needs_reporter'].includes(out?.status)) return []
+  if (out.status === 'needs_liam' && ROOT_FIX_EXEMPT_HOLDS.includes(out.hold_reason)) return []
+  if (out.status === 'done' && !String(out.reply ?? '').trim()) return []
   const rf = out?.root_fix
   if (!rf || typeof rf !== 'object') return ['root_fix is missing']
   const gaps = []
   const why = String(rf.why_possible ?? '').trim()
-  if (!why) gaps.push('why_possible is empty: say why the account could get into this state')
   const fix = String(rf.durable_fix ?? '').trim()
   // A question, an FYI or the customer's own action has nothing to fix. Asking the reporter for a fact
-  // the investigation needs may leave the fix pending; asking them to pick a workaround may not.
-  const nothingToFix = /^not a problem\b/i.test(why)
+  // the investigation needs may leave the cause and fix pending; asking them to pick a workaround may
+  // not. A hold may name the durable fix that waits on Liam ("needs liam: <step>").
   const pending = out.status === 'needs_reporter' && /^pending\b/i.test(fix)
+  if (!why && !pending) gaps.push('why_possible is empty: say why the account could get into this state')
+  const nothingToFix = /^not a problem\b/i.test(why)
   if (!fix && !nothingToFix) gaps.push('durable_fix is empty: nothing stops this account or others from hitting it again')
   const count = Number(rf.same_state_accounts)
   const fixed = Number(rf.same_state_fixed)
@@ -1012,7 +1018,7 @@ export function rootFixGaps(out) {
 export const rootFixPrompt = (gaps) => `Before this goes out: you fixed or explained the symptom, not why it was possible.
 ${gaps.map((g) => `- ${g}`).join('\n')}
 
-Find the state behind the problem and fix that. When the account is on a legacy or retired plan, price, setting or flow, move it onto the current one (for an agency on retired agency prices: current agency pricing) instead of working around the old one's limits (moving a free seat, a manual exception, explaining the limit, calling it a commercial decision). When it is a bug, the fix is the code change that stops the class of bug. Then measure every other live account in the same state with a query and fix them all in this job, with the same dry run and manifest as any repair. If no supported write path exists for the move, build it (quick-fix, under the slack-eyes merge rule) and use it; hold for Liam only for a held merge or a price change that costs the customer more. Then rewrite \`reply\` for the outcome and return the result again with root_fix filled in. "one-off: <why>" in durable_fix only when nothing deeper made it possible.`
+Find the state behind the problem and fix that. When the account is on a legacy or retired plan, price, setting or flow, move it onto the current one (for an agency on retired agency prices: current agency pricing) instead of working around the old one's limits (moving a free seat, a manual exception, explaining the limit, calling it a commercial decision). When it is a bug, the fix is the code change that stops the class of bug. Then measure every other live account in the same state with a query and fix them all in this job, with the same dry run and manifest as any repair. If no supported write path exists for the move, build it (quick-fix, under the slack-eyes merge rule) and use it. A step the hold rules keep for Liam still goes to him (needs_liam with its hold_reason), and so does a price change that costs the customer more: then put the long-term fix in durable_fix as "needs liam: <the step>", so he decides on it, not on the workaround. Then rewrite \`reply\` for the outcome and return the result again with root_fix filled in. "one-off: <why>" in durable_fix only when nothing deeper made it possible.`
 
 // An Opus cause_unproven is sent back once: on 11-16 a run named the symptom of a DB outage, held it
 // as unproven and asked Liam to check the console, while the alert channel and Query Insights held the
@@ -1366,6 +1372,8 @@ async function runJob(file) {
       if (wantsOpus(modelOf(job), out)) {
         log('to_opus', { key: job.hit.key, status: out.status, hold_reason: out.hold_reason, left: out.question })
         job = updateJob(file, { model: 'opus' })
+        // The Opus result gets its own long-term-fix check.
+        sent.delete('root_fix')
         next = opusPrompt(out, job.hit.kind)
       } else if (out?.status === 'needs_liam' && !HOLD_REASONS.includes(out.hold_reason) && !sent.has('hold')) {
         log('hold_refused', { key: job.hit.key, question: out.question })
