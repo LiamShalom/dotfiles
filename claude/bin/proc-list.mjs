@@ -6,8 +6,15 @@
 // Board ships a helper (native/procs.c) that reads each process on its own and skips that lock;
 // `procs --long` adds memory and start time. ps is the fallback when the helper is missing or old.
 import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const PROCS_HELPER = process.env.PROCS_HELPER || "/Applications/Session Board.app/Contents/Resources/procs";
+// A copy built from Session Board's main (`proc-list.mjs --build`), for while the installed board is
+// older than procs --long.
+export const OWN_HELPER = join(homedir(), ".cache", "proc-list", "procs");
 
 // `procs --long`: "pid ppid rss-kb start-epoch-seconds command". An old helper ignores --long and
 // prints "pid ppid command": its first line (launchd, pid 1) then has no 10-digit start time.
@@ -44,10 +51,13 @@ export function parsePs(text) {
 export function listProcesses({ timeoutMs = 15000, helper = PROCS_HELPER, ps = process.env.PROC_LIST_PS || "/bin/ps" } = {}) {
 	const read = (file, args) => execFileSync(file, args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: timeoutMs, stdio: ["ignore", "pipe", "ignore"] });
 	let procs = null;
-	try {
-		procs = parseLong(read(helper, ["--long"]));
-	} catch {
-		// missing, old or timed out: ps below
+	for (const file of helper === PROCS_HELPER ? [helper, OWN_HELPER] : [helper]) {
+		try {
+			procs = parseLong(read(file, ["--long"]));
+		} catch {
+			// missing, old or timed out: the next one, then ps
+		}
+		if (procs) break;
 	}
 	if (!procs) procs = parsePs(read(ps, ["-axww", "-o", "pid=,ppid=,rss=,etime=,command="]));
 	if (procs.length < 20) throw new Error(`the process list came back with ${procs.length} processes`);
@@ -58,4 +68,19 @@ export function listProcesses({ timeoutMs = 15000, helper = PROCS_HELPER, ps = p
 export function programName(cmd) {
 	const first = cmd.replace(/^\((.*)\)$/, "$1").split(" ")[0];
 	return first.slice(first.lastIndexOf("/") + 1);
+}
+
+// Builds OWN_HELPER from native/procs.c on Session Board's origin/main.
+export function buildHelper(repo = join(homedir(), "session-board")) {
+	const source = execFileSync("git", ["-C", repo, "show", "origin/main:native/procs.c"], { encoding: "utf8" });
+	const file = join(tmpdir(), `procs-${process.pid}.c`);
+	writeFileSync(file, source);
+	mkdirSync(join(homedir(), ".cache", "proc-list"), { recursive: true });
+	execFileSync("/usr/bin/xcrun", ["clang", "-O2", "-mmacosx-version-min=14.0", "-o", `${OWN_HELPER}.new`, file]);
+	renameSync(`${OWN_HELPER}.new`, OWN_HELPER);
+	return OWN_HELPER;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes("--build")) {
+	console.log(`built ${buildHelper()}`);
 }

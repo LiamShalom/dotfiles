@@ -130,6 +130,14 @@ else
 	echo "linked   ~/.codex/AGENTS.md -> ~/.claude/CLAUDE.md"
 fi
 
+# --- Lock-free process list --------------------------------------------------
+# perf-guard and agent-reaper read processes through Session Board's procs helper (ps hangs under
+# load). Build a copy from the board's source for when the installed board is older than --long.
+if [ -d "$HOME/session-board/.git" ]; then
+	node "$DOTFILES_DIR/claude/bin/proc-list.mjs" --build >/dev/null 2>&1 &&
+		echo "built    ~/.cache/proc-list/procs" || echo "FAILED   ~/.cache/proc-list/procs"
+fi
+
 # --- Scheduled maintenance (launchd) -----------------------------------------
 # launchd needs absolute paths, so the templates in launchd/ are rendered with
 # this $HOME. A job is reloaded only when its rendered file changed.
