@@ -400,11 +400,12 @@ the evidence. If anything is unverified, lead with that.
 - Merged: `**Status:** Done — verified · PR #123 <url> · merged: yes`.
 - Not merged: say which gate failed (large UI, large feature, CI, unverifiable step), give
   the preview URL and what to click to review, and end with the status line below. When
-  large UI is the only gate, first make a clickable local copy of the changed page
-  (captured with `~/.claude/bin/page-snapshot.mjs`, working buttons and states, preview
-  link inside; see the global CLAUDE.md UI-approval rule) and open it in Session Board's pane
-  with `node ~/session-board/scripts/board-browser.mjs <file.html> "<what to approve>"`,
-  so the operator can approve it at a glance. Any visible UI change, merged or not, also gets a
+  UI approval is the only gate, put it in Session Board's pane with
+  `node ~/session-board/scripts/board-browser.mjs <target> "<what to approve>"`, choosing the
+  target by size (global CLAUDE.md UI-approval rule): a small change gets a clickable local
+  copy with before/after (`~/.claude/bin/page-snapshot.mjs`, preview link inside); a larger
+  feature with UX (new screen, flow, modal) gets the Vercel preview itself, signed in on the
+  changed screen, not a rebuilt page. Any visible UI change, merged or not, also gets a
   before/after: screenshots of the changed spot on production or `main` and on the preview,
   same account and width, side by side in the pane (or in that page). **iOS change: the build on the operator's phone,
   not a simulator or screenshots.** Commit, run `~/.claude/bin/ios-phone-push` from the mobile

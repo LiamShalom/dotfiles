@@ -215,14 +215,20 @@ You may merge a PR on my behalf when **all** of these hold:
 If any condition fails, get the PR ready, tell me what is missing, and stop.
 
 **When my UI approval is the only thing left**, put the change in front of me before you
-stop, so I can approve it at a glance. Make it a local page: a clickable copy of the changed
-page whose buttons, tabs, modals and form states work. Capture the real page with
-`~/.claude/bin/page-snapshot.mjs [--as brand|creator] <preview-url> --out <file.html>` (signed
-in, every style and image inlined); never redraw it by hand. Then add the interactions with
-fixture state in inline JS. Put the Vercel preview link in it. Open it in Session Board's
-browser pane: `node ~/session-board/scripts/board-browser.mjs <file.html> "<what changed, what
-to look at>"`, and edit the same file each round (the pane reloads it). Your own verification
-still runs on the real preview. For an iOS change, send the build to my phone instead (see
+stop, so I can approve it at a glance. Pick the surface by size:
+
+- **Small UI change** (copy, spacing, one component or state): a local page. Capture the real
+  page with `~/.claude/bin/page-snapshot.mjs [--as brand|creator] <preview-url> --out
+  <file.html>` (signed in, every style and image inlined; never redraw it by hand), show
+  before and after, add any interactions with fixture state in inline JS, and put the Vercel
+  preview link in it. Edit the same file each round (the pane reloads it).
+- **Larger feature with UX** (a new screen, flow, modal or multi-step interaction): skip the
+  rebuilt page. Open the Vercel preview itself, signed in as the party who sees it
+  (`agent-signin.mjs`), on the changed screen, so I click through the real thing.
+
+Open either one in Session Board's browser pane: `node ~/session-board/scripts/board-browser.mjs
+<file.html | preview-url> "<what changed, what to look at>"`. Your own verification still runs
+on the real preview. For an iOS change, send the build to my phone instead (see
 "iOS changes: send the build to my phone"). In chat, say what I'm
 approving. A link or a screenshot path in chat alone is not enough. If the board is not
 running, open the page or file with `open` instead.
