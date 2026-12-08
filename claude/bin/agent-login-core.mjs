@@ -67,14 +67,16 @@ function createOp() {
   const token = keychainGet("agent-login-op-service-account", "token");
   if (!token) fail("1Password service-account token is missing or Keychain is locked; no interactive sign-in was attempted", 4);
   const env = { HOME: homedir(), TMPDIR: tmpdir(), PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
-    OP_SERVICE_ACCOUNT_TOKEN: token, OP_BIOMETRIC_UNLOCK_ENABLED: "false" };
+    OP_SERVICE_ACCOUNT_TOKEN: token, OP_BIOMETRIC_UNLOCK_ENABLED: "false",
+    // The shared `op daemon` cache can wedge (2026-12-08: up 22 h, every call hit the 30 s timeout).
+    OP_CACHE: "false" };
   // op ignores a template on stdin unless stdin is a FIFO, and Node gives it a socket, so a
   // template goes through an owner-only temp file that is removed right after the call.
   return (args, template) => {
     const dir = template ? mkdtempSync(join(tmpdir(), "agent-login-")) : null;
     if (dir) { writeFileSync(join(dir, "item.json"), template, { mode: 0o600 }); args = [...args, "--template", join(dir, "item.json")]; }
     let r;
-    try { r = spawnSync("op", args, { encoding: "utf8", env, timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }); }
+    try { r = spawnSync("op", ["--cache=false", ...args], { encoding: "utf8", env, timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }); }
     finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
     // CLI stderr can include item content. Never forward it to the agent transcript.
     if (r.status !== 0) fail(r.error?.code === "ETIMEDOUT" ? "1Password request timed out" : "1Password refused the service-account request");
