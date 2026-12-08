@@ -97,7 +97,7 @@ export const resultSchema = (model) => JSON.stringify({
       properties: {
         why_possible: { type: 'string', description: 'Why this account was in that state: a legacy or retired plan, an old setting or flow, a bug, a missing guard, two sources of truth. "not a problem: <why>" for a question, an FYI or the customer\'s own action' },
         durable_fix: { type: 'string', description: 'What you changed so this account and every other one cannot hit it again: moved it onto the current plan or flow, the merged PR, the repair over every affected account. Not a workaround (moving a seat, a manual exception, a reply that explains the limit). "one-off: <why>" only when nothing deeper made it possible. "pending: <the fact you need>" only on needs_reporter, when the reporter must give a fact the investigation needs (not a choice between workarounds); why_possible may then be empty. "needs liam: <the step>" on needs_liam when the long-term fix itself waits on a held step. Empty if not done yet' },
-        same_state_accounts: { type: 'integer', description: 'Other live (non-test) accounts in the same state, measured with a query this session. 0 when none' },
+        same_state_accounts: { type: 'integer', description: 'Other live (non-test) accounts in the same broken state (the same bug or bad data), measured with a query this session. Accounts that are only on a legacy plan do not count: move only the reporter\'s account onto current pricing. 0 when none' },
         same_state_fixed: { type: 'integer', description: 'How many of same_state_accounts you fixed in this job' },
       },
       required: ['why_possible', 'durable_fix', 'same_state_accounts', 'same_state_fixed'],
@@ -993,6 +993,8 @@ export const notAHoldPrompt = `You returned needs_liam without a hold_reason fro
 // A security hold or an unproven cause has its own checks; a done with no reply (a thanks, an FYI) has
 // nothing to fix.
 const ROOT_FIX_EXEMPT_HOLDS = ['suspicious_request', 'cause_unproven']
+const LEGACY_PLAN = /\b(legacy|retired|grandfathered|superseded|old (plan|pricing|prices?)|free seat|included client|free client)\b/i
+const MOVED_TO_CURRENT = /\b(current|new)\b[^.]{0,40}\b(pricing|plans?|prices?|catalog|tiers?)\b/i
 export function rootFixGaps(out) {
   if (!['done', 'needs_liam', 'needs_reporter'].includes(out?.status)) return []
   if (out.status === 'needs_liam' && ROOT_FIX_EXEMPT_HOLDS.includes(out.hold_reason)) return []
@@ -1009,6 +1011,10 @@ export function rootFixGaps(out) {
   if (!why && !pending) gaps.push('why_possible is empty: say why the account could get into this state')
   const nothingToFix = /^not a problem\b/i.test(why)
   if (!fix && !nothingToFix) gaps.push('durable_fix is empty: nothing stops this account or others from hitting it again')
+  // An account on an old plan is moved onto the current one, not worked around (byNAME, 12-08).
+  const said = [why, out.summary, out.reply, out.question].map((t) => String(t ?? '')).join(' ')
+  if (LEGACY_PLAN.test(said) && !nothingToFix && !MOVED_TO_CURRENT.test(fix))
+    gaps.push('the account is on a legacy or retired plan: durable_fix must move it onto current pricing (or name that move as "needs liam: ..."), not work around the old plan')
   const count = Number(rf.same_state_accounts)
   const fixed = Number(rf.same_state_fixed)
   if (!Number.isInteger(count) || count < 0) gaps.push('same_state_accounts is not measured')
@@ -1018,7 +1024,7 @@ export function rootFixGaps(out) {
 export const rootFixPrompt = (gaps) => `Before this goes out: you fixed or explained the symptom, not why it was possible.
 ${gaps.map((g) => `- ${g}`).join('\n')}
 
-Find the state behind the problem and fix that. When the account is on a legacy or retired plan, price, setting or flow, move it onto the current one (for an agency on retired agency prices: current agency pricing) instead of working around the old one's limits (moving a free seat, a manual exception, explaining the limit, calling it a commercial decision). When it is a bug, the fix is the code change that stops the class of bug. Then measure every other live account in the same state with a query and fix them all in this job, with the same dry run and manifest as any repair. If no supported write path exists for the move, build it (quick-fix, under the slack-eyes merge rule) and use it. A step the hold rules keep for Liam still goes to him (needs_liam with its hold_reason), and so does a price change that costs the customer more: then put the long-term fix in durable_fix as "needs liam: <the step>", so he decides on it, not on the workaround. Then rewrite \`reply\` for the outcome and return the result again with root_fix filled in. "one-off: <why>" in durable_fix only when nothing deeper made it possible.`
+Find the state behind the problem and fix that. When the account is on a legacy or retired plan, price, setting or flow, move it onto the current one (for an agency on retired agency prices: current agency pricing) instead of working around the old one's limits (moving a free seat, a manual exception, explaining the limit, calling it a commercial decision). Move only this account: other accounts that are just on old prices are not in the same state and stay as they are (Liam decides repricing). When it is a bug, the fix is the code change that stops the class of bug. Then measure every other live account in the same state with a query and fix them all in this job, with the same dry run and manifest as any repair. If no supported write path exists for the move, build it (quick-fix, under the slack-eyes merge rule) and use it. A step the hold rules keep for Liam still goes to him (needs_liam with its hold_reason), and so does a price change that costs the customer more: then put the long-term fix in durable_fix as "needs liam: <the step>", so he decides on it, not on the workaround. Then rewrite \`reply\` for the outcome and return the result again with root_fix filled in. "one-off: <why>" in durable_fix only when nothing deeper made it possible.`
 
 // An Opus cause_unproven is sent back once: on 11-16 a run named the symptom of a DB outage, held it
 // as unproven and asked Liam to check the console, while the alert channel and Query Insights held the

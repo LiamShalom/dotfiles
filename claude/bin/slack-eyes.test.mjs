@@ -1266,3 +1266,18 @@ test('a reporter question for a needed fact may leave the cause pending', () => 
 test('a done with no reply (a thanks) is not sent back', () => {
   assert.deepEqual(rootFixGaps({ status: 'done', reply: '', root_fix: { why_possible: '', durable_fix: '', same_state_accounts: 0, same_state_fixed: 0 } }), [])
 })
+
+test('byNAME 12-08 17:30 summary: a legacy plan worked around instead of moved goes back', () => {
+  const out = { status: 'needs_liam', hold_reason: 'only_liam_can', reply: '', question: 'can byNAME pay per seat and keep their plans on starter?',
+    summary: "Seve answered my question about the free seat. They ask whether they can pay per seat and keep their plans on starter. The free-seat move to Melius is still not done.",
+    root_fix: { why_possible: 'billing customer link pointed at a client', durable_fix: 'repaired the customer link, merged #15032', same_state_accounts: 0, same_state_fixed: 0 } }
+  assert.ok(rootFixGaps(out).some((g) => g.startsWith('the account is on a legacy or retired plan')))
+  assert.match(rootFixPrompt(rootFixGaps(out)), /Move only this account/)
+})
+
+test('a legacy account moved onto current pricing passes; a non-legacy fix is not asked about pricing', () => {
+  assert.deepEqual(rootFixGaps({ status: 'done', reply: 'done, youre on the new plan', summary: 'byNAME was on retired agency prices',
+    root_fix: { why_possible: 'agency on retired per-client agency prices', durable_fix: 'moved byNAME onto current agency pricing (platform + client tiers)', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+  assert.deepEqual(rootFixGaps({ status: 'done', reply: 'fixed', summary: 'invite email bounced',
+    root_fix: { why_possible: 'invite sender used a stale domain', durable_fix: 'merged #1 to send from the verified domain', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+})
