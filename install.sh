@@ -74,6 +74,8 @@ LINKS=(
 	"claude/bin/csm-eyes.mjs:.claude/bin/csm-eyes.mjs"
 	"claude/bin/loom-read.mjs:.claude/bin/loom-read"
 	"claude/bin/board-priority.mjs:.claude/bin/board-priority.mjs"
+	"claude/bin/perf-guard.mjs:.claude/bin/perf-guard.mjs"
+	"claude/bin/proc-list.mjs:.claude/bin/proc-list.mjs"
 	"claude/bin/pinned-sessions.mjs:.claude/bin/pinned-sessions.mjs"
 	"claude/bin/agent-chrome.sh:.claude/bin/agent-chrome.sh"
 	"claude/bin/agent-chrome-proxy.mjs:.claude/bin/agent-chrome-proxy.mjs"

@@ -95,8 +95,10 @@ test('a pass whose ps fails is skipped: no state written, one SKIP line logged',
   chmodSync(ps, 0o755)
   const src = readFileSync(fileURLToPath(new URL('./agent-reaper.mjs', import.meta.url)), 'utf8')
   const copy = join(dir, 'agent-reaper.mjs')
-  writeFileSync(copy, src.replace('execFileSync("/bin/ps"', `execFileSync(${JSON.stringify(ps)}`))
-  execFileSync(process.execPath, [copy], { env: { ...process.env, HOME: dir }, stdio: 'ignore', timeout: 60e3 })
+  writeFileSync(copy, src)
+  copyFileSync(fileURLToPath(new URL('./proc-list.mjs', import.meta.url)), join(dir, 'proc-list.mjs'))
+  // Neither the lock-free helper nor ps answers.
+  execFileSync(process.execPath, [copy], { env: { ...process.env, HOME: dir, PROCS_HELPER: ps, PROC_LIST_PS: ps }, stdio: 'ignore', timeout: 60e3 })
   assert.equal(existsSync(join(dir, '.cache/agent-reaper/state.json')), false)
   assert.match(readFileSync(join(dir, '.claude/logs/agent-reaper.log'), 'utf8'), /SKIP pass: the process list is unavailable/)
 })

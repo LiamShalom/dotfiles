@@ -34,7 +34,17 @@ bin="$root/target/release/recompact"
 version="$(basename "$root")"
 failed="$WORK/failed-$version-$stamp"
 
+# The status line runs the binary through this link instead of the plugin's launcher script, which
+# starts ~10 processes (sed, head, uname, readlink, dirname) on every refresh of every session.
+# On 2026-12-08 that launcher was the largest single source of new processes on the Mac.
+direct="$HOME/.claude/recompact/bin/recompact-direct"
+link_direct() {
+  [ "$(readlink "$direct" 2>/dev/null)" = "$bin" ] && return 0
+  mkdir -p "$(dirname "$direct")" && ln -sfn "$bin" "$direct.$$" && mv -f "$direct.$$" "$direct"
+}
+
 if [ "$mode" != "--force" ] && [ -x "$bin" ] && [ "$(cat "$bin.patch" 2>/dev/null)" = "$stamp" ]; then
+  link_direct
   exit 0
 fi
 
@@ -102,4 +112,5 @@ cp "$WORK/target/release/recompact" "$bin.new.$$"
 chmod +x "$bin.new.$$"
 mv -f "$bin.new.$$" "$bin"
 echo "$stamp" >"$bin.patch"
+link_direct
 echo "$(date '+%F %T') installed $bin"

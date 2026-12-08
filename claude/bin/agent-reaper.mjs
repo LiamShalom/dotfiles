@@ -59,6 +59,7 @@
 // Usage:  agent-reaper.mjs             act; actions go to ~/.claude/logs/agent-reaper.log
 //         agent-reaper.mjs --dry-run   print every decision, stop nothing
 import { execFileSync, spawnSync } from "node:child_process";
+import { listProcesses } from "./proc-list.mjs";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
@@ -131,14 +132,6 @@ function run(file, args, opts = {}) {
 	}
 }
 
-// [[dd-]hh:]mm:ss
-function etimeSeconds(s) {
-	const [days, rest] = s.includes("-") ? s.split("-") : ["0", s];
-	const p = rest.split(":").map(Number);
-	while (p.length < 3) p.unshift(0);
-	return Number(days) * 86400 + p[0] * 3600 + p[1] * 60 + p[2];
-}
-
 // The tabs in Session Board's pane (its saved pane.json), which the board closes itself.
 export function paneTabIds(file = join(HOME, "Library/Application Support/Session Board/pane.json")) {
 	try {
@@ -149,17 +142,12 @@ export function paneTabIds(file = join(HOME, "Library/Application Support/Sessio
 	}
 }
 
-// Throws when ps fails or times out. Under heavy load ps can take minutes (12-08: 7 min), and an
-// empty or cut-off list reads as "nothing uses any simulator", so the pass shut down simulators a
-// test was running in and forgot when each was last used.
+// Throws when the process list fails or times out. Under heavy load ps can take minutes (12-08:
+// 7 min), and an empty or cut-off list reads as "nothing uses any simulator", so the pass shut down
+// simulators a test was running in and forgot when each was last used. proc-list reads it without
+// the kernel lock ps waits on, so the pass still runs while the Mac is slow.
 export function processes() {
-	const out = [];
-	const table = execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,rss=,etime=,command="], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 15000, stdio: ["ignore", "pipe", "ignore"] });
-	for (const line of table.split("\n")) {
-		const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
-		if (m) out.push({ pid: +m[1], ppid: +m[2], rssKB: +m[3], ageSec: etimeSeconds(m[4]), cmd: m[5] });
-	}
-	return out;
+	return listProcesses();
 }
 
 const isAgent = (cmd) => /^(\S*\/)?(claude|codex)(\s|$)/.test(cmd) || /\/claude\/versions\/[^/\s]+(\s|$)/.test(cmd);

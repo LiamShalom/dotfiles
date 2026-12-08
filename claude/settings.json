@@ -156,7 +156,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "if [ -x \"$HOME/.claude/recompact/bin/recompact\" ]; then \"$HOME/.claude/recompact/bin/recompact\" statusline -- \"$HOME/.claude/statusline.sh\" || \"$HOME/.claude/statusline.sh\"; else \"$HOME/.claude/statusline.sh\"; fi",
+    "command": "if [ -x \"$HOME/.claude/recompact/bin/recompact-direct\" ]; then \"$HOME/.claude/recompact/bin/recompact-direct\" statusline -- \"$HOME/.claude/statusline.sh\" || \"$HOME/.claude/statusline.sh\"; elif [ -x \"$HOME/.claude/recompact/bin/recompact\" ]; then \"$HOME/.claude/recompact/bin/recompact\" statusline -- \"$HOME/.claude/statusline.sh\" || \"$HOME/.claude/statusline.sh\"; else \"$HOME/.claude/statusline.sh\"; fi",
     "refreshInterval": 10
   },
   "enabledPlugins": {
