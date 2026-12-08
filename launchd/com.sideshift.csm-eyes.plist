@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces __HOME__ and loads it. See claude/bin/csm-eyes.mjs.
+     Pause: touch ~/.claude/state/csm-eyes.PAUSED -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.sideshift.csm-eyes</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>node</string>
+		<string>__HOME__/.claude/bin/csm-eyes.mjs</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>__HOME__</string>
+	</dict>
+	<key>StartInterval</key>
+	<integer>30</integer>
+	<!-- Each job and voice build runs in a detached process; launchd must not kill it when the check exits. -->
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.claude/logs/csm-eyes.launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.claude/logs/csm-eyes.launchd.log</string>
+</dict>
+</plist>

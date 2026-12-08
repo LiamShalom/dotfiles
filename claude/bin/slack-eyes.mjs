@@ -159,13 +159,13 @@ async function slackCall(method, contentType, body) {
   }
 }
 
-const slack = (method, params) =>
+export const slack = (method, params) =>
   slackCall(method, 'application/x-www-form-urlencoded', new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])))
 
 // The Lists API takes nested arguments, so JSON.
 const slackJson = (method, body) => slackCall(method, 'application/json; charset=utf-8', JSON.stringify(body))
 
-const SIDESHIFT_TEAM = 'T0697U57YTY'
+export const SIDESHIFT_TEAM = 'T0697U57YTY'
 
 // Messages a person posted in the thread after `after` (a Slack ts): new context or an answer.
 // They resume a session that runs without permission prompts, so only people Liam trusts count:
