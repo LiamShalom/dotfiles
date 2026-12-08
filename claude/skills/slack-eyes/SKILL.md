@@ -173,6 +173,16 @@ Liam said "this looks like the old one".)
 A data repair on a real customer account: do the dry run and manifest
 (`investigate-slack-issue` `references/repair.md`), check the manifest, then run it.
 
+**Fix the state, not the symptom.** Ask why the account could get into this state. If it is on a
+legacy or retired plan, price, setting or flow, move it onto the current one; do not work around
+the old one's limits (moving a free seat, a manual exception, a reply that explains the limit, "a
+commercial decision"). Then count every other live account in the same state and fix them all in
+this job. No supported write path for the move: build it. The result's `root_fix` records this, and
+the watcher sends back a result that leaves it empty or leaves accounts unfixed. (2026-12-08,
+byNAME: an agency on retired per-client agency prices got a free-seat question, then "per-seat is a
+commercial decision", and 4 other agencies with the same broken billing link were left; Liam:
+"you shouldve just put on the new pricing".)
+
 ## 5. Reply as Liam
 
 Before you write, read the thread again. If Liam or someone else already answered after the

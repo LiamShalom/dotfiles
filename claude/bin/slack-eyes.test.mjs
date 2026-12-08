@@ -1211,3 +1211,39 @@ test('two jobs on one conversation never resume it at once', () => {
   // The job's own file read again is not "another job".
   assert.equal(sessionBusy(a, [{ ...a, status: 'running' }]), false)
 })
+
+import { rootFixGaps, rootFixPrompt } from './slack-eyes.mjs'
+
+test('root_fix is required in every result schema', () => {
+  for (const model of ['sonnet', 'opus']) assert.ok(JSON.parse(resultSchema(model)).required.includes('root_fix'))
+})
+
+test('byNAME 12-08: asking which client takes the legacy free seat is a workaround and goes back', () => {
+  // The real 06:56Z result: needs_reporter asking which client should get the old plan's free seat.
+  const out = { status: 'needs_reporter', reply: 'which client do you want the free seat on: setlog, public or melius?',
+    root_fix: { why_possible: 'agency billed on retired per-client agency prices', durable_fix: '', same_state_accounts: 4, same_state_fixed: 0 } }
+  const gaps = rootFixGaps(out)
+  assert.ok(gaps.some((g) => g.startsWith('durable_fix is empty')))
+  assert.ok(gaps.some((g) => g.includes('4 of 4')))
+  assert.match(rootFixPrompt(gaps), /current agency pricing/)
+})
+
+test('byNAME 12-08: a needs_liam that calls it a commercial decision and leaves 4 agencies unrepaired goes back', () => {
+  const out = { status: 'needs_liam', hold_reason: 'only_liam_can', reply: '',
+    root_fix: { why_possible: 'billing customer link pointed at a client', durable_fix: 'repaired byNAME link, merged #15032', same_state_accounts: 4, same_state_fixed: 0 } }
+  assert.deepEqual(rootFixGaps(out), ['4 of 4 other accounts in the same state are not fixed'])
+})
+
+test('a result without root_fix goes back', () => {
+  assert.deepEqual(rootFixGaps({ status: 'done', reply: 'fixed' }), ['root_fix is missing'])
+})
+
+test('a full fix, a question with nothing to fix, and a pending fact pass', () => {
+  assert.deepEqual(rootFixGaps({ status: 'done', root_fix: { why_possible: 'legacy plan', durable_fix: 'moved to current agency pricing; 4 others moved', same_state_accounts: 4, same_state_fixed: 4 } }), [])
+  assert.deepEqual(rootFixGaps({ status: 'done', root_fix: { why_possible: 'not a problem: a how-to question', durable_fix: '', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+  assert.deepEqual(rootFixGaps({ status: 'needs_reporter', root_fix: { why_possible: 'unknown until we know which creator', durable_fix: 'pending: her email', same_state_accounts: 0, same_state_fixed: 0 } }), [])
+})
+
+test('needs_opus is not checked: the Opus run fills root_fix', () => {
+  assert.deepEqual(rootFixGaps({ status: 'needs_opus' }), [])
+})
