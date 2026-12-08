@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import test from 'node:test'
-import { READER_MAX_S, SLOW_MS, WALKER_MAX_S, culprits, incidentPass, launchLatency, nextState, programs, starters } from './perf-guard.mjs'
+import { READER_MAX_S, SLOW_MS, WALKER_MAX_S, culprits, incidentPass, launchLatency, nextState, programs, starters, sweep } from './perf-guard.mjs'
 import { etimeSeconds, parseLong, parsePs, programName } from './proc-list.mjs'
 
 const proc = (pid, ppid, cmd, ageSec = 5) => ({ pid, ppid, rssKB: 1000, ageSec, cmd })
@@ -77,6 +77,19 @@ test('an incident pass stops a real runaway walker', async () => {
   const pass = await incidentPass(5000, { wait: async () => {}, list })
   assert.equal(pass.stopped.length, 1)
   assert.equal(await exited, 'SIGTERM')
+})
+
+test('a sweep outside an incident stops a real stuck ps and leaves young work alone', async () => {
+  const child = spawn('/bin/sleep', ['60'])
+  const young = spawn('/bin/sleep', ['60'])
+  const list = () => [proc(1, 0, 'launchd'), proc(child.pid, 1, '/bin/ps -axww', READER_MAX_S + 60), proc(young.pid, 1, '/bin/ps -axww', 10)]
+  const exited = new Promise((resolve) => child.on('exit', (_code, signal) => resolve(signal)))
+  assert.equal(sweep({ list }), 'swept 1: ps×1')
+  assert.equal(await exited, 'SIGTERM')
+  assert.equal(young.exitCode, null)
+  young.kill()
+  assert.equal(sweep({ list: () => [proc(1, 0, 'launchd')] }), null)
+  assert.equal(sweep({ list: () => { throw new Error('ETIMEDOUT') } }), null)
 })
 
 test('a process it cannot signal is reported as not stopped', async () => {

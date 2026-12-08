@@ -44,6 +44,8 @@ const LOG = join(LOGS, "perf-guard.log");
 const INCIDENTS = join(LOGS, "perf-incidents");
 const LOG_MAX = 2 * 1024 * 1024;
 const KEEP_INCIDENTS = 50;
+// Every 10 checks (5 min) stop stuck readers and walkers even when no incident is open.
+const SWEEP_EVERY = 10;
 
 const stamp = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace("T", " ");
 
@@ -132,6 +134,18 @@ function stop(p, list) {
 		}
 	}, 5000).unref();
 	return true;
+}
+
+// One stop pass outside an incident. Returns a log line, or null when nothing was stopped.
+export function sweep({ list = listProcesses, self = process.pid } = {}) {
+	let procs;
+	try {
+		procs = list();
+	} catch {
+		return null;
+	}
+	const stopped = culprits(procs, { self }).filter((p) => stop(p, list));
+	return stopped.length ? `swept ${stopped.length}: ${programs(stopped).map(([n, c]) => `${n}×${c}`).join(" ")}` : null;
 }
 
 function notify(title, text) {
@@ -225,6 +239,12 @@ async function forever() {
 			const pass = await incidentPass(ms);
 			const file = writeIncident(pass.text);
 			log(`incident ${pass.summary} → ${file}`);
+		}
+		// Stuck readers pile up below SLOW_MS too (12-08: 46 hung ps and 30 greps behind them at 450 ms
+		// per start; clearing them brought starts back to 5 ms), so sweep them outside incidents as well.
+		else if (checks % SWEEP_EVERY === 0) {
+			const swept = sweep();
+			if (swept) log(swept);
 		}
 		if (event === "close") {
 			const minutes = Math.round((Date.now() - state.openSince) / 60_000);
