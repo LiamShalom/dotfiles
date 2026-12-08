@@ -42,12 +42,20 @@ for (let i = 0; i < args.length; i++) {
 
 // Runs in the page: marks the visible username, password and one-time-code inputs.
 function markFields() {
-  const docs = [document];
-  for (const frame of document.querySelectorAll("iframe")) {
-    try {
-      if (frame.contentDocument) docs.push(frame.contentDocument);
-    } catch {}
-  }
+  // The page, same-origin iframes, and every open shadow root inside them (Reddit's sign-in fields live in shadow DOM).
+  const docs = [];
+  const addRoot = (root) => {
+    docs.push(root);
+    for (const el of root.querySelectorAll("*")) {
+      if (el.shadowRoot) addRoot(el.shadowRoot);
+      if (el.tagName === "IFRAME") {
+        try {
+          if (el.contentDocument) addRoot(el.contentDocument);
+        } catch {}
+      }
+    }
+  };
+  addRoot(document);
   for (const d of docs) for (const el of d.querySelectorAll("[data-agent-login]")) el.removeAttribute("data-agent-login");
   const shown = (el) => {
     const box = el.getBoundingClientRect();
@@ -60,7 +68,7 @@ function markFields() {
   const inputs = docs.flatMap((d) => [...d.querySelectorAll("input")]).filter((el) => !skip.has(el.type) && shown(el));
   const words = (el) => {
     const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
-      .map((id) => el.ownerDocument.getElementById(id)?.textContent);
+      .map((id) => (el.getRootNode().getElementById?.(id) || el.ownerDocument.getElementById(id))?.textContent);
     return [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.autocomplete,
       ...[...(el.labels || [])].map((label) => label.textContent), ...labelledBy].filter(Boolean).join(" ").toLowerCase();
   };
@@ -90,18 +98,30 @@ function markFields() {
 
 // Runs in the page: finds an input markFields marked.
 function findMarked(marker) {
-  const docs = [document, ...[...document.querySelectorAll("iframe")].map((frame) => {
-    try {
-      return frame.contentDocument;
-    } catch {
-      return null;
+  const search = (root) => {
+    const hit = root.querySelector(`[data-agent-login="${marker}"]`);
+    if (hit) return hit;
+    for (const el of root.querySelectorAll("*")) {
+      let inner = null;
+      if (el.shadowRoot) inner = search(el.shadowRoot);
+      if (!inner && el.tagName === "IFRAME") {
+        try {
+          if (el.contentDocument) inner = search(el.contentDocument);
+        } catch {}
+      }
+      if (inner) return inner;
     }
-  })].filter(Boolean);
-  return docs.map((d) => d.querySelector(`[data-agent-login="${marker}"]`)).find(Boolean) || null;
+    return null;
+  };
+  return search(document);
 }
 
 function unmark() {
-  for (const el of document.querySelectorAll("[data-agent-login]")) el.removeAttribute("data-agent-login");
+  const clear = (root) => {
+    for (const el of root.querySelectorAll("[data-agent-login]")) el.removeAttribute("data-agent-login");
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) clear(el.shadowRoot);
+  };
+  clear(document);
 }
 
 const base = spawnSync(`${homedir()}/.claude/bin/agent-chrome.sh`, { encoding: "utf8" }).stdout.trim() || "http://127.0.0.1:9222";
