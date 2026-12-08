@@ -88,3 +88,12 @@ the finish check bounced it. Prove a manager action from code or a real session 
   Do not say what the manager does inside the creator session until it is tested.
 - **Manager account request:** convert the user in place, then tell the teammate the person signs in as
   usual and the contract goes through the campaign invite link.
+
+- **Terms landed on the wrong managed creator** (dr melaxin: swapped creator contracts, 12-08). Brand invite
+  links are reusable (`programInvites/<token>`, `unlimitedUses: true`), so a manager can redeem one creator's
+  link for another profile. Trace it: each contract's `programInviteCreatedAt` equals the `createdAt` of the
+  link it came from (query `programInvites` where `programId ==`; terms are in `paymentStructure.perPostRate`
+  and `contractAnswers`, usage days in the `fmt…` answer that reads 60/90). Fix without a data write: the
+  manager opens the right link (`/campaign-invite/link/<token>`) and picks the right creator. A link created
+  later than the draft replaces an unsigned pending draft (`canReplaceInviteDraft`,
+  `lib/contracts/invite-contract-revision.ts`); the cancelled draft shows "Replaced by a newer campaign invite".
