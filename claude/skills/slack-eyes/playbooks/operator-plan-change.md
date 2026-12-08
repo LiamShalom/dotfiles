@@ -44,6 +44,18 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   and check that `hasActiveSubscription(id)` returns true. Nothing changes in Stripe. On platform billing
   (`agencyPlatformBilling`) `freeClientId` does not help: it covers a client only while a client item sits on
   the base sub. Proven 2026-11-30 (lynx: cloey free plan).
+- **"Upgrade failed: The agency billing account changed. Refresh before trying again."** on a client plan
+  change (`POST /api/switch-subscription` 409) means Firestore `customers/<agency cus>.user_id` names a client,
+  not the agency (`lib/billing/agency-billing-coordination.ts` compares it to the agency id). A client created
+  before #3528 (2026-08-31) could take the agency's customer, so the webhook also stamped
+  `subscriptions/<base sub>.user_id` with the client. Fix: `scripts/repair-shared-customer-links.ts --only=<agency>`
+  (dry run, then `--apply`); per-client agencies are repaired only when every sub names the agency and none is a
+  client seat price (#15032). Env that works from this Mac: `env -u STRIPE_SECRET_KEY
+  GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json
+  CLOUD_SQL_INSTANCE_CONNECTION_NAME=sideshift-d84ee:us-east4:sideshift-sql-east4 PG_USER=liam@sideshift.app
+  CLOUD_SQL_SERVICE_ACCOUNT_JSON= PG_ALLOW_PRODUCTION=1` (the `.env.local` ADC key file is revoked: "Invalid JWT
+  Signature"). Prove it with `withAgencyBillingCoordinationForCompany(client, <growth client price>, op)` where
+  `op` throws at once: it gets past the gate, and the lease is released (byname: client upgrade, 12-08).
 - **Features** are granted with `scripts/grant-feature.ts` (`PG_ALLOW_PRODUCTION=1`). Run it from an
   up-to-date checkout: an old copy lacks the SideChat → Workflows auto-grant (lead from an earlier run).
 
