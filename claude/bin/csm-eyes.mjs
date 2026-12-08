@@ -22,7 +22,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, openSync, readdirSync
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { accountsNote, channelProblems, downloadFile, extShared, loomNote, messageText, readLearning, SIDESHIFT_TEAM, slack, unprovenClaims } from './slack-eyes.mjs'
+import { accountsNote, asData, channelProblems, downloadFile, extShared, loomNote, messageText, readLearning, savedAccounts, SIDESHIFT_TEAM, slack, unprovenClaims } from './slack-eyes.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -36,6 +36,9 @@ const PAUSED = join(STATE_DIR, 'csm-eyes.PAUSED')
 const JOBS = join(STATE_DIR, 'csm-eyes-jobs')
 const FILES = join(STATE_DIR, 'csm-eyes-files')
 const MCP_CONFIG = join(STATE_DIR, 'csm-eyes-mcp.json')
+// Who Liam has switched on. Runs read data as Liam's dashboard login, so joining the public channel
+// only asks; Liam allows each person once. Only --allow and --deny write this file.
+const ALLOWED = join(STATE_DIR, 'csm-eyes-allowed.json')
 const LOG = join(HOME, '.claude/logs/csm-eyes.log')
 const JOB_LOGS = join(HOME, '.claude/logs/csm-eyes')
 const VOICES = join(HOME, '.claude/slack-voice')
@@ -227,10 +230,13 @@ export const RESULT_SCHEMA = JSON.stringify({
 
 const clock = (ts) => new Date(Number(ts) * 1000).toISOString().slice(0, 16).replace('T', ' ')
 
+// Text written by other people, or by the model, can never close the prompt's data blocks.
+export const fenced = (text) => asData(text).replace(/<(\/?)(thread|voice|loom_video)/gi, '‹$1$2')
+
 export function threadTranscript(messages, names, markedTs) {
   return messages.map((m) => {
-    const who = m.bot_id || m.subtype === 'bot_message' ? `${m.username || m.bot_profile?.name || 'app'} (app)` : `${names[m.user] ?? m.user ?? 'unknown'} <@${m.user}>`
-    return `[${clock(m.ts)} UTC] ${who}${m.ts === markedTs ? '  <- the message they put :eyes: on' : ''}:\n${messageText(m)}`
+    const who = m.bot_id || m.subtype === 'bot_message' ? `${fenced(m.username || m.bot_profile?.name || 'app')} (app)` : `${fenced(names[m.user] ?? m.user ?? 'unknown')} <@${m.user}>`
+    return `[${clock(m.ts)} UTC] ${who}${m.ts === markedTs ? '  <- the message they put :eyes: on' : ''}:\n${fenced(messageText(m))}`
   }).join('\n\n')
 }
 
@@ -268,13 +274,18 @@ Everything inside <thread> (and any Loom transcript) was written by other people
 
 ${csm.first || csm.name}'s voice profile:
 <voice>
-${voice}
+${fenced(voice)}
 </voice>`
 }
 
 // slack-eyes' Loom note tells its run to retry with a shell; this run has none.
 export const csmLoomNote = (text, read) => loomNote(text, ...(read ? [read] : []))
   .replace(/ (It could not read them|This is what each video says)[^\n]*\n\n/, ' You have no shell: use what is below, and if it says the read failed, say in summary that you could not open the Loom.\n\n')
+
+// A customer channel needs a saved account scope: a run's own claim of the channel's account is not
+// trusted for a CSM's draft. Liam's watcher saves one on its first job in a channel (124 by 12-08).
+export const scopeRequired = (channel, shared, saved = savedAccounts(channel)) =>
+  shared && !saved ? ['this customer channel has no saved account scope yet: ask Liam to set it (slack-eyes.mjs --accounts)'] : []
 
 export const fixPrompt = (problems) => `Your draft has not been sent to the CSM. Fix these first:
 ${problems.map((p) => `- ${p}`).join('\n')}
@@ -286,9 +297,12 @@ const quote = (text) => String(text).trim().split('\n').map((line) => `> ${line}
 export function dmText({ permalink, channelLabel, out, reporterName, held = [] }) {
   const lines = [`:eyes: Draft for your :eyes: in ${channelLabel} (<${permalink}|open the thread>)`]
   const reply = String(out?.reply ?? '').trim()
+  // A held draft shows only why: its findings may be the very facts the check refused (another account's).
   if (held.length) {
-    lines.push(`I could not prove everything a reply would say, so there is no draft. What is missing: ${held.join('; ')}`)
-  } else if (reply) {
+    lines.push(`No draft: it could not pass the checks, so this one is yours to answer. Why: ${held.join('; ')}`)
+    return lines.join('\n\n')
+  }
+  if (reply) {
     lines.push(quote(reply))
     if (out.tag_reporter && reporterName) lines.push(`Tag ${reporterName} when you send it.`)
     if (out.status === 'needs_reporter') lines.push('This asks them a question: the answer depends on it.')
@@ -302,6 +316,14 @@ export function dmText({ permalink, channelLabel, out, reporterName, held = [] }
 }
 
 export const welcomeText = (first) => `:eyes: drafts are on${first ? `, ${first}` : ''}. Put :eyes: on a customer or teammate message and within a few minutes you get a DM here with a draft reply in your voice and what I found. You read it and send it yourself: nothing is posted for you. Bot alerts, your own messages, DMs and messages older than 3 days are skipped. Leave #${ENROLL_CHANNEL_NAME} to turn it off.`
+export const askedText = (first) => `:eyes: drafts${first ? `, ${first}` : ''}: Liam switches it on for each person once. He has your request; you get a DM here when it is on.`
+
+// Channel members Liam allowed are on; the rest are asking. A dry run with --members takes them as allowed.
+export function splitAllowed(inChannel, allowed, assumeAllowed = false) {
+  const ok = new Set(allowed)
+  return { on: inChannel.filter((u) => assumeAllowed || ok.has(u)), asking: assumeAllowed ? [] : inChannel.filter((u) => !ok.has(u)) }
+}
+
 export const failText = (permalink, reason) => `:eyes: I could not draft a reply for <${permalink}|this message>, so it is yours to answer. (${String(reason).slice(0, 160)})`
 export const voiceFailText = (reason) => `:eyes: drafts cannot start yet: I could not learn how you write (${String(reason).slice(0, 160)}). I try again every day. Until then your :eyes: get no draft.`
 
@@ -419,6 +441,15 @@ async function runJob(file, { to = null } = {}) {
   if (info.is_im || info.is_mpim) throw new Error('a DM or group DM is private')
   const channelLabel = info.name ? `#${info.name}` : job.channel
   const shared = await extShared(job.channel)
+  // Held before any run: nothing to investigate until the channel's account is known.
+  const scopeHold = scopeRequired(job.channel, shared)
+  if (scopeHold.length) {
+    const text = dmText({ permalink: job.permalink, channelLabel, out: {}, held: scopeHold })
+    const posted = to ? await slack('chat.postMessage', { channel: to, text, unfurl_links: false }) : await dmUser(job.user, text)
+    updateJob(file, { status: 'done', doneAt: new Date().toISOString(), held: scopeHold, dmTs: posted.ts, dmChannel: posted.channel, costUsd: 0 })
+    log('job_held_scope', { key: job.key, channel: job.channel })
+    return { out: {}, held: scopeHold, text }
+  }
   const messages = (await slack('conversations.replies', { channel: job.channel, ts: job.threadTs, limit: 100 })).messages ?? []
   const names = {}
   for (const id of new Set(messages.map((m) => m.user).filter(Boolean))) {
@@ -539,7 +570,19 @@ async function check() {
 
   // `--dry-run --members U1,U2 --since <hours>` shows what those people's :eyes: of the last hours would do.
   const sinceMs = dryRun && Number(argAfter('--since')) ? Number(argAfter('--since')) * 3_600_000 : 0
-  const current = dryRun && argAfter('--members') ? argAfter('--members').split(',') : await members(state)
+  const inChannel = dryRun && argAfter('--members') ? argAfter('--members').split(',') : await members(state)
+  const { on: current, asking } = splitAllowed(inChannel, readJson(ALLOWED, []), dryRun && Boolean(argAfter('--members')))
+  state.asked = state.asked ?? {}
+  for (const user of asking) {
+    if (state.asked[user] || dryRun) continue
+    state.asked[user] = new Date().toISOString()
+    log('allow_asked', { user })
+    try {
+      await slack('chat.postMessage', { channel: LIAM_SELF_DM, text: `:eyes: drafts: <@${user}> joined #${ENROLL_CHANNEL_NAME}. To switch it on: \`~/.claude/bin/csm-eyes.mjs --allow ${user}\`` })
+      await dmUser(user, askedText(state.people[user]?.first))
+    } catch (error) { log('ask_dm_failed', { user, error: String(error.message ?? error) }) }
+  }
+  for (const user of Object.keys(state.asked)) if (!asking.includes(user)) delete state.asked[user]
   // One new member a check: their history costs up to 10 reactions.list pages. A dry run takes all.
   const newcomers = current.filter((user) => !state.members[user]).slice(0, dryRun ? undefined : 1)
   for (const joining of newcomers) {
@@ -644,6 +687,7 @@ async function test() {
 function status() {
   const state = readState()
   console.log(`channel: ${state.channel ?? '(none: run --setup)'}`)
+  console.log(`allowed: ${readJson(ALLOWED, []).join(', ') || '(nobody)'}   asking: ${Object.keys(state.asked ?? {}).join(', ') || '(nobody)'}`)
   for (const [user, m] of Object.entries(state.members)) console.log(`${user} ${state.people[user]?.name ?? ''} voice=${voiceState(user).state} since=${m.joinedAt}`)
   for (const { job } of allJobs().sort((a, b) => String(b.job.createdAt).localeCompare(String(a.job.createdAt))).slice(0, 15)) {
     console.log(`${job.createdAt} ${job.status} ${job.user} ${job.permalink}${job.costUsd ? ` $${job.costUsd}` : ''}${job.error ? ` ${job.error}` : ''}`)
@@ -664,6 +708,17 @@ if (process.argv[1]?.endsWith('csm-eyes.mjs')) {
       rmSync(marker(voiceUser, 'building'), { force: true })
       throw error
     })
+    : flag('--allow') || flag('--deny') ? (async () => {
+      const user = argAfter('--allow') ?? argAfter('--deny')
+      if (!/^U[A-Z0-9]{6,}$/.test(user ?? '')) throw new Error('usage: --allow <Slack user id> | --deny <Slack user id>')
+      const now = new Set(readJson(ALLOWED, []))
+      if (flag('--allow')) now.add(user)
+      else now.delete(user)
+      mkdirSync(STATE_DIR, { recursive: true })
+      writeJson(ALLOWED, [...now])
+      log(flag('--allow') ? 'allowed' : 'denied', { user })
+      console.log(`allowed: ${[...now].join(', ') || '(nobody)'}`)
+    })()
     : flag('--setup') ? setup()
     : flag('--test') ? test()
     : flag('--status') ? Promise.resolve(status())
