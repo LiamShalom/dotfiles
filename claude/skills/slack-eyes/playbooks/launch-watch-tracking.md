@@ -214,3 +214,10 @@ no Whop JSON error: Whop's own refusals carry `{"error":{"type":"forbidden","mes
 A refunds cursor "stuck" in `provider_state` is only the ceiling at the oldest watched pending payment, not a 403. #15017: a bare
 401/403 is a failed read, and refused stores of every provider are read again hourly and reconnect on a good read. Agents cannot
 decrypt store keys (no `META_TOKEN_ENCRYPTION_KEY` in Actions), so a store repair goes through the deployed cron.
+
+Products hub day 3 (12-08, "0 of 132 acted, connect-store CTA on empty Stores"): no defect. The run's `result.json` checked
+`commerce_sample_requests`: no real request was reviewed after day 0, and the first real offers came 12-07, so the 0 is real.
+`store_connected` by NY day (bq, `events_prod`, `COUNT(DISTINCT person_id)`) exists only from 11-22; weekdays 7-9, weekends 2-4,
+and the "since" window was a weekend (12-05/06: 4, 3; Mon 12-07: 8). The empty Stores view (`BrandCommercePanel`) already shows
+every provider with its own Connect/Add button (`EmptyProviderCard`), so the readout's CTA is a product call, not a fix. The
+"auth-code modal" replays carry no session id in the run dir; the test brand sees a sitewide "Turn on 2FA" prompt on Products.
