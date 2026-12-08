@@ -56,6 +56,19 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   CLOUD_SQL_SERVICE_ACCOUNT_JSON= PG_ALLOW_PRODUCTION=1` (the `.env.local` ADC key file is revoked: "Invalid JWT
   Signature"). Prove it with `withAgencyBillingCoordinationForCompany(client, <growth client price>, op)` where
   `op` throws at once: it gets past the gate, and the lease is released (byname: client upgrade, 12-08).
+- **"Comp the top plan" on an agency** = dashboard action `admin-tools/subscription-admin:POST` with
+  `create_complimentary_subscription_preview` then `_apply` (`policyKey` and `agencyTier` `scale`, `interval`
+  `monthly`, `expectedPriceCents` 0): Agency Scale base (`price_1UG1wOJSMO4si6D7kwdFyAel`, product
+  `sideshift_agency_202609_base_scale`), 100% off forever, includes one client. It is a money action, so each
+  batch needs Liam's approval. Send preview and apply in ONE batch: the apply's `confirmationKey` is sha256 of
+  `JSON.stringify({companyId, requestId, policyKey, agencyTier, interval, canonicalPriceId, canonicalProductId,
+  catalogAmountCents, currency, customerId, isAgency, separateAgencySubs})` in that key order
+  (`lib/api/subscription-admin/complimentary-subscription.usecase.ts` `previewOf`). 409 "Close the company's
+  open subscription checkout before granting a free plan." = the agency's own abandoned onboarding checkout:
+  `GET /v1/checkout/sessions?customer=<cus>&status=open`, then `POST .../<cs>/expire` with the rk key below.
+  The dashboard refuses the same request body for 30 min after a 409: change `requestId` (and the key).
+  Proof: Firestore `subscriptions/<sub>` active, `subscription_serve_states` family agency `entitled`
+  (revexpress: comp top plan, 12-08).
 - **Features** are granted with `scripts/grant-feature.ts` (`PG_ALLOW_PRODUCTION=1`). Run it from an
   up-to-date checkout: an old copy lacks the SideChat → Workflows auto-grant (lead from an earlier run).
 

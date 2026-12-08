@@ -30,7 +30,12 @@ export async function foreignTerms(companyId) {
   const db = app.firestore()
   const own = await db.doc(`users/${companyId}`).get()
   const name = own.get('name')
-  if (!own.exists || typeof name !== 'string' || !name.trim()) throw new Error(`users/${companyId} has no name`)
+  if (!own.exists) throw new Error(`users/${companyId} does not exist`)
+  // A company still unnamed after onboarding shares its name with no account, so nothing is foreign.
+  if (typeof name !== 'string' || !name.trim()) {
+    await app.delete()
+    return { companyId, name: '', others: [], terms: [], at: new Date().toISOString() }
+  }
   const same = await db.collection('users').where('name', '==', name).select('type').get()
   const others = same.docs.map((d) => d.id).filter((id) => id !== companyId)
   const namesOf = async (ids) => {
