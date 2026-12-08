@@ -1139,3 +1139,16 @@ test('--headless: after Liam moves a job to headless, an outside post resumes it
   const lowered = { ...boardJob(), ...lowerPlan(boardJob(), { id: 'b1', pid: 42, status: 'idle', sessionId: 's-new' }).fields }
   assert.equal(blocksHeadless(lowered, post), false)
 })
+
+test("the reporter's teammate answering reaches the session; a stranger does not", async () => {
+  const { ownThreadPeople } = await import('./slack-eyes.mjs')
+  const thread = [
+    { ts: '100.0', user: REPORTER, team: 'TBRAND', text: 'trials missing' },
+    { ts: '101.0', user: LIAM, bot_id: 'B1', text: 'whats the event id' },
+    { ts: '102.0', user: 'U0TEAMMATE1', team: 'TBRAND', text: 'ID 123' },
+    { ts: '103.0', user: 'U0OTHER0001', team: 'TOTHER', text: 'unrelated' },
+    { ts: '104.0', user: 'U0OTHER0002', team: 'TOTHER', text: `<@${LIAM}> custom conv 456` },
+  ]
+  const got = ownThreadPeople({ hit: { kind: 'eyes', author: REPORTER } }, thread, '101.0').map((m) => m.ts)
+  assert.deepEqual(got, ['102.0', '104.0'])
+})

@@ -171,10 +171,16 @@ const SIDESHIFT_TEAM = 'T0697U57YTY'
 // Liam, the reporter he put :eyes: on, and SideShift teammates. Anyone else in a shared channel
 // reaches the session only through Liam's own :eyes: on their message. Posts with a bot_id are the
 // automation's own (Liam's CLI app) or an app's.
-export function peopleAfter(messages, after, reporter) {
+// `withTeam`: also the reporter's own teammates and anyone who tags Liam. A colleague of the reporter
+// often answers the question the job asked (jigsaw 12-08: the reporter's teammate sent the id, and
+// the session never heard it).
+export function peopleAfter(messages, after, reporter, { withTeam = false } = {}) {
+  const team = (m) => m.user_team ?? m.team
+  const reporterTeam = withTeam && reporter ? team(messages.find((m) => m.user === reporter) ?? {}) : null
   return messages
     .filter((m) => Number(m.ts) > Number(after) && !m.bot_id && (!m.subtype || m.subtype === 'thread_broadcast') && /^[UW][A-Z0-9]+$/.test(m.user ?? '') && m.user !== 'USLACKBOT')
-    .filter((m) => m.user === LIAM || m.user === reporter || (m.user_team ?? m.team) === SIDESHIFT_TEAM)
+    .filter((m) => m.user === LIAM || m.user === reporter || team(m) === SIDESHIFT_TEAM ||
+      (withTeam && ((reporterTeam && team(m) === reporterTeam) || String(m.text ?? '').includes(`<@${LIAM}>`))))
     .map((m) => ({ user: m.user, ts: m.ts, text: messageText(m) }))
 }
 
@@ -252,7 +258,7 @@ export const blocksHeadless = (job, m) => Boolean(m.outside) && !job.outsideOk &
 // hears back from anyone there, as in an added thread; other jobs only from SideShift and the reporter.
 export const ownThreadPeople = (job, thread, after) => job.hit.kind === 'posted'
   ? peopleInThread(thread, after).map((m) => ({ ...m, channel: job.hit.channel, threadTs: job.hit.threadTs }))
-  : peopleAfter(thread, after, reporterOf(job.hit.author))
+  : peopleAfter(thread, after, reporterOf(job.hit.author), { withTeam: true })
 // The added threads after a poll: `read` has each polled thread's new seenTs (or `gone`). Threads
 // another process added meanwhile (`current`) are kept as they are.
 export function threadsAfterPoll(current, read) {
