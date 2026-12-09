@@ -28,3 +28,20 @@ page buttons "Review their changes / Share contract / Decline invite".
   `.codex/with-test-secrets`): `GET /api/agreements/<id>`, creator `POST .../proposals
   {baseVersionId, terms:{perPostRate}}`, brand `POST .../proposals/<versionId>/answer {action:'send', terms}`.
   Test contract used: `bqj4dQfp7oD2TOrTQcFH` (open-listing, Dev Testing Liam × test creator).
+
+## New contract on a live contract: creator's app says "This contract is already signed" (ngl: new contract shows already signed, 12-09)
+
+- A brand's "Send new contract" (raise a base, change terms) writes `agreement_versions` `origin new_agreement`,
+  `agreement_number 2`, `signed_at null`; the contract row and payouts keep the old terms until the creator signs
+  (`lib/api/agreements/send-draft.usecase.ts`). So "payouts still show 600" is expected until then.
+- iOS 2.30 (store build 651) never reads the agreement: it calls `GET /api/internal/creator/contracts/<id>/pending-details`
+  (400 on an active contract) and shows "This contract is already signed". iOS reads `GET /api/agreements/<id>` and
+  routes to the new contract only from 2.31 (`routeToNewContract`, mobile #469, build 653+). Proof: webapp logs for the
+  contract id show `pending-details` 400 and no `/api/agreements/<id>` from the creator; PostHog project 202481
+  `$app_version` 2.30.
+- Workaround until 2.31 is live: the creator signs on the web at `app.sideshift.app/contracts/<id>/agreement`
+  (25 agreement-2 signatures in the 14 days to 12-09). Check her view with a minted token: `GET /api/agreements/<id>`
+  → `stagedAgreement true, turn creator`. 12-09: 77 contracts had an open agreement 2+.
+- App Store state (read-only) from the Mac Studio: ES256 JWT with `~/testflight/secrets` there, run over
+  `ssh -i ~/.config/sideshift-pool/macbook_ed25519 -o UserKnownHostsFile=~/.config/sideshift-pool/known_hosts`
+  with `PATH=/opt/homebrew/bin:$PATH` (12-09: 2.31 WAITING_FOR_REVIEW, build 654).
