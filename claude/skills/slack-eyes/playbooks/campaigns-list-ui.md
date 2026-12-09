@@ -121,3 +121,8 @@ select-all. Run `git log origin/main` on both files first: a fix built on the ol
 - Not reproduced: one line saying you cannot get it to happen and asking for the clip file. Do not
   give a cause.
 - Pin question: pins are per device and per browser (localStorage), not shared with teammates.
+
+## Video Reviews player restarts at 0:00 (fixed 12-08, #15185)
+
+- Cause: every queue fetch signs each video URL again (`lib/api/video-submissions/mapper.ts`, 1h GCS V4 URL), and the player took every new URL as a new video. Any background refetch (a save, a verdict, tags, the pay-on-approval 15s poll) restarted a playing video.
+- `components/video-reviews/player/use-stable-media-url.ts` now keeps the playing URL while it points at the same object and has more than 10 min left. If it comes back after #15185, check that hook first, not the logs: the logs cannot tie a refetch to one brand.
