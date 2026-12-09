@@ -221,3 +221,11 @@ Products hub day 3 (12-08, "0 of 132 acted, connect-store CTA on empty Stores"):
 and the "since" window was a weekend (12-05/06: 4, 3; Mon 12-07: 8). The empty Stores view (`BrandCommercePanel`) already shows
 every provider with its own Connect/Add button (`EmptyProviderCard`), so the readout's CTA is a product call, not a fix. The
 "auth-code modal" replays carry no session id in the run dir; the test brand sees a sitewide "Turn on 2FA" prompt on Products.
+
+Creators-page move (12-08, "guardrail broken 40%"): the guardrail summed `moved_count`/`failed_count` per click, so a
+refusal plus its "Move anyway" retry scored a failure and a success, and every recorded refusal was a deliberate server
+check (campaign window, payout start date). Liam picked "count per creator". #15240 adds `moved_contract_ids` /
+`failed_contract_ids` to `creator_move_finished` and the watch dedups by contract (`LOGICAL_OR(moved)`), counting only
+events that carry the ids. `events_prod.properties` is JSON: `JSON_VALUE_ARRAY` works; test a check's logic with a
+`JSON "..."` literal CTE in `bq query`. A "watch only" CI test job plans tests and does not run them: run the file on the
+Studio (`HEAVY_REMOTE_FORCE=1 heavy npx vitest run <file>` from a sparse worktree holding package.json + lockfile).
