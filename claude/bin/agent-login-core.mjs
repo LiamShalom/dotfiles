@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { findEmailCode, keychainGet } from "./agent-mail.mjs";
 import { findTextCode } from "./agent-sms.mjs";
 
@@ -26,6 +27,8 @@ const isSideshiftPreview = (host) => SIDESHIFT_PREVIEW.test(host)
 
 // Staff dashboard uses SideShift mail on its exact production alias.
 export const dashboardMailHost = host => host === "sideshifters.vercel.app" ? "app.sideshift.app" : null;
+
+const DISCLAIM_EXEC = fileURLToPath(new URL("./disclaim-exec", import.meta.url));
 
 const normalHost = (host) => host.toLowerCase().replace(/\.$/, "");
 
@@ -76,7 +79,9 @@ function createOp() {
     const dir = template ? mkdtempSync(join(tmpdir(), "agent-login-")) : null;
     if (dir) { writeFileSync(join(dir, "item.json"), template, { mode: 0o600 }); args = [...args, "--template", join(dir, "item.json")]; }
     let r;
-    try { r = spawnSync("op", ["--cache=false", ...args], { encoding: "utf8", env, timeout: 90_000, maxBuffer: 64 * 1024 * 1024 }); }
+    // Run op as its own responsible process: as a child of ad-hoc-signed Homebrew node, every call
+    // raised a "node would like to access data from other apps" prompt that macOS never remembers.
+    try { r = spawnSync(DISCLAIM_EXEC, ["op", "--cache=false", ...args], { encoding: "utf8", env, timeout: 90_000, maxBuffer: 64 * 1024 * 1024 }); }
     finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
     // CLI stderr can include item content. Never forward it to the agent transcript.
     if (r.status !== 0) fail(r.error?.code === "ETIMEDOUT" ? "1Password request timed out" : "1Password refused the service-account request");
