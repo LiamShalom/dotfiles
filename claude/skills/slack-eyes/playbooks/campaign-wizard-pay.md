@@ -91,3 +91,17 @@ whose label disagrees with the campaign on the read replica: `jobs j join campai
 Actions workflow "Backfill job campaign sync" (main only) with `only=payFrequency`, dry run first; the
 plan artifact is the rollback (`--restore`). iOS/Android main pay line shows "$300/15 days"; their pay
 detail Frequency row needed mobile #527 (substring match turned "Per 15 Days" into "Per day").
+
+## "I changed the pay model but it still shows the old one" (afina, 12-09, #15355)
+
+- Edit mode keeps nothing until **Save changes** on Review; closing (X) or reloading dropped the edit with no
+  prompt until #15355 (leave confirm + browser prompt when the save payload would differ).
+- Prove whether a save happened: `logs_search_webapp` route `/api/programs/<id>` over the window. Opening the
+  editor is only GETs (`edit-data`, `health`, `contracts`...); a save is `PUT /api/programs/<id>`. No PUT and no
+  4xx/5xx with the campaign id = nothing was saved.
+- `campaigns.updated_at` is not a pay edit when it equals `first_payout_at` (the first payout stamps the row).
+  `campaigns.last_modified_by` is the last WIZARD writer and can be weeks old; an `invite_<hash>` uid is a team
+  member who joined by invite (`team-invite-claim.ts`), so look it up with `find_account`.
+- No pay history exists: `ad_performance_configuration_history` is null and `terms_versions.terms` carries no
+  `adPerformance`. Read the stored mode from `campaigns.payment_structure->'adPerformance'`, the job's
+  `residual->'adPerformance'`, and every contract's `payment_structure->'adPerformance'` together.
