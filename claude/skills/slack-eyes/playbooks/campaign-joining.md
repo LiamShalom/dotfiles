@@ -64,10 +64,17 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   campaign set deletes the pin, regenerates the PDF and asks the creator to accept the update. The stored
   `postFrequency` may change to the `postsByPlatform` total; the effective value was already that total
   (`agreement_versions.terms`), so pay does not change.
-- **A brand cannot write handles on a `pending` contract**; only active, expired and completed ones
-  (`lib/api/campaigns/creators-handles/joined-contracts.ts`). Liam kept this on 2026-11-17: the
-  creator connects every account. A creator who cannot connect is a connect bug, not a reason for a
-  brand bypass.
+- **Brand handle adds (Edit handles) and their target** (`resolveHandleAddTargets`,
+  `lib/api/campaigns/creators-handles/joined-contracts.ts`): since #11893 a brand add on a SIGNED held
+  contract (`brandMayAddHandlesWhilePending`, e.g. `pending`/`accounts` with `inviteAccepted`) is filed and
+  approved as a handle request. Unsigned invites and applications awaiting Accept are refused.
+- **"Saved a handle but the panel still says No handles yet"** (soundmap: can't add handles, 12-09): the
+  creator was removed (contract `expired`, "Creator removed - posts kept for payouts") and signed again.
+  Before #15304 the add preferred any joined contract, so it wrote to the EXPIRED one; the editor shows only
+  live/pending contracts' handles (`lib/handles/campaign-handle-rows.ts`). Proof: Firestore
+  `contractsv2/<old id>.socialProfiles` holds the new handle with a fresh `lastActiveAt`, and the new contract has
+  no `handle_requests` row. Repair: `deleteHandle` then `addHandle` as the brand member in a tmp script
+  (`~/Documents/cs/sideshift/ops-manifests/soundmap-handles-1209/`).
 - **Skip a platform for one creator:** the creator row menu shows Customize on a held contract
   (`isEditableContract`, `lib/contracts/contract-lifecycle.ts`). The sheet "Customize for <name>" has
   "Campaign terms" and "Contract". On Campaign terms, go past Pay, then untick the platform on
@@ -163,7 +170,7 @@ while `main` said 2.39). `~/sideshift-mobile`'s working tree can be months old: 
 | What they report | Cause | Proof |
 | --- | --- | --- |
 | "Adding accounts", creator says all is done | A required platform has no live profile | Check 2 against the required list in check 1 |
-| Brand cannot add or edit a held creator's handles | `pending` contracts refuse brand writes, by design | Check 1: `pending` and `accounts` |
+| Brand cannot add or edit a held creator's handles | Edits on `pending` are refused by design; adds on a signed held contract work (#11893); an add that "does nothing" went to an older ended contract (fixed #15304) | Check 1 for every contract of the creator on the campaign, then `socialProfiles` of the ended one |
 | Applicant row shows no handle | Sign at apply; accounts come after Accept | Check 5: row with `contract_signed_at` set |
 | Creator who was "not hired" has handles | A team member pressed Accept | Check 5 status `Accepted`; check 3 `reviewed_by` |
 | Removed handle still tracked, "already on this campaign" | Approved removal not applied (before #10602), or a re-add | Check 4 |
