@@ -135,6 +135,12 @@ you made — not a transcript of the code.
   instead: a dash for a missing value, a clear label ("Impressions", "Spend · 7D"), or a short
   tooltip on the label if a definition is truly needed. Error and empty states are fine; a
   permanent caveat is not. If you believe a caveat must be visible, ask me first.
+- **What users did on the web app or the servers from 2026-12-07 on is in BigQuery, not PostHog.**
+  Since then PostHog's web project (633691) gets only errors, `$identify` and sign-in events, and
+  the PostHog MCP answers anything else near empty with no error. Read
+  `sideshift-d84ee.product_analytics.events_prod` with the monorepo's `product-analytics` skill
+  (`node scripts/bq-q.mjs`). PostHog still holds older days, errors, sign-ins, recordings, the iOS
+  and Android apps (project 202481) and the marketing site.
 - **Finish the job.** When something is cheap for you and expensive for me, err toward thorough.
   A half-finished implementation, doc, or analysis is worse than none — never stop partway and
   hand me the remainder as an exercise.
