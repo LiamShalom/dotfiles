@@ -41,7 +41,9 @@ page buttons "Review their changes / Share contract / Decline invite".
   `$app_version` 2.30.
 - Workaround until 2.31 is live: the creator signs on the web at `app.sideshift.app/contracts/<id>/agreement`
   (25 agreement-2 signatures in the 14 days to 12-09). Check her view with a minted token: `GET /api/agreements/<id>`
-  → `stagedAgreement true, turn creator`. 12-09: 77 contracts had an open agreement 2+.
+  → `stagedAgreement true, turn creator`. 12-09: 77 open agreement 2+ (63 on active contracts, 56 creators; 14 on
+  expired/cancelled ones). 47 of the 56 opened the app in 14 days on iOS 2.30 (PostHog 202481 `Application Opened`),
+  so every iOS creator is in this state until 2.31 ships. Android has no new-contract screen at all (no port issue).
 - App Store state (read-only) from the Mac Studio: ES256 JWT with `~/testflight/secrets` there, run over
   `ssh -i ~/.config/sideshift-pool/macbook_ed25519 -o UserKnownHostsFile=~/.config/sideshift-pool/known_hosts`
   with `PATH=/opt/homebrew/bin:$PATH` (12-09: 2.31 WAITING_FOR_REVIEW, build 654).
