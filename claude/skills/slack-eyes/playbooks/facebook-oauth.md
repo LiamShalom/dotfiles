@@ -223,7 +223,15 @@ Never fill the gap with a guess in the reply.
    CONTRACT_ID=<id>,PLATFORM=facebook,HANDLE=<fb id>,COMPANY_ID=<company> --async`. About 10 min later the flag was
    null and the missing reels were in `contract_posts`. A creator re-adding the same handle does not clear it.
 
-8. **Logs older than ~3 days** (Vercel refuses them): PostHog `call execute-sql` on `events` where
+8. **Who disconnected a grant** (`creator_social_oauth_grants.status='disconnected'`, creator says "I never
+   disconnected"): read BigQuery first, not PostHog. Since 12-03 every server event lands in
+   `sideshift-d84ee.product_analytics.events` (events gateway; partition filter on `timestamp` required), while PostHog
+   got no `posthog-node` event after 2026-12-07 00:02Z. `bq query` on `distinct_id = <creator id>` around
+   `status_changed_at`: `creator_social_oauth_oauth_disconnect` carries `app_build` (651 = iOS 2.30) and
+   `details.oauthAccountId`. Only a Disconnect tap sends it (iOS: Connected accounts menu, under "Replace account",
+   no confirmation; web /account). melaxin: facebook posts not tracking (12-09): twice a `client_popup_closed`
+   (`canceledLogin`) came 4 s before the disconnect. 5 days of 2.30 had 124 IG / 32 FB / 27 TikTok such pairs.
+9. **Logs older than ~3 days** (Vercel refuses them): PostHog `call execute-sql` on `events` where
    `distinct_id` = creator id and `event like 'creator_social_oauth%'`. `oauth_account_discovery` details
    give `pageCount`; `oauth_permissions` give `pageTargetCount`. Both 0 on every try = the Facebook login
    shares no Page at all, which is what "she has no option to select" means on Meta's screen (plutus:
