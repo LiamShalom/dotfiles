@@ -79,3 +79,15 @@ only". Since #14695, flipping the switch writes every copy (components/campaigns
 Check a campaign: compare top-level `singleBonusPerPost` with each `platformPayments.*.singleBonusPerPost`
 on the read replica. Per-creator contracts with their own `platformPayments` still do not follow the
 switch (pre-existing, not fixed).
+
+## Job listing shows the wrong pay period ("$300/month" for a 15-day retainer) (404 archive, 12-08, #15222)
+
+A campaign save rebuilds the job's `payFrequency` from the campaign cycle (`buildMarketplaceJobPayload`,
+components/campaigns/wizard/marketplace-job-payload.ts). Since #15222 one helper names the cycle:
+`payCycleUnit` (lib/payments/payout-cadence.ts) gives week / 2 weeks / month only for exactly 7 / 14 / 30
+days (0 and -1 are month, several paydays are "payday"); any other cycle is "Per N Days". Find listings
+whose label disagrees with the campaign on the read replica: `jobs j join campaigns c on c.id=j.program_id`,
+`c.payment_structure->>'paymentSchedule'` not in (0,-1,7,14,30), `j.pay_frequency like 'Per %'`. Repair:
+Actions workflow "Backfill job campaign sync" (main only) with `only=payFrequency`, dry run first; the
+plan artifact is the rollback (`--restore`). iOS/Android main pay line shows "$300/15 days"; their pay
+detail Frequency row needed mobile #527 (substring match turned "Per 15 Days" into "Per day").
