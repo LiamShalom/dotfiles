@@ -287,11 +287,15 @@ async function pass() {
     if (row.ageS < MIN_AGE_S) continue
     // Keyed with the flag: a job demoted before it took a heavy slot must still be promoted.
     if (moved.get(row.pid) === `${flag} ${row.args}`) continue
-    // A process that ended in between, or another user's (the list holds every user's), fails here:
-    // it is remembered all the same, so it is not tried again every pass.
-    const ok = await run('/usr/sbin/taskpolicy', [flag, '-p', String(row.pid)], { timeout: CALL_TIMEOUT_MS }).then(() => true, () => false)
-    moved.set(row.pid, `${flag} ${row.args}`)
-    if (!ok) continue
+    // Another user's process (the list holds every user's) is refused with "not permitted": it is
+    // remembered, so it is not tried every pass. Any other failure (a timeout on a loaded Mac, a
+    // process that ended) is tried again next pass.
+    const result = await run('/usr/sbin/taskpolicy', [flag, '-p', String(row.pid)], { timeout: CALL_TIMEOUT_MS }).then(
+      () => 'ok',
+      (error) => (/not permitted/i.test(String(error?.stderr ?? '')) ? 'refused' : 'failed'),
+    )
+    if (result !== 'failed') moved.set(row.pid, `${flag} ${row.args}`)
+    if (result !== 'ok') continue
     list.push(row.name)
   }
   const summary = (names) => {

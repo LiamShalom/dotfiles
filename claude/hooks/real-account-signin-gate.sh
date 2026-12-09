@@ -15,8 +15,11 @@ input=$(cat)
 # names no uid-shaped literal and no minting call, and this hook runs on every one in every session.
 # The input's own tool_use_id ("toolu_" + 24 letters and digits) is left out: it matched every call, so
 # until 2026-12-09 this exit never fired and every Bash call ran the ~14 processes below.
-shopt -s extglob
-probe=${input//\"tool_use_id\"*([[:space:]]):*([[:space:]])\"+([[:alnum:]_])\"/}
+# One literal removal of the matched id: a //extglob pattern here grew with the square of the input
+# under bash 5.3 in a UTF-8 locale (40 KB took 14 s).
+probe=$input
+id_re='"tool_use_id"[[:space:]]*:[[:space:]]*"[[:alnum:]_]+"'
+[[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
 if [[ ! $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] &&
   [[ ! $probe =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
   exit 0

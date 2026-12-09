@@ -12,6 +12,14 @@
 # and is passed on as it came; otherwise JSON answers are merged (heavy-gate's rewrite, notes).
 # Hooks gated with `if` in settings.json (no-task-poll-loop, prod-change-none-check, open-to-pane)
 # start no process when they do not apply, so they stay registered on their own.
+# The whole-input replacements below take seconds per 40 KB in macOS's bash 3.2 (time grows with the
+# square of the length) and milliseconds in bash 5. Settings start this with whichever `bash` is first
+# on the session's PATH, so move to Homebrew's bash when started under an old one. stdin is kept.
+if ((BASH_VERSINFO[0] < 5)) && [ -z "${BASH_GATE_REEXEC:-}" ]; then
+	for newer in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+		[ -x "$newer" ] && BASH_GATE_REEXEC=1 exec "$newer" "$0" "$@"
+	done
+fi
 HOOKS="${BASH_GATE_HOOKS:-$HOME/.claude/hooks}"
 IFS= read -r -d '' input
 
@@ -21,7 +29,8 @@ case "$input" in *print-access-token* | *print-identity-token*) matched+=(no-pri
 # op-secrets-gate acts only on op as a word followed by a space, after removing quotes and
 # backslashes ("o"p is op). In the raw JSON a newline or tab is written \n or \t: those become spaces
 # first, then quotes and backslashes go, as in the hook.
-op_probe=${input//\\[nrt]/ }
+op_probe=${input//\\[nrtfv]/ }
+op_probe=${op_probe//\\u000[bBcC]/ }
 op_probe=${op_probe//[\"\'\\]/}
 [[ $op_probe =~ (^|[^[:alnum:]_.-])op[[:space:]] ]] && matched+=(op-secrets-gate)
 case "$input" in *gh-approve*--merge*) matched+=(merge-reach-check) ;; esac
@@ -30,8 +39,11 @@ case "$input" in *[Mm]erge*) matched+=(review-merge-gate) ;; esac
 shopt -s nocasematch
 [[ $input == *tiktok.com* ]] && matched+=(no-tiktok-oembed-liveness)
 shopt -u nocasematch
-shopt -s extglob
-probe=${input//\"tool_use_id\"*([[:space:]]):*([[:space:]])\"+([[:alnum:]_])\"/}
+# One literal removal of the matched id: a //extglob pattern here grew with the square of the input
+# under bash 5.3 in a UTF-8 locale (40 KB took 14 s).
+probe=$input
+id_re='"tool_use_id"[[:space:]]*:[[:space:]]*"[[:alnum:]_]+"'
+[[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
 if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] ||
 	[[ $probe =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
 	matched+=(real-account-signin-gate)

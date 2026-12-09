@@ -11,21 +11,24 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gate = join(here, "bash-gate.sh");
-// The reference: the hooks as committed (BASH_GATE_REF, default HEAD), so a change that narrows a hook's
-// own quick check is caught too.
+// The reference: the hooks as they were before bash-gate (BASH_GATE_REF, default 343683f), so a later
+// change that narrows a hook's own check is caught too.
 const ref = mkdtempSync(join(tmpdir(), "bash-gate-ref-"));
 for (const f of ["no-printed-tokens.sh", "heavy-gate.sh", "op-secrets-gate.sh", "merge-reach-check.sh", "review-merge-gate.sh", "iphone-only-sim.sh", "no-tiktok-oembed-liveness.sh", "real-account-signin-gate.sh", "real-account-lookup.mjs"])
-	writeFileSync(join(ref, f), execFileSync("git", ["-C", here, "show", `${process.env.BASH_GATE_REF ?? "HEAD"}:claude/hooks/${f}`]));
+	writeFileSync(join(ref, f), execFileSync("git", ["-C", here, "show", `${process.env.BASH_GATE_REF ?? "343683f"}:claude/hooks/${f}`]));
 const HOOKS = ["no-printed-tokens", "heavy-gate", "op-secrets-gate", "merge-reach-check", "review-merge-gate", "iphone-only-sim", "no-tiktok-oembed-liveness", "real-account-signin-gate"];
 const locks = mkdtempSync(join(tmpdir(), "bash-gate-locks-"));
 after(() => {
 	rmSync(locks, { recursive: true, force: true });
 	rmSync(ref, { recursive: true, force: true });
+	rmSync(sims, { recursive: true, force: true });
 	// merge-reach-check's "asked once" marks for this run's test chat ids
 	const marks = join(homedir(), ".cache/claude-merge-reach");
 	if (existsSync(marks)) for (const f of readdirSync(marks)) if (f.startsWith(`bash-gate-test-${process.pid}-`)) rmSync(join(marks, f), { force: true });
 });
-const env = { ...process.env, REAL_ACCOUNT_LOCK_DIR: locks };
+// heavy-gate records which chat used a simulator; keep the test's fake chats out of the real record.
+const sims = mkdtempSync(join(tmpdir(), "bash-gate-sims-"));
+const env = { ...process.env, REAL_ACCOUNT_LOCK_DIR: locks, SESSION_BOARD_SIM_USERS: sims };
 
 const run = (file, json) => {
 	const r = spawnSync("bash", [file], { input: json, env, encoding: "utf8", timeout: 30000 });
@@ -77,6 +80,9 @@ const crafted = [
 	'"op" read op://x/y/z',
 	'"o"p read op://x/y/z',
 	"o''p read op://x/y/z",
+	"echo a\fop read op://x/y/z",
+	"op\fread op://x/y/z",
+	"op\vread op://x/y/z",
 	"cd /tmp && op\tread op://tab/x/y",
 	"echo start\nop read op://x/y/z",
 	"(op item get x --format json)",
@@ -105,6 +111,29 @@ test("a hung hook is stopped at its own limit and another hook's block still com
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// Each case ends in a command a hook blocks or asks about, after tens of KB of other lines.
+test("long commands get the same answer, fast", () => {
+	const lines = (n) => `echo ${"x".repeat(70)}\n`.repeat(n);
+	const cases = [
+		["token print, 100 KB", lines(1400) + ["gcloud auth", "print-access-token"].join(" ")],
+		["mint, 50 KB", lines(700) + `node -e "admin.auth().${"createCustom"}Token('abcdefghijklmnopqrstuvwx')"`],
+		["merge, 45 KB", lines(600) + [".claude/skills/pr-approve/scripts/gh-approve", "88", "--mer" + "ge"].join(" ")],
+	];
+	for (const [label, c] of cases) {
+		same(() => input(c), label);
+		const t = Date.now();
+		together(input(c));
+		const secs = (Date.now() - t) / 1000;
+		assert.ok(secs < 5, `${label}: bash-gate took ${secs} s`);
+	}
+	// The old op-secrets-gate started ~8 processes per line and ran past its 5 s limit on this, so it let
+	// the command through; it must be blocked, fast.
+	const c = lines(800) + ["op", "read", "op://vault/item/password"].join(" ");
+	const t = Date.now();
+	assert.equal(together(input(c)).block, "deny");
+	assert.ok((Date.now() - t) / 1000 < 5, "op read, 60 KB: too slow");
 });
 
 test("same answer as the separate hooks on commands that trigger each one", () => {
