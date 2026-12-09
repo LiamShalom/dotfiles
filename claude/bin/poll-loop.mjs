@@ -4,7 +4,7 @@
 // loop whose condition reads only such files and is not met now never ends.
 // Used by agent-reaper.mjs (kills those loops) and hooks/no-task-poll-loop.mjs (refuses new ones).
 import { execFileSync } from "node:child_process";
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 
 const TASK_PATH = /^\/\S*\/tasks\/[a-z0-9]+\.output$/;
 export const EXITED = /\[exited with code -?\d+\]\s*$/;
@@ -48,11 +48,13 @@ const PREFIX = /^\s*(?:(?:(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*
 // Anything else (a counter, break/exit, a timeout wrapper, another command first, loop text inside a
 // string) gives null, so the caller leaves it alone. Returns { kind, tests, files } or null.
 export function taskPollLoop(command) {
-	const cmd = resolveDirVars(command);
-	const m = cmd.match(/^([\s\S]*?)\b(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\s+([\s\S]*?)(?:;|\n)?\s*\bdone\b/);
-	if (!m || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
-	// Discarding error output does not change a test's result.
-	const ws = words(m[3].replace(/\s2>\s?\/dev\/null\b/g, " ").replace(/&&/g, " && "));
+	const m = command.match(/^([\s\S]*?)\b(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\s+([\s\S]*?)(?:;|\n)?\s*\bdone\b(\s*&(?!&))?/);
+	// Nothing that runs (no $(…), backticks or expansions) before the loop, and the loop not sent to the background.
+	if (!m || m[5] || /[$`]/.test(m[1]) || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
+	// $T/ paths resolve only from the assignments before the loop. Discarding error output does not
+	// change a test's result.
+	const cond = resolveDirVars(`${m[1]}\n${m[3]}`).slice(m[1].length + 1);
+	const ws = words(cond.replace(/\s2>\s?\/dev\/null\b/g, " ").replace(/&&/g, " && "));
 	if (!ws?.length) return null;
 	const segs = [[]];
 	for (const w of ws) (w === "&&" ? segs.push([]) : segs.at(-1).push(w));
@@ -84,6 +86,19 @@ export function fileEnd(file) {
 	}
 }
 
+// True for a file under 32 MB with no NUL byte and valid UTF-8.
+function isPlainText(file) {
+	try {
+		if (statSync(file).size > 32 << 20) return false;
+		const buf = readFileSync(file);
+		if (buf.includes(0)) return false;
+		new TextDecoder("utf-8", { fatal: true }).decode(buf);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function runTest(t) {
 	let ok;
 	if (t.kind === "test") {
@@ -97,7 +112,7 @@ function runTest(t) {
 		ok = t.op === "-s" ? !!st && st.size > 0 : !!st;
 	} else {
 		try {
-			execFileSync("/usr/bin/grep", [`-q${t.flags.replace(/q/g, "")}`, "--", t.pattern, t.file], { stdio: "ignore", timeout: 10000 });
+			execFileSync("/usr/bin/grep", [`-qI${t.flags.replace(/[qI]/g, "")}`, "--", t.pattern, t.file], { stdio: "ignore", timeout: 10000 });
 			ok = true;
 		} catch (err) {
 			if (err.status !== 1) throw err; // 2: bad pattern or unreadable; a timeout: unknown
@@ -109,9 +124,11 @@ function runTest(t) {
 
 // True when the loop can never end: every file it tests belongs to a task that has exited, and its
 // condition says "keep looping" now. readEnd is for tests.
-export function neverEnds(loop, readEnd = fileEnd, run = runTest) {
+export function neverEnds(loop, readEnd = fileEnd, run = runTest, text = isPlainText) {
 	const ends = loop.files.map(readEnd);
 	if (!ends.every((e) => e && EXITED.test(e.tail))) return false;
+	// The shell's grep (Claude Code's ugrep, -I) skips binary files and this one would not: judge text only.
+	if (!loop.files.every(text)) return false;
 	let met;
 	try {
 		met = loop.tests.every(run);

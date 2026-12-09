@@ -126,7 +126,7 @@ test('deadPollers: kills only a first loop that tests ended task files and can n
     [`${T}/bjustended.output`]: { tail: '[exited with code 0]', mtimeMs: now - 2 * MIN },
   }
   const run = (t) => (t.not ? !(t.pattern === 'met') : t.pattern === 'met')
-  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, run)
+  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, run, () => true)
   assert.deepEqual(out.map((d) => d.pid).sort((a, b) => a - b), [10, 80])
   assert.deepEqual(out.find((d) => d.pid === 10).tree.map((q) => q.pid).sort(), [10, 11])
 })
@@ -144,12 +144,21 @@ test('deadPollers leaves loops that can still end: break, exit, counters, timeou
     `gh run watch 99 --exit-status || exit 1; until grep -q nope ${T}/bended.output; do sleep 5; done`,
     `until grep -qE "nope a\\.b" ${T}/bended.output; do sleep 5; done`,
     `printf '%s\\n' 'until grep -q nope ${T}/bended.output; do sleep 5; done' > /tmp/x.sh`,
+    `until grep -q nope ${T}/bended.output; do sleep 5; done & npm run build`, // loop in the background
+    `OUT="$(npm run build)"; until grep -q nope ${T}/bended.output; do sleep 5; done`, // runs first
+    'R=`make`; until grep -q nope ' + T + '/bended.output; do sleep 5; done',
+    `T=/live/tasks; until grep -q nope $T/bended.output; do sleep 5; done; echo "T=${T}"`, // T after the loop
   ]
   const procs = bodies.map((b, i) => ({ pid: 100 + i, ppid: 5, ageSec: 3600, cmd: wrap(b) }))
   procs.push({ pid: 200, ppid: 5, ageSec: 3600, cmd: wrap(`cd /tmp && T=${T}; until grep -q nope $T/bended.output; do sleep 30; done`) })
+  // the right loop, but the shell has a child other than sleep: it is not inside the loop now
+  procs.push({ pid: 300, ppid: 5, ageSec: 3600, cmd: wrap(`until grep -q nope ${T}/bended.output; do sleep 30; done`) })
+  procs.push({ pid: 301, ppid: 300, ageSec: 60, cmd: 'npm run deploy' })
   const ends = { [`${T}/bended.output`]: { tail: '[exited with code 1]\n', mtimeMs: now - 60 * MIN } }
-  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, () => false)
+  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, () => false, () => true)
   assert.deepEqual(out.map((d) => d.pid), [200])
+  // a binary task file is never judged
+  assert.deepEqual(deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, () => false, () => false), [])
 })
 
 test('appSimWhy: kept while its chat runs; goes an hour after the chat was first seen ended', async () => {

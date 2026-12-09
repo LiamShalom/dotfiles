@@ -16,6 +16,7 @@ mkdirSync(T, { recursive: true });
 writeFileSync(join(T, "bdone.output"), "heavy: stopped\nfinished one\n\n[exited with code 143]\n");
 writeFileSync(join(T, "bdone2.output"), "ok\n[exited with code 0]\n");
 writeFileSync(join(T, "brun.output"), "building…\n");
+writeFileSync(join(T, "bbin.output"), "DONE\0binary\n[exited with code 0]\n");
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const exitOf = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }) }).status;
@@ -47,6 +48,10 @@ test("allows loops that can still end, and everything else", () => {
 		`timeout 600 bash -c 'until grep -q nope ${T}/bdone.output; do sleep 5; done'`,
 		`until grep -qE "finished a\\.b" ${T}/bdone.output; do sleep 5; done`,
 		`printf '%s\\n' 'until grep -q nope ${T}/bdone.output; do sleep 5; done' > /tmp/x.sh`,
+		`until grep -q nope ${T}/bdone.output; do sleep 5; done & npm run build`,
+		`OUT="$(npm run build)"; until grep -q nope ${T}/bdone.output; do sleep 5; done`,
+		`T=${root}/live; until grep -q nope $T/bdone.output; do sleep 5; done; echo "T=${T}"`,
+		`while grep -q DONE ${T}/bbin.output; do sleep 5; done; npm run deploy`, // binary: the shell's grep differs
 		`until [ -s /tmp/out.json ]; do sleep 5; done`,
 	];
 	for (const c of ok) assert.equal(exitOf(c), 0, c);
