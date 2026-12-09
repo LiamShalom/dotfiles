@@ -19,7 +19,7 @@ export function resolveDirVars(cmd) {
 // Splits a condition into words, keeping quoted strings whole (quotes removed). null on anything a
 // plain test does not need: substitutions, pipes, redirects, variables, ||, ;.
 function words(cond) {
-	if (/[$`|<>;(){}]/.test(cond.replace(/'[^']*'|"[^"$`]*"/g, "''"))) return null;
+	if (/[$`|<>;(){}\\]/.test(cond.replace(/'[^']*'|"[^"$`\\]*"/g, "''"))) return null;
 	const out = [];
 	for (const m of cond.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)) out.push(m[1] ?? m[2] ?? m[3]);
 	return out;
@@ -40,21 +40,31 @@ function parseTest(ws) {
 	return { not, kind: "test", op: inner[0], file: inner[1] };
 }
 
-// Every until/while loop in a command whose condition only tests task output files, joined by &&.
-export function taskPollLoops(command) {
+// What may come before the loop: variable assignments and cd, nothing that could still be running.
+const PREFIX = /^\s*(?:(?:(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s;&|'"]*)|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|'"]+))\s*(?:;|&&|\n)\s*)*$/;
+
+// The command's opening loop, when it is a plain wait on task output files: only assignments or cd
+// before it, a body of exactly `sleep N`, and a condition of grep or [ -s|-f|-e ] tests joined by &&.
+// Anything else (a counter, break/exit, a timeout wrapper, another command first, loop text inside a
+// string) gives null, so the caller leaves it alone. Returns { kind, tests, files } or null.
+export function taskPollLoop(command) {
 	const cmd = resolveDirVars(command);
-	const out = [];
-	for (const m of cmd.matchAll(/(?:^|[\s;&'"(])(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\b([\s\S]*?)\bdone\b/g)) {
-		if (!/\bsleep\s+\d/.test(m[3])) continue;
-		const ws = words(m[2].replace(/&&/g, " && "));
-		if (!ws?.length) continue;
-		const segs = [[]];
-		for (const w of ws) (w === "&&" ? segs.push([]) : segs.at(-1).push(w));
-		const tests = segs.map(parseTest);
-		if (tests.some((t) => !t)) continue;
-		out.push({ kind: m[1], tests, files: [...new Set(tests.map((t) => t.file))], first: m.index === cmd.search(/(?:^|[\s;&'"(])(until|while)\s/) });
-	}
-	return out;
+	const m = cmd.match(/^([\s\S]*?)\b(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\s+([\s\S]*?)(?:;|\n)?\s*\bdone\b/);
+	if (!m || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
+	// Discarding error output does not change a test's result.
+	const ws = words(m[3].replace(/\s2>\s?\/dev\/null\b/g, " ").replace(/&&/g, " && "));
+	if (!ws?.length) return null;
+	const segs = [[]];
+	for (const w of ws) (w === "&&" ? segs.push([]) : segs.at(-1).push(w));
+	const tests = segs.map(parseTest);
+	if (tests.some((t) => !t)) return null;
+	return { kind: m[2], tests, files: [...new Set(tests.map((t) => t.file))] };
+}
+
+// The user's command inside a Claude Code Bash shell: `… && eval '<command>' < /dev/null && pwd -P …`.
+export function evalBody(shellCmd) {
+	const m = shellCmd.match(/\beval '((?:[^']|'\\'')*)' < \/dev\/null/);
+	return m ? m[1].replace(/'\\''/g, "'") : null;
 }
 
 export function fileEnd(file) {

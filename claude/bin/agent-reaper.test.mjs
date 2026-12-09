@@ -130,3 +130,34 @@ test('deadPollers: kills only a first loop that tests ended task files and can n
   assert.deepEqual(out.map((d) => d.pid).sort((a, b) => a - b), [10, 80])
   assert.deepEqual(out.find((d) => d.pid === 10).tree.map((q) => q.pid).sort(), [10, 11])
 })
+
+test('deadPollers leaves loops that can still end: break, exit, counters, timeout, a command first', async () => {
+  const { deadPollers } = await import('./agent-reaper.mjs')
+  const shell = '/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh && eval '
+  const T = '/private/tmp/claude-501/-Users-x/sess/tasks'
+  const wrap = (body) => `${shell}'${body.replace(/'/g, "'\\''")}' < /dev/null && pwd -P >| /tmp/x`
+  const bodies = [
+    `n=0; until grep -q nope ${T}/bended.output; do n=$((n+1)); [ $n -gt 10 ] && break; sleep 5; done`,
+    `until grep -q nope ${T}/bended.output; do exit 0; sleep 5; done`,
+    `until grep -q nope ${T}/bended.output; do if curl -sf x; then break; fi; sleep 5; done`,
+    `timeout 600 bash -c 'until grep -q nope ${T}/bended.output; do sleep 5; done'`,
+    `gh run watch 99 --exit-status || exit 1; until grep -q nope ${T}/bended.output; do sleep 5; done`,
+    `until grep -qE "nope a\\.b" ${T}/bended.output; do sleep 5; done`,
+    `printf '%s\\n' 'until grep -q nope ${T}/bended.output; do sleep 5; done' > /tmp/x.sh`,
+  ]
+  const procs = bodies.map((b, i) => ({ pid: 100 + i, ppid: 5, ageSec: 3600, cmd: wrap(b) }))
+  procs.push({ pid: 200, ppid: 5, ageSec: 3600, cmd: wrap(`cd /tmp && T=${T}; until grep -q nope $T/bended.output; do sleep 30; done`) })
+  const ends = { [`${T}/bended.output`]: { tail: '[exited with code 1]\n', mtimeMs: now - 60 * MIN } }
+  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, () => false)
+  assert.deepEqual(out.map((d) => d.pid), [200])
+})
+
+test('appSimWhy: kept while its chat runs; goes an hour after the chat was first seen ended', async () => {
+  const { appSimWhy } = await import('./agent-reaper.mjs')
+  const H = 60 * MIN
+  assert.equal(appSimWhy(true, 10 * H, undefined, now, H), false)
+  assert.equal(appSimWhy(false, 3 * H, now - 5 * MIN, now, H), false) // handed off 3 h ago, chat just ended
+  assert.match(appSimWhy(false, 3 * H, now - 61 * MIN, now, H), /chat ended/)
+  assert.equal(appSimWhy(null, 3 * H, undefined, now, H), false) // unknown: old 4 h limit
+  assert.match(appSimWhy(null, 5 * H, undefined, now, H), /app has sat open/)
+})

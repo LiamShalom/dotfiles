@@ -7,7 +7,7 @@
 // the documented way to wait for one line. agent-reaper.mjs kills a loop whose task ends without it.
 // Registered with `"if": "Bash(*sleep*)"`, so most Bash calls never start this process.
 import { readFileSync } from "node:fs";
-import { neverEnds, taskPollLoops } from "../bin/poll-loop.mjs";
+import { neverEnds, taskPollLoop } from "../bin/poll-loop.mjs";
 
 let cmd = "";
 try {
@@ -16,8 +16,8 @@ try {
 	process.exit(0);
 }
 if (!cmd.includes("sleep") || !cmd.includes(".output")) process.exit(0);
-const loop = taskPollLoops(cmd).find((l) => neverEnds(l));
-if (!loop) process.exit(0);
+const loop = taskPollLoop(cmd);
+if (!loop || !neverEnds(loop)) process.exit(0);
 const file = loop.files[0];
 process.stderr.write(
 	`Blocked: this loop can never end. It waits on ${loop.files.join(", ")}, but that background task has already exited, so the file will not change and the condition is not met. Read it now (tail -n 40 "${file}") and act on what it says.\n`,

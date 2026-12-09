@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolveDirVars, taskPollLoops } from "../bin/poll-loop.mjs";
+import { evalBody, resolveDirVars, taskPollLoop } from "../bin/poll-loop.mjs";
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), "no-task-poll-loop.mjs");
 const root = mkdtempSync(join(tmpdir(), "pollhook-"));
@@ -25,6 +25,7 @@ test("blocks loops that can never end (live shapes, 2026-12-09)", () => {
 	assert.equal(exitOf(`T=${T}; until grep -q nope $T/bdone.output; do sleep 5; done`), 2); // dir variable
 	assert.equal(exitOf(`while ! grep -qE "Merged|failed" ${T}/bdone.output\ndo\n  sleep 10\ndone`), 2);
 	assert.equal(exitOf(`until grep -q x ${T}/bdone.output && grep -q y ${T}/bdone2.output; do sleep 5; done`), 2);
+	assert.equal(exitOf(`until grep -q "^CI: " ${T}/bdone.output 2>/dev/null && ! grep -q x ${T}/bdone2.output; do sleep 5; done`), 2);
 });
 
 test("allows loops that can still end, and everything else", () => {
@@ -40,14 +41,20 @@ test("allows loops that can still end, and everything else", () => {
 		`i=0; while [ $i -lt 40 ] && ! grep -q nope ${T}/bdone.output; do i=$((i+1)); sleep 5; done`, // D: bounded
 		`until [ -s ${T}/bmissing.output ]; do sleep 5; done`, // not ended
 		`grep -q exit= ${T}/bdone.output`,
+		`n=0; until grep -q nope ${T}/bdone.output; do n=$((n+1)); [ $n -gt 10 ] && break; sleep 5; done`,
+		`until grep -q nope ${T}/bdone.output; do exit 0; sleep 5; done`,
+		`until grep -q nope ${T}/bdone.output; do if curl -sf x; then break; fi; sleep 5; done`,
+		`timeout 600 bash -c 'until grep -q nope ${T}/bdone.output; do sleep 5; done'`,
+		`until grep -qE "finished a\\.b" ${T}/bdone.output; do sleep 5; done`,
+		`printf '%s\\n' 'until grep -q nope ${T}/bdone.output; do sleep 5; done' > /tmp/x.sh`,
 		`until [ -s /tmp/out.json ]; do sleep 5; done`,
 	];
 	for (const c of ok) assert.equal(exitOf(c), 0, c);
 });
 
-test("parser: only the loop condition counts, and the first loop is flagged", () => {
+test("parser: only an opening plain wait loop counts; eval bodies unwrap", () => {
 	assert.equal(resolveDirVars(`T=/a/tasks; grep x $T/b1.output \${T}/b2.output`), `T=/a/tasks; grep x /a/tasks/b1.output /a/tasks/b2.output`);
-	const loops = taskPollLoops(`until gh pr checks 1; do sleep 30; done; until grep -q x /a/tasks/b1.output; do sleep 5; done`);
-	assert.equal(loops.length, 1);
-	assert.equal(loops[0].first, false);
+	assert.equal(taskPollLoop(`until gh pr checks 1; do sleep 30; done; until grep -q x /a/tasks/b1.output; do sleep 5; done`), null);
+	assert.deepEqual(taskPollLoop(`export T="/a/tasks"; until grep -q x $T/b1.output; do sleep 5; done; echo hi`)?.files, ["/a/tasks/b1.output"]);
+	assert.equal(evalBody(`/bin/zsh -c source s && eval 'echo '\\''hi'\\''' < /dev/null && pwd -P`), `echo 'hi'`);
 });

@@ -71,7 +71,7 @@
 //         agent-reaper.mjs --dry-run   print every decision, stop nothing
 import { execFileSync, spawnSync } from "node:child_process";
 import { listProcesses } from "./proc-list.mjs";
-import { fileEnd, neverEnds, taskPollLoops } from "./poll-loop.mjs";
+import { evalBody, fileEnd, neverEnds, taskPollLoop } from "./poll-loop.mjs";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
@@ -266,6 +266,16 @@ export function endedSessionSims(live, now = Date.now(), usersDir = SIM_USERS, l
 		out.push({ udid: d.udid, name: d.name, owner, usedAt, file, action: shared ? "erase" : "delete" });
 	}
 	return out;
+}
+
+// Why to shut down a simulator with an app open and no tool attached, or false to keep it. chat: whether
+// the chat that last used it runs (null: unknown); ownerEndedAt: when that chat was first seen ended.
+export function appSimWhy(chat, untendedMs, ownerEndedAt, now, appMs = SIM_APP_MS) {
+	if (chat) return false;
+	const open = `an app has sat open with no tool attached for ${ago(untendedMs)}`;
+	if (chat === null) return untendedMs > 4 * 3600e3 && open;
+	const since = now - ownerEndedAt;
+	return untendedMs > appMs && since > appMs && `${open}, and its chat ended ${ago(since)} ago`;
 }
 
 const isLive = (live, owner) => live.has(owner) || [...live].some((id) => id.length === 8 && owner.startsWith(`${id}-`));
@@ -477,7 +487,8 @@ export function deadPollers(procs = processes(), now = Date.now(), readEnd = fil
 	for (const p of procs) {
 		// An orphan (parent launchd) is the orphan rule's.
 		if (p.ppid === 1 || !TASK_SHELL.test(p.cmd) || p.ageSec * 1000 < deadMs) continue;
-		const loop = taskPollLoops(p.cmd).find((l) => l.first);
+		const body = evalBody(p.cmd);
+		const loop = body && taskPollLoop(body);
 		if (!loop) continue;
 		const settled = loop.files.every((f) => {
 			const e = readEnd(f);
@@ -754,13 +765,18 @@ async function main() {
 
 	const live = liveSessionIds();
 	// Whether the chat that last used a simulator still runs: true, false, or null when unknown.
+	// A record written in the last SIM_OWNER_GRACE_MS counts as live, as in the rules below: a recompact
+	// gives a running chat a new id that only its next use records.
 	const ownerLive = (udid) => {
 		let owner = "";
+		let usedAt = 0;
 		try {
-			owner = readFileSync(join(SIM_USERS, udid), "utf8").trim();
+			const file = join(SIM_USERS, udid);
+			owner = readFileSync(file, "utf8").trim();
+			usedAt = statSync(file).mtimeMs;
 		} catch {}
-		if (!owner) return false;
-		return live ? isLive(live, owner) : null;
+		if (!owner || !live) return null;
+		return isLive(live, owner) || now - usedAt < SIM_OWNER_GRACE_MS;
 	};
 	for (const s of bootedSims(procs)) {
 		const st = (next.sims[s.udid] = { ...(state.sims?.[s.udid] ?? { firstSeen: now }) });
@@ -777,12 +793,11 @@ async function main() {
 		else {
 			const chat = ownerLive(s.udid);
 			// A chat may have handed it to Liam (a pane tab shows no mirror until he opens it), so it stays
-			// while that chat runs; when the chat list is unavailable, the old 4 h limit holds.
-			if (chat) why = null;
-			else {
-				const limit = chat === null ? 4 * 3600e3 : SIM_APP_MS;
-				why = untended > limit && `an app has sat open with no tool attached for ${ago(untended)}, and its chat has ended`;
-			}
+			// while that chat runs, and SIM_APP_MS after it was first seen ended. With no owner record or no
+			// chat list, the old 4 h limit holds.
+			if (chat === false) st.ownerEndedAt ??= now;
+			else delete st.ownerEndedAt;
+			why = appSimWhy(chat, untended, st.ownerEndedAt, now);
 		}
 		if (why) act(`SHUTDOWN ${label}: ${why}`, () => simctl([...(s.set === "testing" ? ["--set", "testing"] : []), "shutdown", s.udid]));
 		else if (dry) say(`keep ${label}: ${s.client ? `in use (pid ${s.client})` : s.appRunning ? `app running${ownerLive(s.udid) ? ", its chat still runs" : ""}` : `idle ${ago(idle)}`}`);
