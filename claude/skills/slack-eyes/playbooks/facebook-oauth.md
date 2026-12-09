@@ -123,6 +123,13 @@ Never fill the gap with a guess in the reply.
    id, events `creator_social_oauth_oauth_*` with `properties.reason` (the dashboard log search misses these).
    Which handle each try was for: decode `creator_social_oauth_states.signed_state` (base64url of the part before
    the dot) → `audienceRequest.handle`; `consumed_at` stays null on a refused try too.
+   **#14935 did not end the loop for creators who run many accounts** (tinyfish: sidechat ig connect loop, 12-08):
+   after it went live, 17 creators were refused as the wrong account, 15 of them on forced links; Instagram still
+   signs them in to another of their accounts. Since #15225 (live 12-09) the refusal names both accounts on every
+   provider ("Instagram signed you in as @x, but this link is for @y…"). Reply: switch Instagram to the link's
+   handle before tapping it. A creator by handle: `contract_social_profiles.handle` → `contracts.contractor_id`
+   (`creators`, `find_account` and `social_accounts` miss handles that only exist on contracts). An `oauth_start`
+   with no callback after the captcha is inside Instagram's own login: not reproduced, needs a real iPhone.
    **Instagram "Invalid Request … Invalid scope: …"** on `instagram.com/oauth/authorize/third_party/error`
    (2026-11-19, plutus): not our request. `creator_social_oauth_states.signed_state` (base64 JSON) shows what
    the start sent; a plain connect asks for basic, manage_insights, manage_comments, manage_messages. A
