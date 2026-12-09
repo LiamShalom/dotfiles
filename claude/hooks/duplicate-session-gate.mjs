@@ -124,7 +124,7 @@ const archived = readJson(join(boardData, 'archive.json')) ?? {};
 const archivedIds = new Set(Object.values(archived).map((e) => e?.id));
 const descriptions = readJson(join(boardData, 'descriptions.json')) ?? {};
 const now = Date.now();
-const candidates = [];
+let candidates = [];
 for (const a of agents.values()) {
   if (!a?.sessionId || a.sessionId === sessionId) continue;
   if (self && ((a.pid && a.pid === self.pid) || (a.id && a.id === self.jobId))) continue;
@@ -147,11 +147,15 @@ candidates.sort((a, b) => Number(b.live) - Number(a.live) || (a.startedAt ?? 0) 
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 function decide() {
-  // Another process holds a copy of this same conversation (the same first prompt entry).
+  // Another copy of this same conversation (the same first prompt entry) is in a turn right now. Only a busy copy:
+  // a prompt that resumes a conversation whose other copies sit idle (the Slack watcher's follow-ups) goes through.
   if (continued && ownFirst.uuid) {
-    const twin = candidates.find((c) => c.pid && c.first?.uuid === ownFirst.uuid);
-    if (twin) return { match: twin, how: 'same-conversation', reason: 'It is another live copy of this same conversation.' };
+    const twin = candidates.find((c) => c.busy && c.first?.uuid === ownFirst.uuid);
+    if (twin) return { match: twin, how: 'same-conversation', reason: 'Another copy of this same conversation is working on it right now.' };
   }
+  // Idle copies of this same conversation are not other work: leave them out of the rest.
+  if (continued && ownFirst.uuid) candidates = candidates.filter((c) => c.first?.uuid !== ownFirst.uuid);
+  if (!candidates.length) return { match: null, reason: 'Only idle copies of this conversation.' };
   // The same first prompt, word for word.
   const mine = norm(continued ? ownFirst.text : prompt);
   if (mine.length >= 40) {

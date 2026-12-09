@@ -960,7 +960,20 @@ function handOff(file, { reason, failure, question, summary, raised }) {
           ? `${raisedPrompt({ ...raise, permalink: job.permalink, key: job.hit.key })}${job.unpostedReply ? `\n\n${unpostedNote(job.unpostedReply)} Post it yourself with slack-as-liam only if it is still right and needed.` : ''}`
           : reason === 'request' ? requestRetryPrompt(job)
           : handoffPrompt({ reason, failure, question, permalink: job.permalink, key: job.hit.key, draft: job.unpostedReply })
-        id = toBoard(name, ['--resume', job.sessionId, `${text}${otherThreadsNote(job)}${note}`])
+        // The job's chat may already run on the board. Resuming it then makes a second copy of the
+        // same conversation (12-09: four "j2: instagram connects" chats), so the prompt is typed into
+        // the running chat instead, or waits for a later check while it is in a turn.
+        let live = null
+        try {
+          agentsCache = null
+          live = boardAgentOf(job, backgroundAgents())
+        } catch {}
+        const how = live ? boardDelivery(live) : 'resume'
+        if (how === 'wait') throw new Error(`${live.id} is in a turn; the hand-off waits for it to end`)
+        if (how === 'type') {
+          typeInto(live.id, `${text}${otherThreadsNote(job)}${note}`)
+          id = live.id
+        } else id = toBoard(name, ['--resume', job.sessionId, `${text}${otherThreadsNote(job)}${note}`])
       } catch (error) {
         if (!/no conversation|not found|no session/i.test(String(error.message))) throw error
         id = toBoard(name, ['--session-id', job.sessionId, isNativeRequest(job) ? `${prompt(job.hit, job.permalink, false)}${readLearning()}${note}` : `${prompt({ ...job.hit, kind: job.hit.kind === 'answer' ? 'answer' : 'eyes' }, job.permalink, false)}${readLearning()}\n\nA headless run of this job stopped before it saved anything (${failure || 'no result'}). Check the thread first${job.hit.kind === 'answer' ? '' : ': the watcher already posted the first reply'}.${note}`])
@@ -1691,6 +1704,12 @@ export function boardDelivery(agent) {
 export const boardAgentOf = (job, agents) =>
   agents.find((a) => job.boardId && a.id === job.boardId) ?? agents.find((a) => a.sessionId === job.sessionId)
 
+// Types a prompt into a running background chat, as the board types one.
+function typeInto(agentId, text) {
+  const run = spawnSync('/usr/bin/python3', ['-I', TYPER, CLAUDE, agentId], { input: text, encoding: 'utf8', timeout: 40_000, env: { ...process.env, PATH: CHILD_PATH } })
+  if (run.status !== 0) throw new Error(`typing into ${agentId} failed: ${(run.stderr || run.error?.message || '').trim().slice(0, 200)}`)
+}
+
 function deliverToBoard(file, messages) {
   const job = readJob(file)
   const followUp = messages.length ? boardFollowUpPrompt(messages, job.permalink, job.hit.key, job.hit.kind) + otherThreadsNote(job) + loomNote(messages.map((m) => m.text).join('\n')) : ''
@@ -1712,10 +1731,7 @@ function deliverToBoard(file, messages) {
       formerSessions: [...new Set([...(job.formerSessions ?? []), job.sessionId])].filter((s) => s !== sessionId),
       formerBoardIds: [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter((b) => b && b !== id),
     })
-  } else if (how === 'type') {
-    const run = spawnSync('/usr/bin/python3', ['-I', TYPER, CLAUDE, agent.id], { input: text, encoding: 'utf8', timeout: 40_000, env: { ...process.env, PATH: CHILD_PATH } })
-    if (run.status !== 0) throw new Error(`typing into ${agent.id} failed: ${(run.stderr || run.error?.message || '').trim().slice(0, 200)}`)
-  }
+  } else if (how === 'type') typeInto(agent.id, text)
   if (how === 'resume' || how === 'type') updateJob(file, { requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
   return how
 }
