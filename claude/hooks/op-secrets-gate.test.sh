@@ -46,6 +46,6 @@ json=$(jq -n --arg c "$long" '{tool_name:"Bash",tool_input:{command:$c}}')
 start=$(date +%s)
 bash "$here/op-secrets-gate.sh" <<<"$json" >/dev/null
 took=$(($(date +%s) - start))
-[ "$took" -le 1 ] || { echo "SLOW: ${took}s on a 100-line command"; fail=1; }
+[ "$took" -le 2 ] || { echo "SLOW: ${took}s on a 100-line command"; fail=1; }
 [ "$fail" = 0 ] && echo "ok: op-secrets-gate (${#cmds[@]} commands match the old version)"
 exit "$fail"

@@ -143,7 +143,7 @@ test("under bash 3.2, long commands get the same answer within the limits", () =
 	const shim = mkdtempSync(join(tmpdir(), "bash-gate-bash32-"));
 	try {
 		symlinkSync("/bin/bash", join(shim, "bash"));
-		const line = `cd "/tmp/a b" && grep -q 'x' f.txt | sort -u; echo "done $i" > /dev/null\n`;
+		const line = `test -f "a b.txt" && grep -q 'x' f.txt | sort -u; echo "done $i" > /dev/null\n`;
 		const tail = { mint: `node -e "admin.auth().${"createCustom"}Token('abc123defghijklmnopqrst4')"`, merge: ["gh pr", "mer" + "ge 123 --squash"].join(" "), token: ["gcloud auth", "print-access-token"].join(" ") };
 		const lookup = join(shim, "lookup.sh");
 		writeFileSync(lookup, '#!/bin/sh\nfor u in "$@"; do echo "$u owner@example.com real"; done\n', { mode: 0o755 });
