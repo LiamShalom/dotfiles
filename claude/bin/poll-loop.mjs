@@ -32,7 +32,8 @@ function parseTest(ws) {
 	if (ws[0] === "grep") {
 		const flags = ws.slice(1).filter((w) => /^-[A-Za-z]+$/.test(w));
 		const args = ws.slice(1).filter((w) => !/^-[A-Za-z]+$/.test(w));
-		if (args.length !== 2 || !TASK_PATH.test(args[1]) || flags.some((f) => /[efrRlLcvhH]/.test(f.slice(1)))) return null;
+		// Only flags that mean the same in the shell's grep (ugrep) and /usr/bin/grep, and an ASCII pattern.
+		if (args.length !== 2 || !TASK_PATH.test(args[1]) || flags.some((f) => !/^-[qEFis]+$/.test(f)) || !/^[\x20-\x7e]*$/.test(args[0])) return null;
 		return { not, kind: "grep", flags: flags.join("").replace(/-/g, ""), pattern: args[0], file: args[1] };
 	}
 	const inner = ws[0] === "[" && ws.at(-1) === "]" ? ws.slice(1, -1) : ws[0] === "test" ? ws.slice(1) : null;
@@ -48,9 +49,14 @@ const PREFIX = /^\s*(?:(?:(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*
 // Anything else (a counter, break/exit, a timeout wrapper, another command first, loop text inside a
 // string) gives null, so the caller leaves it alone. Returns { kind, tests, files } or null.
 export function taskPollLoop(command) {
-	const m = command.match(/^([\s\S]*?)\b(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\s+([\s\S]*?)(?:;|\n)?\s*\bdone\b(\s*&(?!&))?/);
-	// Nothing that runs (no $(…), backticks or expansions) before the loop, and the loop not sent to the background.
-	if (!m || m[5] || /[$`]/.test(m[1]) || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
+	const m = command.match(/^([\s\S]*?)\b(until|while)\s+([\s\S]*?)(?:;|\n)\s*do\s+([\s\S]*?)(?:;|\n)?\s*\bdone\b([\s\S]*)$/);
+	if (!m) return null;
+	// Nothing that runs (no $(…), backticks or expansions) before the loop; the loop not sent to the
+	// background, even after redirects (`done > log &`); and no other sleep after it, so a shell found
+	// sleeping is sleeping in this loop.
+	const after = m[5].replace(/^(?:\s*\d*[<>]+&?\s*(?:\S+))*/, "");
+	if (/^\s*&(?!&)/.test(after) || /\bsleep\b/.test(m[5])) return null;
+	if (/[$`]/.test(m[1]) || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
 	// $T/ paths resolve only from the assignments before the loop. Discarding error output does not
 	// change a test's result.
 	const cond = resolveDirVars(`${m[1]}\n${m[3]}`).slice(m[1].length + 1);
@@ -60,7 +66,7 @@ export function taskPollLoop(command) {
 	for (const w of ws) (w === "&&" ? segs.push([]) : segs.at(-1).push(w));
 	const tests = segs.map(parseTest);
 	if (tests.some((t) => !t)) return null;
-	return { kind: m[2], tests, files: [...new Set(tests.map((t) => t.file))] };
+	return { kind: m[2], tests, files: [...new Set(tests.map((t) => t.file))], sleep: m[4].trim() };
 }
 
 // The user's command inside a Claude Code Bash shell: `… && eval '<command>' < /dev/null && pwd -P …`.
@@ -86,16 +92,26 @@ export function fileEnd(file) {
 	}
 }
 
-// True for a file under 32 MB with no NUL byte and valid UTF-8.
+// True for a file under 32 MB of printable ASCII (plus tab, newline, CR), where the shell's grep and
+// /usr/bin/grep agree.
 function isPlainText(file) {
 	try {
 		if (statSync(file).size > 32 << 20) return false;
 		const buf = readFileSync(file);
-		if (buf.includes(0)) return false;
-		new TextDecoder("utf-8", { fatal: true }).decode(buf);
-		return true;
+		return buf.every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127));
 	} catch {
 		return false;
+	}
+}
+
+// True when no process has the file open. "[exited with code N]" marks the task shell's exit, but a
+// child it started with & (a server) can keep writing after it.
+function closedForGood(file) {
+	try {
+		execFileSync("/usr/sbin/lsof", ["-t", "--", file], { stdio: ["ignore", "pipe", "ignore"], timeout: 30000 });
+		return false; // exit 0: someone has it open
+	} catch (err) {
+		return err.status === 1; // 1: nobody; anything else (a timeout): unknown
 	}
 }
 
@@ -112,7 +128,7 @@ function runTest(t) {
 		ok = t.op === "-s" ? !!st && st.size > 0 : !!st;
 	} else {
 		try {
-			execFileSync("/usr/bin/grep", [`-qI${t.flags.replace(/[qI]/g, "")}`, "--", t.pattern, t.file], { stdio: "ignore", timeout: 10000 });
+			execFileSync("/usr/bin/grep", [`-q${t.flags.replace(/q/g, "")}`, "--", t.pattern, t.file], { stdio: "ignore", timeout: 10000, env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
 			ok = true;
 		} catch (err) {
 			if (err.status !== 1) throw err; // 2: bad pattern or unreadable; a timeout: unknown
@@ -124,11 +140,12 @@ function runTest(t) {
 
 // True when the loop can never end: every file it tests belongs to a task that has exited, and its
 // condition says "keep looping" now. readEnd is for tests.
-export function neverEnds(loop, readEnd = fileEnd, run = runTest, text = isPlainText) {
+export function neverEnds(loop, readEnd = fileEnd, run = runTest, text = isPlainText, closed = closedForGood) {
 	const ends = loop.files.map(readEnd);
 	if (!ends.every((e) => e && EXITED.test(e.tail))) return false;
-	// The shell's grep (Claude Code's ugrep, -I) skips binary files and this one would not: judge text only.
+	// The shell's grep (Claude Code's ugrep) and this one agree only on plain ASCII text.
 	if (!loop.files.every(text)) return false;
+	if (!loop.files.every(closed)) return false;
 	let met;
 	try {
 		met = loop.tests.every(run);

@@ -1,7 +1,7 @@
 // Tests for no-task-poll-loop.mjs and the shared parser in ../bin/poll-loop.mjs.
 // Run: node --test no-task-poll-loop.test.mjs
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,6 +17,8 @@ writeFileSync(join(T, "bdone.output"), "heavy: stopped\nfinished one\n\n[exited 
 writeFileSync(join(T, "bdone2.output"), "ok\n[exited with code 0]\n");
 writeFileSync(join(T, "brun.output"), "building…\n");
 writeFileSync(join(T, "bbin.output"), "DONE\0binary\n[exited with code 0]\n");
+writeFileSync(join(T, "butf.output"), "build…done\n[exited with code 0]\n");
+writeFileSync(join(T, "bheld.output"), "launched\n\n[exited with code 0]\n");
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const exitOf = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }) }).status;
@@ -52,9 +54,25 @@ test("allows loops that can still end, and everything else", () => {
 		`OUT="$(npm run build)"; until grep -q nope ${T}/bdone.output; do sleep 5; done`,
 		`T=${root}/live; until grep -q nope $T/bdone.output; do sleep 5; done; echo "T=${T}"`,
 		`while grep -q DONE ${T}/bbin.output; do sleep 5; done; npm run deploy`, // binary: the shell's grep differs
+		`until grep -q "build.done" ${T}/butf.output; do sleep 5; done; echo next`, // not ASCII
+		`until grep -q nope ${T}/bdone.output; do sleep 5; done > /tmp/l & npm run build`,
+		`until grep -q nope ${T}/bdone.output; do sleep 5; done 2>&1 & npm run build`,
 		`until [ -s /tmp/out.json ]; do sleep 5; done`,
 	];
 	for (const c of ok) assert.equal(exitOf(c), 0, c);
+});
+
+test("a file a live process still holds open (a server started with &) is not final", () => {
+	const file = join(T, "bheld.output");
+	const holder = spawn("/bin/sh", ["-c", `exec 3>>"${file}"; exec sleep 20`], { stdio: "ignore" });
+	try {
+		spawnSync("/bin/sleep", ["0.5"]);
+		assert.equal(exitOf(`until grep -q SERVER-READY ${file}; do sleep 2; done; echo up`), 0);
+	} finally {
+		holder.kill();
+	}
+	spawnSync("/bin/sleep", ["0.5"]);
+	assert.equal(exitOf(`until grep -q SERVER-READY ${file}; do sleep 2; done; echo up`), 2);
 });
 
 test("parser: only an opening plain wait loop counts; eval bodies unwrap", () => {

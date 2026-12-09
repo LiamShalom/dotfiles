@@ -477,7 +477,7 @@ export function orphans(procs = processes()) {
 // Task shells stuck in their first loop for good: its condition only tests Claude task output files
 // (poll-loop.mjs), every one ended at least DEAD_POLL_MS ago, and the condition still says "loop".
 // readEnd(file) -> { tail, mtimeMs } | null and run(test) -> boolean are for tests.
-export function deadPollers(procs = processes(), now = Date.now(), readEnd = fileEnd, deadMs = DEAD_POLL_MS, run = undefined, text = undefined) {
+export function deadPollers(procs = processes(), now = Date.now(), readEnd = fileEnd, deadMs = DEAD_POLL_MS, run = undefined, text = undefined, closed = undefined) {
 	const kids = new Map();
 	for (const p of procs) {
 		if (!kids.has(p.ppid)) kids.set(p.ppid, []);
@@ -500,9 +500,11 @@ export function deadPollers(procs = processes(), now = Date.now(), readEnd = fil
 			tree.push(q);
 			stack.push(...(kids.get(q.pid) ?? []));
 		}
-		// Only a sleep (or nothing) running under the shell proves it is inside the loop right now.
-		if (!tree.slice(1).every((q) => /^(\S*\/)?sleep\s/.test(q.cmd))) continue;
-		if (!settled || !neverEnds(loop, readEnd, run, text)) continue;
+		// The loop's own `sleep N`, and nothing else, running under the shell: it is inside the loop now
+		// (the command has no other sleep after the loop, poll-loop.mjs checks).
+		const kidsNow = tree.slice(1);
+		if (!kidsNow.length || !kidsNow.every((q) => q.cmd.replace(/^\S*\//, "").trim() === loop.sleep)) continue;
+		if (!settled || !neverEnds(loop, readEnd, run, text, closed)) continue;
 		out.push({ pid: p.pid, ageSec: p.ageSec, files: loop.files, tree });
 	}
 	return out;
