@@ -69,6 +69,13 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   The dashboard refuses the same request body for 30 min after a 409: change `requestId` (and the key).
   Proof: Firestore `subscriptions/<sub>` active, `subscription_serve_states` family agency `entitled`
   (revexpress: comp top plan, 12-08).
+- **Moving an existing per-client agency onto current platform pricing** (platform $150 + v2 client items):
+  `admin-tools/subscription-admin:POST` `migrate_agency_to_platform_preview` then `_apply` with
+  `{ companyId, includedClientId, includedClientTier, prorationBehavior: "none", requestId, reason }` + the
+  preview's `confirmationKey` (#15155). Pick `includedClientTier` = the included client's CURRENT tier (read its own
+  sub first) or it is downgraded at its renewal. "No active base subscription" = a client's `activeSubscriptionId`
+  still names the agency base (pre-#3528 hijack): run `scripts/repair-shared-customer-links.ts --only=<agency>`,
+  which clears it since #15197. Proven 2026-12-09 (byname: $998 → $797/mo, no charge).
 - **Features** are granted with `scripts/grant-feature.ts` (`PG_ALLOW_PRODUCTION=1`). Run it from an
   up-to-date checkout: an old copy lacks the SideChat → Workflows auto-grant (lead from an earlier run).
 
