@@ -127,7 +127,12 @@ Never fill the gap with a guess in the reply.
    after it went live, 17 creators were refused as the wrong account, 15 of them on forced links; Instagram still
    signs them in to another of their accounts. Since #15225 (live 12-09) the refusal names both accounts on every
    provider ("Instagram signed you in as @x, but this link is for @y…"). Reply: switch Instagram to the link's
-   handle before tapping it. A creator by handle: `contract_social_profiles.handle` → `contracts.contractor_id`
+   handle before tapping it.
+   **Typed the right login, Instagram still names the other account** (melaxin: sidechat instagram loop, 12-09):
+   recording showed `force_reauth` login typed as the link's handle, then Instagram's own consent page "You previously
+   connected SideShift-IG… sharing information about <other handle>" before any redirect to us; refusal 403 on
+   `/api/public/audience-connect`. So the swap is inside Instagram, not our state. Same creator had connected two other
+   IG accounts in Nov. Next fact to get: does it still happen in a private Safari tab (no stored instagram.com session). A creator by handle: `contract_social_profiles.handle` → `contracts.contractor_id`
    (`creators`, `find_account` and `social_accounts` miss handles that only exist on contracts). An `oauth_start`
    with no callback after the captcha is inside Instagram's own login: not reproduced, needs a real iPhone.
    **Instagram "Invalid Request … Invalid scope: …"** on `instagram.com/oauth/authorize/third_party/error`
