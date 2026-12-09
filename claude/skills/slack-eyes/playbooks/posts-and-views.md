@@ -205,3 +205,21 @@ shows 0 posts and the creator cannot dispute (hype: restore wiped posts, 12-07):
   each 400-post page has its own) and `expect` (the count). Dry run first, then `execute=true`. It rebuilds the docs
   with `postFromRows` and revives both PG tables. Rows removed for other reasons (`repo_delete`) are not touched.
 - Check after: PG `cp.removed_at` and `p.removed_at` null for the count; Firestore count of the posts subcollection.
+- Many contracts (trolto: restore ghost history, 12-09, 38 contracts): the workflow's concurrency group allows one run
+  at a time (~4 min each), so dispatch them in a loop that waits for each run to finish (`/tmp`-style `gh workflow run` +
+  `gh run view` poll). One dry run first is enough: `expect` refuses a wrong count. Stamps per contract:
+  `select contract_id, min(removed_at), count(*) ... group by 1`. Cancelled ghosts are not scraped (`archived` skip), so
+  restored posts on them take no new posts and stop refreshing.
+
+**Ghosts that keep taking a removed creator's new posts ("why does an expired ghost still take posts", trolto 12-09)**:
+- Before #12614 (11-30), Pay & Cut and "Keep analytics" turned the creator into a ghost handle that kept tracking by design
+  (the old success text: "Analytics will continue tracking"), `expire_reason = 'Creator cut - paid out and removed'`,
+  `pause_new_posts = false`. The scraper treats only 'Creator removed' as a removal
+  (`packages/campaign-eligibility/src/contract.ts`), so it keeps them eligible and flips most back to `active`. About 7,000
+  such ghosts exist (12-09); that is what those brands were promised, so do not pause them platform-wide. Since #12614
+  every removal is `expired` + `pauseNewPosts`.
+- Freeze one brand's ghosts (keep posts, stop new ones): the brand's own route `POST /api/programs/ghost-handles/pause-new-posts`
+  `{programId, ghostUserId: contractor_id}` (refuses cancelled). "Remove a post" for a brand = `POST /api/posts/set-analytics-hidden`
+  `{postId, companyId, hidden:true}`. Both accept Liam's staff token: `with-test-secrets node` + `~/session-board/scripts/test-signin.mjs staff`
+  (`.value.stsTokenManager.accessToken`), Bearer to `https://app.sideshift.app`. Under Mac load the sign-in took ~10 min, so run it
+  in the background with a long timeout.
