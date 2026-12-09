@@ -126,3 +126,16 @@ Creating a client sub-account checks `canSendPayments(uid, parentCompanyId, 'bil
 `users/<agencyId>/members/<uid>.permissions.scopes` and replica `memberships.capability_scopes` first: here it was
 already granted before the run started. A member uid can look like `invite_<hash>`: that is a real Firebase uid
 (`persons.id`), not a pending invite. The grant itself is `update_team_member_scopes` (internal-dashboard MCP).
+
+## "We're on Scale but the seat modal says Starter, 5/3" after an agency switch (her last call, 2026-12-09)
+
+A staff "Convert to agency" (internal dashboard Subscriptions → company control; log line
+`POST /api/internal/dashboard-capabilities/subscription-admin` at the switch time) makes a new agency root
+(`separateAgencySubs`, plan `agency_starter`) and the old brand its `freeClientId`. The client's seats come from the
+root's `entitlements.agencyClientItem.tier` (`resolvePricingOwner` in `lib/pricing-server.ts`), not the brand's old
+plan. Stripe proves the before/after: the conversion invoice has "Unused time on Scale" and "Remaining time on Agency
+client starter". The panel defaulted the client tier to Starter until dashboard #427. Prove the live cap with a root
+script calling `getTeamSeatUsage(<clientId>)` (`maxSeats null` = unlimited). Upgrading the client item to Scale
+lifts the cap at once. Count siblings: replica `companies p join companies c on c.id = p.free_client_id where
+p.entitlements->>'agencyPlatformBilling'='true' and c.created_at < p.created_at`, then compare the client item tier
+with the conversion invoice's "Unused time on <plan>" line.
