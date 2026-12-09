@@ -164,6 +164,11 @@ test('deadPollers leaves loops that can still end: break, exit, counters, timeou
   ]
   const procs = bodies.map((b, i) => ({ pid: 100 + i, ppid: 5, ageSec: 3600, cmd: wrap(b) }))
   for (const p of [...procs]) procs.push({ pid: p.pid + 1000, ppid: p.pid, ageSec: 5, cmd: 'sleep 5' })
+  // a piped loop: zsh forks a subshell with the same command line, which sleeps; the parent runs tee
+  const piped = wrap(`until grep -q nope ${T}/bended.output; do sleep 7; done | tee /tmp/l; npm run deploy`)
+  const looped = wrap(`until grep -q nope ${T}/bended.output; do sleep 7; done`) // same text, as if the parser missed the pipe
+  procs.push({ pid: 400, ppid: 5, ageSec: 3600, cmd: piped }, { pid: 401, ppid: 400, ageSec: 3600, cmd: piped }, { pid: 402, ppid: 401, ageSec: 3, cmd: 'sleep 7' }, { pid: 403, ppid: 400, ageSec: 3600, cmd: 'tee /tmp/l' })
+  procs.push({ pid: 500, ppid: 5, ageSec: 3600, cmd: looped }, { pid: 501, ppid: 500, ageSec: 3600, cmd: looped }, { pid: 502, ppid: 501, ageSec: 3, cmd: 'sleep 7' }, { pid: 503, ppid: 500, ageSec: 3600, cmd: 'tee /tmp/l' })
   procs.push({ pid: 200, ppid: 5, ageSec: 3600, cmd: wrap(`cd /tmp && T=${T}; until grep -q nope $T/bended.output; do sleep 30; done`) })
   procs.push({ pid: 201, ppid: 200, ageSec: 5, cmd: '/bin/sleep 30' })
   // the right loop, but the shell has a child other than sleep: it is not inside the loop now

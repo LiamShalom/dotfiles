@@ -19,6 +19,7 @@ writeFileSync(join(T, "brun.output"), "building…\n");
 writeFileSync(join(T, "bbin.output"), "DONE\0binary\n[exited with code 0]\n");
 writeFileSync(join(T, "butf.output"), "build…done\n[exited with code 0]\n");
 writeFileSync(join(T, "bheld.output"), "launched\n\n[exited with code 0]\n");
+writeFileSync(join(T, "bcrlf.output"), "Server ready\r\nbye\r\n[exited with code 0]\n");
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const exitOf = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }) }).status;
@@ -57,6 +58,10 @@ test("allows loops that can still end, and everything else", () => {
 		`until grep -q "build.done" ${T}/butf.output; do sleep 5; done; echo next`, // not ASCII
 		`until grep -q nope ${T}/bdone.output; do sleep 5; done > /tmp/l & npm run build`,
 		`until grep -q nope ${T}/bdone.output; do sleep 5; done 2>&1 & npm run build`,
+		`until grep -q 'ready$' ${T}/bcrlf.output; do sleep 5; done; echo up`, // CRLF: the greps differ on $
+		`until grep -q nope ${T}/bdone.output; do sleep 5; done 2>&1 | tail -5 && npm run deploy`, // piped
+		`until grep -q 'a\\d' ${T}/bdone.output; do sleep 5; done`, // backslash escape
+		`until grep -q foo'bar' ${T}/bdone.output; do sleep 5; done`, // quotes glued to the pattern
 		`until [ -s /tmp/out.json ]; do sleep 5; done`,
 	];
 	for (const c of ok) assert.equal(exitOf(c), 0, c);

@@ -487,6 +487,8 @@ export function deadPollers(procs = processes(), now = Date.now(), readEnd = fil
 	for (const p of procs) {
 		// An orphan (parent launchd) is the orphan rule's.
 		if (p.ppid === 1 || !TASK_SHELL.test(p.cmd) || p.ageSec * 1000 < deadMs) continue;
+		// A forked subshell (same command line as its parent) runs part of a pipeline, not the whole command.
+		if (procs.some((q) => q.pid === p.ppid && q.cmd === p.cmd)) continue;
 		const body = evalBody(p.cmd);
 		const loop = body && taskPollLoop(body);
 		if (!loop) continue;
@@ -940,7 +942,17 @@ async function main() {
 		} else if (dry) say(`keep ${label}: ${keep}`);
 	}
 
-	const dead = deadPollers(procs, now);
+	let dead = deadPollers(procs, now);
+	// The list above is from the start of the pass; judge again on a fresh one, and kill the fresh trees
+	// of shells found dead both times, so no reused pid is signalled.
+	if (dead.length) {
+		const first = new Set(dead.map((d) => d.pid));
+		try {
+			dead = deadPollers(processes(), Date.now()).filter((d) => first.has(d.pid));
+		} catch {
+			dead = [];
+		}
+	}
 	if (dead.length) {
 		const names = [...new Set(dead.flatMap((d) => d.files.map((f) => f.split("/").pop())))];
 		const label = `${dead.length} poll loop(s) (pids ${dead.map((d) => d.pid).join(" ")}) waiting on ended task(s) ${names.join(", ")}`;

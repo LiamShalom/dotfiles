@@ -33,7 +33,8 @@ function parseTest(ws) {
 		const flags = ws.slice(1).filter((w) => /^-[A-Za-z]+$/.test(w));
 		const args = ws.slice(1).filter((w) => !/^-[A-Za-z]+$/.test(w));
 		// Only flags that mean the same in the shell's grep (ugrep) and /usr/bin/grep, and an ASCII pattern.
-		if (args.length !== 2 || !TASK_PATH.test(args[1]) || flags.some((f) => !/^-[qEFis]+$/.test(f)) || !/^[\x20-\x7e]*$/.test(args[0])) return null;
+		// No backslash escapes or stray quotes, which the two greps or the shell read differently.
+		if (args.length !== 2 || !TASK_PATH.test(args[1]) || flags.some((f) => !/^-[qEFis]+$/.test(f)) || !/^[\x20-\x7e]*$/.test(args[0]) || /[\\'"]/.test(args[0])) return null;
 		return { not, kind: "grep", flags: flags.join("").replace(/-/g, ""), pattern: args[0], file: args[1] };
 	}
 	const inner = ws[0] === "[" && ws.at(-1) === "]" ? ws.slice(1, -1) : ws[0] === "test" ? ws.slice(1) : null;
@@ -55,7 +56,8 @@ export function taskPollLoop(command) {
 	// background, even after redirects (`done > log &`); and no other sleep after it, so a shell found
 	// sleeping is sleeping in this loop.
 	const after = m[5].replace(/^(?:\s*\d*[<>]+&?\s*(?:\S+))*/, "");
-	if (/^\s*&(?!&)/.test(after) || /\bsleep\b/.test(m[5])) return null;
+	// A pipe after the loop runs it in a forked subshell; the shell's next step waits on the pipe.
+	if (/^\s*&(?!&)/.test(after) || /^\s*\|/.test(after) || /\|/.test(m[5]) || /\bsleep\b/.test(m[5])) return null;
 	if (/[$`]/.test(m[1]) || !PREFIX.test(m[1]) || !/^sleep\s+\d+(\.\d+)?$/.test(m[4].trim())) return null;
 	// $T/ paths resolve only from the assignments before the loop. Discarding error output does not
 	// change a test's result.
@@ -92,13 +94,13 @@ export function fileEnd(file) {
 	}
 }
 
-// True for a file under 32 MB of printable ASCII (plus tab, newline, CR), where the shell's grep and
-// /usr/bin/grep agree.
+// True for a file under 32 MB of printable ASCII, tabs and LF line ends, where the shell's grep and
+// /usr/bin/grep agree (with CRLF, a `$` anchor matches in one and not the other).
 function isPlainText(file) {
 	try {
 		if (statSync(file).size > 32 << 20) return false;
 		const buf = readFileSync(file);
-		return buf.every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127));
+		return buf.every((b) => b === 9 || b === 10 || (b >= 32 && b < 127));
 	} catch {
 		return false;
 	}
