@@ -18,8 +18,13 @@ cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
 # below: each line checked starts ~8 processes, and a 100-line command took 5 s (2026-12-09).
 # Quotes and backslashes are removed first, as the checks below remove quotes: "o"p is op.
 op_word='(^|[^[:alnum:]_.-])op[[:space:]]'
-unquoted=${cmd//[\"\'\\]/}
-[[ $unquoted =~ $op_word ]] || exit 0
+# bash 3.2 takes seconds per 40 KB for these removals: there every line is checked, as before.
+fast=0
+((BASH_VERSINFO[0] >= 5)) && fast=1
+if [ "$fast" = 1 ]; then
+  unquoted=${cmd//[\"\'\\]/}
+  [[ $unquoted =~ $op_word ]] || exit 0
+fi
 
 # A part starts with optional ( { ! then/do/else/xargs, variable settings and wrappers, then op
 # (or a path ending in /op) and any global flags before the subcommand.
@@ -35,8 +40,10 @@ split=${split//'>('/$'\n'}
 
 deny=0
 while IFS= read -r part; do
-  unquoted=${part//[\"\'\\]/}
-  [[ $unquoted =~ $op_word ]] || continue
+  if [ "$fast" = 1 ]; then
+    unquoted=${part//[\"\'\\]/}
+    [[ $unquoted =~ $op_word ]] || continue
+  fi
   # Quotes would hide a path such as "/dev/stdout" from the checks below.
   part=$(printf '%s' "$part" | tr -d "\"'")
   prints=0

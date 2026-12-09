@@ -29,10 +29,15 @@ case "$input" in *print-access-token* | *print-identity-token*) matched+=(no-pri
 # op-secrets-gate acts only on op as a word followed by a space, after removing quotes and
 # backslashes ("o"p is op). In the raw JSON a newline or tab is written \n or \t: those become spaces
 # first, then quotes and backslashes go, as in the hook.
-op_probe=${input//\\[nrtfv]/ }
-op_probe=${op_probe//\\u000[bBcC]/ }
-op_probe=${op_probe//[\"\'\\]/}
-[[ $op_probe =~ (^|[^[:alnum:]_.-])op[[:space:]] ]] && matched+=(op-secrets-gate)
+# Under bash 3.2 (no newer bash installed) these removals take seconds: there any "op" starts the hook.
+if ((BASH_VERSINFO[0] >= 5)); then
+	op_probe=${input//\\[nrtfv]/ }
+	op_probe=${op_probe//\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/ }
+	op_probe=${op_probe//[\"\'\\]/}
+	[[ $op_probe =~ (^|[^[:alnum:]_.-])op[[:space:]] ]] && matched+=(op-secrets-gate)
+else
+	case "$input" in *op*) matched+=(op-secrets-gate) ;; esac
+fi
 case "$input" in *gh-approve*--merge*) matched+=(merge-reach-check) ;; esac
 case "$input" in *[Mm]erge*) matched+=(review-merge-gate) ;; esac
 [[ $input =~ simctl|xcodebuild|board-browser|sh([[:space:]]|\\[ntr]) ]] && matched+=(iphone-only-sim)
@@ -43,7 +48,7 @@ shopt -u nocasematch
 # under bash 5.3 in a UTF-8 locale (40 KB took 14 s).
 probe=$input
 id_re='"tool_use_id"[[:space:]]*:[[:space:]]*"[[:alnum:]_]+"'
-[[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
+((BASH_VERSINFO[0] >= 5)) && [[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
 if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] ||
 	[[ $probe =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
 	matched+=(real-account-signin-gate)
@@ -57,7 +62,7 @@ trap 'rm -rf "$tmp"' EXIT
 # fixed order above.
 pids=()
 for i in "${!matched[@]}"; do
-	bash "$HOOKS/${matched[i]}.sh" <<<"$input" >"$tmp/$i.out" 2>"$tmp/$i.err" &
+	"$BASH" "$HOOKS/${matched[i]}.sh" <<<"$input" >"$tmp/$i.out" 2>"$tmp/$i.err" &
 	pids[i]=$!
 done
 # Each hook keeps the time limit it had as a separate hook; one past it is stopped and counts as a

@@ -19,7 +19,8 @@ input=$(cat)
 # under bash 5.3 in a UTF-8 locale (40 KB took 14 s).
 probe=$input
 id_re='"tool_use_id"[[:space:]]*:[[:space:]]*"[[:alnum:]_]+"'
-[[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
+# bash 3.2 takes minutes for this removal on 100 KB: there the check runs on the whole input, as before.
+((BASH_VERSINFO[0] >= 5)) && [[ $input =~ $id_re ]] && probe=${input/"${BASH_REMATCH[0]}"/}
 if [[ ! $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] &&
   [[ ! $probe =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
   exit 0

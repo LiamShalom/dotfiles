@@ -3,7 +3,7 @@
 // Run: node --test bash-gate.test.mjs   (BASH_GATE_COST=1 also prints processes started per call)
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -134,6 +134,38 @@ test("long commands get the same answer, fast", () => {
 	const t = Date.now();
 	assert.equal(together(input(c)).block, "deny");
 	assert.ok((Date.now() - t) / 1000 < 5, "op read, 60 KB: too slow");
+});
+
+// Settings start the gate with the first `bash` on PATH, which can be macOS's bash 3.2. With a newer
+// bash installed the gate moves to it; without one (BASH_GATE_REEXEC=1 stands in for that) it must
+// still answer within its limits, as the separate hooks did.
+test("under bash 3.2, long commands get the same answer within the limits", () => {
+	const shim = mkdtempSync(join(tmpdir(), "bash-gate-bash32-"));
+	try {
+		symlinkSync("/bin/bash", join(shim, "bash"));
+		const line = `cd "/tmp/a b" && grep -q 'x' f.txt | sort -u; echo "done $i" > /dev/null\n`;
+		const tail = { mint: `node -e "admin.auth().${"createCustom"}Token('abc123defghijklmnopqrst4')"`, merge: ["gh pr", "mer" + "ge 123 --squash"].join(" "), token: ["gcloud auth", "print-access-token"].join(" ") };
+		const lookup = join(shim, "lookup.sh");
+		writeFileSync(lookup, '#!/bin/sh\nfor u in "$@"; do echo "$u owner@example.com real"; done\n', { mode: 0o755 });
+		for (const [mode, extra] of [["newer bash found", {}], ["no newer bash", { BASH_GATE_REEXEC: "1" }]]) {
+			const e = { ...env, PATH: `${shim}:${process.env.PATH}`, REAL_ACCOUNT_LOOKUP: lookup, ...extra };
+			for (const [label, end] of Object.entries(tail)) {
+				const json = input(line.repeat(1200) + end);
+				const old = HOOKS.map((h) => spawnSync("/bin/bash", [join(ref, `${h}.sh`)], { input: json, env: e, encoding: "utf8", timeout: 30000 }));
+				const refBlocks = old.some((r) => r.status === 2 || /"deny"/.test(r.stdout));
+				const t = Date.now();
+				const r = spawnSync("/bin/bash", [gate], { input: json, env: e, encoding: "utf8", timeout: 30000 });
+				const secs = (Date.now() - t) / 1000;
+				const blocks = r.status === 2 || /"deny"/.test(r.stdout);
+				// (Under 3.2 the old merge check does not block a 100 KB merge either; only "same" is asked there.)
+				if (label !== "merge") assert.ok(refBlocks, `${mode}, ${label}: the separate hooks should block this`);
+				assert.equal(blocks, refBlocks, `${mode}, ${label}: gate ${blocks ? "blocks" : "allows"}, hooks ${refBlocks ? "block" : "allow"}`);
+				assert.ok(secs < 20, `${mode}, ${label}: took ${secs} s`);
+			}
+		}
+	} finally {
+		rmSync(shim, { recursive: true, force: true });
+	}
 });
 
 test("same answer as the separate hooks on commands that trigger each one", () => {
