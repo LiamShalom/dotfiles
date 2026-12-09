@@ -7,11 +7,12 @@
 //   simulators   Shut down a booted simulator that nothing has used for
 //                SIM_IDLE_MIN (20) minutes: no tool names it (xcodebuild,
 //                simctl, log stream) and no app runs in it. An app left open
-//                with no tool attached keeps it up for SIM_APP_HOURS (1) at
-//                most; a booted simulator runs ~140 processes, and every one
-//                adds to the kernel's process-table work (2026-12-09). A
-//                simulator open in Session Board's pane is never idle: the
-//                board's mirror helper names it. Test clones go once no
+//                with no tool attached keeps it up while the chat that last
+//                used it (~/.cache/agent-sims) runs, since that chat may have
+//                handed it to Liam, and for SIM_APP_HOURS (1) after that chat
+//                ended (4 h when the chat list is unavailable). A booted
+//                simulator runs ~140 processes, all adding to the kernel's
+//                process-table work (2026-12-09). Test clones go once no
 //                xcodebuild has run for 5 minutes.
 //                A shut-down simulator whose last user (~/.cache/agent-sims) is a
 //                Claude session that has ended goes with that session, as its
@@ -70,7 +71,8 @@
 //         agent-reaper.mjs --dry-run   print every decision, stop nothing
 import { execFileSync, spawnSync } from "node:child_process";
 import { listProcesses } from "./proc-list.mjs";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { fileEnd, neverEnds, taskPollLoops } from "./poll-loop.mjs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -462,31 +464,10 @@ export function orphans(procs = processes()) {
 	return out;
 }
 
-// Claude Code's own background-task output files (absolute paths), which it ends with "[exited with code N]".
-const TASK_OUTPUT = /\/[^\s'"]*\/tasks\/[a-z0-9]+\.output\b/g;
-const POLL_LOOP = /\b(until|while)\b[\s\S]*\bdo\b[\s\S]*\bsleep\s+\d/;
-const EXITED = /\[exited with code -?\d+\]\s*$/;
-
-function taskOutputEnd(file) {
-	try {
-		const { size, mtimeMs } = statSync(file);
-		const fd = openSync(file, "r");
-		try {
-			const len = Math.min(size, 200);
-			const buf = Buffer.alloc(len);
-			readSync(fd, buf, 0, len, size - len);
-			return { tail: buf.toString("utf8"), mtimeMs };
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return null;
-	}
-}
-
-// Task shells running a poll loop whose every Claude task output file has ended at least DEAD_POLL_MS
-// ago: what the loop waits for can no longer change, so it never exits. readEnd(file) -> { tail, mtimeMs } | null.
-export function deadPollers(procs = processes(), now = Date.now(), readEnd = taskOutputEnd, deadMs = DEAD_POLL_MS) {
+// Task shells stuck in their first loop for good: its condition only tests Claude task output files
+// (poll-loop.mjs), every one ended at least DEAD_POLL_MS ago, and the condition still says "loop".
+// readEnd(file) -> { tail, mtimeMs } | null and run(test) -> boolean are for tests.
+export function deadPollers(procs = processes(), now = Date.now(), readEnd = fileEnd, deadMs = DEAD_POLL_MS, run = undefined) {
 	const kids = new Map();
 	for (const p of procs) {
 		if (!kids.has(p.ppid)) kids.set(p.ppid, []);
@@ -495,11 +476,15 @@ export function deadPollers(procs = processes(), now = Date.now(), readEnd = tas
 	const out = [];
 	for (const p of procs) {
 		// An orphan (parent launchd) is the orphan rule's.
-		if (p.ppid === 1 || !TASK_SHELL.test(p.cmd) || !POLL_LOOP.test(p.cmd) || p.ageSec * 1000 < deadMs) continue;
-		const files = [...new Set([...p.cmd.matchAll(TASK_OUTPUT)].map((m) => m[0]))];
-		if (!files.length) continue;
-		const ends = files.map(readEnd);
-		if (!ends.every((e) => e && EXITED.test(e.tail) && now - e.mtimeMs >= deadMs)) continue;
+		if (p.ppid === 1 || !TASK_SHELL.test(p.cmd) || p.ageSec * 1000 < deadMs) continue;
+		const loop = taskPollLoops(p.cmd).find((l) => l.first);
+		if (!loop) continue;
+		const settled = loop.files.every((f) => {
+			const e = readEnd(f);
+			return e && now - e.mtimeMs >= deadMs;
+		});
+		if (!settled || !neverEnds(loop, readEnd, run)) continue;
+		const files = loop.files;
 		const tree = [];
 		for (const stack = [p]; stack.length; ) {
 			const q = stack.pop();
@@ -767,6 +752,16 @@ async function main() {
 		return;
 	}
 
+	const live = liveSessionIds();
+	// Whether the chat that last used a simulator still runs: true, false, or null when unknown.
+	const ownerLive = (udid) => {
+		let owner = "";
+		try {
+			owner = readFileSync(join(SIM_USERS, udid), "utf8").trim();
+		} catch {}
+		if (!owner) return false;
+		return live ? isLive(live, owner) : null;
+	};
 	for (const s of bootedSims(procs)) {
 		const st = (next.sims[s.udid] = { ...(state.sims?.[s.udid] ?? { firstSeen: now }) });
 		if (s.client) st.lastClient = now;
@@ -779,12 +774,20 @@ async function main() {
 		if (s.client) why = null;
 		else if (s.set === "testing") why = untended > SIM_CLONE_MS && `test clone, no xcodebuild for ${ago(untended)}`;
 		else if (!s.appRunning) why = idle > SIM_IDLE_MS && `nothing has run in it for ${ago(idle)}`;
-		else why = untended > SIM_APP_MS && `an app has sat open with no tool attached for ${ago(untended)}`;
+		else {
+			const chat = ownerLive(s.udid);
+			// A chat may have handed it to Liam (a pane tab shows no mirror until he opens it), so it stays
+			// while that chat runs; when the chat list is unavailable, the old 4 h limit holds.
+			if (chat) why = null;
+			else {
+				const limit = chat === null ? 4 * 3600e3 : SIM_APP_MS;
+				why = untended > limit && `an app has sat open with no tool attached for ${ago(untended)}, and its chat has ended`;
+			}
+		}
 		if (why) act(`SHUTDOWN ${label}: ${why}`, () => simctl([...(s.set === "testing" ? ["--set", "testing"] : []), "shutdown", s.udid]));
-		else if (dry) say(`keep ${label}: ${s.client ? `in use (pid ${s.client})` : s.appRunning ? "app running" : `idle ${ago(idle)}`}`);
+		else if (dry) say(`keep ${label}: ${s.client ? `in use (pid ${s.client})` : s.appRunning ? `app running${ownerLive(s.udid) ? ", its chat still runs" : ""}` : `idle ${ago(idle)}`}`);
 	}
 
-	const live = liveSessionIds();
 	for (const a of endedSessionAvds(live, now, SIM_USERS, avdLaunches(), procs)) {
 		const label = `Android phone "${a.name}" (${a.serial}), last used ${ago(now - a.usedAt)} ago by ended session ${a.owner}`;
 		if (a.running)
@@ -919,9 +922,11 @@ async function main() {
 		} else if (dry) say(`keep ${label}: ${keep}`);
 	}
 
-	for (const d of deadPollers(procs, now)) {
-		const label = `poll loop (pid ${d.pid}, up ${ago(d.ageSec * 1000)}) waiting on ended task ${d.files.map((f) => f.split("/").pop()).join(", ")}`;
-		act(`KILL ${label}: what it waits for can no longer change`, () => killTree(d.tree.map((q) => q.pid)));
+	const dead = deadPollers(procs, now);
+	if (dead.length) {
+		const names = [...new Set(dead.flatMap((d) => d.files.map((f) => f.split("/").pop())))];
+		const label = `${dead.length} poll loop(s) (pids ${dead.map((d) => d.pid).join(" ")}) waiting on ended task(s) ${names.join(", ")}`;
+		act(`KILL ${label}: what they wait for can no longer change`, () => killTree(dead.flatMap((d) => d.tree.map((q) => q.pid))));
 	}
 
 	const cons = await containers();

@@ -1,0 +1,53 @@
+// Tests for no-task-poll-loop.mjs and the shared parser in ../bin/poll-loop.mjs.
+// Run: node --test no-task-poll-loop.test.mjs
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { resolveDirVars, taskPollLoops } from "../bin/poll-loop.mjs";
+
+const hook = join(dirname(fileURLToPath(import.meta.url)), "no-task-poll-loop.mjs");
+const root = mkdtempSync(join(tmpdir(), "pollhook-"));
+const T = join(root, "sess", "tasks");
+mkdirSync(T, { recursive: true });
+writeFileSync(join(T, "bdone.output"), "heavy: stopped\nfinished one\n\n[exited with code 143]\n");
+writeFileSync(join(T, "bdone2.output"), "ok\n[exited with code 0]\n");
+writeFileSync(join(T, "brun.output"), "building…\n");
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const exitOf = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }) }).status;
+
+test("blocks loops that can never end (live shapes, 2026-12-09)", () => {
+	assert.equal(exitOf(`until grep -q "^exit=" ${T}/bdone.output; do sleep 30; done`), 2);
+	assert.equal(exitOf(`T=${T}; until grep -q nope $T/bdone.output; do sleep 5; done`), 2); // dir variable
+	assert.equal(exitOf(`while ! grep -qE "Merged|failed" ${T}/bdone.output\ndo\n  sleep 10\ndone`), 2);
+	assert.equal(exitOf(`until grep -q x ${T}/bdone.output && grep -q y ${T}/bdone2.output; do sleep 5; done`), 2);
+});
+
+test("allows loops that can still end, and everything else", () => {
+	const ok = [
+		`until grep -q 'Ready in' ${T}/brun.output; do sleep 1; done`, // task still running
+		`until grep -q x ${T}/brun.output && grep -q y ${T}/bdone.output; do sleep 5; done`, // E: waits on a running one too
+		`until curl -sf http://localhost:3000 >/dev/null; do sleep 2; done; tail ${T}/bdone.output`, // F: file read after the loop
+		`until grep -q 'exited with code' ${T}/bdone.output; do sleep 5; done`, // G: met now, ends at once
+		`until grep -q finished ${T}/bdone.output; do sleep 5; done`, // met now
+		`until [ -s ${T}/bdone.output ]; do sleep 5; done`, // met now
+		`until grep -q nope ${T}/bdone.output || curl -sf x; do sleep 5; done`, // B: another way out
+		`until [ -n "$(gh pr view 1 --json state)" ]; do sleep 30; done; tail -8 ${T}/bdone.output`, // A
+		`i=0; while [ $i -lt 40 ] && ! grep -q nope ${T}/bdone.output; do i=$((i+1)); sleep 5; done`, // D: bounded
+		`until [ -s ${T}/bmissing.output ]; do sleep 5; done`, // not ended
+		`grep -q exit= ${T}/bdone.output`,
+		`until [ -s /tmp/out.json ]; do sleep 5; done`,
+	];
+	for (const c of ok) assert.equal(exitOf(c), 0, c);
+});
+
+test("parser: only the loop condition counts, and the first loop is flagged", () => {
+	assert.equal(resolveDirVars(`T=/a/tasks; grep x $T/b1.output \${T}/b2.output`), `T=/a/tasks; grep x /a/tasks/b1.output /a/tasks/b2.output`);
+	const loops = taskPollLoops(`until gh pr checks 1; do sleep 30; done; until grep -q x /a/tasks/b1.output; do sleep 5; done`);
+	assert.equal(loops.length, 1);
+	assert.equal(loops[0].first, false);
+});

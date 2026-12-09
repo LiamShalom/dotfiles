@@ -96,36 +96,37 @@ test('a pass whose ps fails is skipped: no state written, one SKIP line logged',
   const src = readFileSync(fileURLToPath(new URL('./agent-reaper.mjs', import.meta.url)), 'utf8')
   const copy = join(dir, 'agent-reaper.mjs')
   writeFileSync(copy, src)
-  copyFileSync(fileURLToPath(new URL('./proc-list.mjs', import.meta.url)), join(dir, 'proc-list.mjs'))
+  for (const lib of ['proc-list.mjs', 'poll-loop.mjs']) copyFileSync(fileURLToPath(new URL(`./${lib}`, import.meta.url)), join(dir, lib))
   // Neither the lock-free helper nor ps answers.
   execFileSync(process.execPath, [copy], { env: { ...process.env, HOME: dir, PROCS_HELPER: ps, PROC_LIST_PS: ps }, stdio: 'ignore', timeout: 60e3 })
   assert.equal(existsSync(join(dir, '.cache/agent-reaper/state.json')), false)
   assert.match(readFileSync(join(dir, '.claude/logs/agent-reaper.log'), 'utf8'), /SKIP pass: the process list is unavailable/)
 })
 
-test('deadPollers: a loop on task outputs that all ended 10+ min ago is dead; anything else stays', async () => {
+test('deadPollers: kills only a first loop that tests ended task files and can never end', async () => {
   const { deadPollers } = await import('./agent-reaper.mjs')
-  const shell = '/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh && setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval '
+  const shell = '/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh && eval '
   const T = '/private/tmp/claude-501/-Users-x/sess/tasks'
-  const loop = (file) => `${shell}'until grep -q "^exit=" ${T}/${file}.output; do sleep 30; done' < /dev/null`
+  const proc = (pid, body, over = {}) => ({ pid, ppid: 5, ageSec: 3600, cmd: `${shell}'${body}' < /dev/null`, ...over })
   const procs = [
-    { pid: 10, ppid: 5, ageSec: 3600, cmd: loop('bended') },
+    proc(10, `until grep -q "^exit=" ${T}/bended.output; do sleep 30; done`),
     { pid: 11, ppid: 10, ageSec: 20, cmd: 'sleep 30' },
-    { pid: 20, ppid: 5, ageSec: 3600, cmd: loop('brunning') },
-    { pid: 30, ppid: 5, ageSec: 3600, cmd: loop('bjustended') },
-    { pid: 40, ppid: 5, ageSec: 120, cmd: loop('bended') }, // too young
-    { pid: 50, ppid: 1, ageSec: 3600, cmd: loop('bended') }, // orphan: the orphan rule's
-    { pid: 60, ppid: 5, ageSec: 3600, cmd: `${shell}'until grep -q done ${T}/bended.output && grep -q done ${T}/brunning.output; do sleep 5; done'` },
-    { pid: 70, ppid: 5, ageSec: 3600, cmd: `${shell}'grep -q x ${T}/bended.output'` }, // not a loop
-    { pid: 80, ppid: 5, ageSec: 3600, cmd: `${shell}'until [ -s /tmp/out.json ]; do sleep 5; done'` }, // no task output
+    proc(20, `until grep -q "^exit=" ${T}/brunning.output; do sleep 30; done`), // task still running
+    proc(30, `until grep -q "^exit=" ${T}/bjustended.output; do sleep 30; done`), // ended 2 min ago
+    proc(40, `until grep -q "^exit=" ${T}/bended.output; do sleep 30; done`, { ageSec: 120 }), // too young
+    proc(50, `until grep -q "^exit=" ${T}/bended.output; do sleep 30; done`, { ppid: 1 }), // orphan rule's
+    proc(60, `until [ -n "$(gh pr view 1)" ]; do sleep 30; done; tail -8 ${T}/bended.output`), // waits on gh
+    proc(70, `until grep -q met ${T}/bended.output; do sleep 30; done`), // condition met: will end
+    proc(80, `T=${T}; until grep -q finished $T/bended.output; do sleep 5; done`), // dir variable
+    proc(90, `until curl -sf x; do sleep 2; done; until grep -q y ${T}/bended.output; do sleep 5; done`), // not first loop
   ]
   const ends = {
-    [`${T}/bended.output`]: { tail: 'heavy: stopped\n\n[exited with code 143]\n', mtimeMs: now - 60 * MIN },
+    [`${T}/bended.output`]: { tail: 'met\n\n[exited with code 143]\n', mtimeMs: now - 60 * MIN },
     [`${T}/brunning.output`]: { tail: 'still going\n', mtimeMs: now - 60 * MIN },
     [`${T}/bjustended.output`]: { tail: '[exited with code 0]', mtimeMs: now - 2 * MIN },
   }
-  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN)
-  assert.deepEqual(out.map((d) => d.pid), [10])
-  assert.deepEqual(out[0].tree.map((q) => q.pid).sort(), [10, 11])
-  assert.deepEqual(out[0].files, [`${T}/bended.output`])
+  const run = (t) => (t.not ? !(t.pattern === 'met') : t.pattern === 'met')
+  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN, run)
+  assert.deepEqual(out.map((d) => d.pid).sort((a, b) => a - b), [10, 80])
+  assert.deepEqual(out.find((d) => d.pid === 10).tree.map((q) => q.pid).sort(), [10, 11])
 })
