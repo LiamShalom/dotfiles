@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces __HOME__ and loads it. See claude/bin/mcp-keepwarm.mjs.
+     Every 20 minutes, day and night: keeps remote MCP logins in use and alerts once per sign-out. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.sideshift.mcp-keepwarm</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>node</string>
+		<string>__HOME__/.claude/bin/mcp-keepwarm.mjs</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>__HOME__/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>__HOME__</string>
+	</dict>
+	<key>StartInterval</key>
+	<integer>1200</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.claude/logs/mcp-keepwarm.launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.claude/logs/mcp-keepwarm.launchd.log</string>
+</dict>
+</plist>
