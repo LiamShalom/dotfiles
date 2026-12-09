@@ -7,8 +7,12 @@
 //   simulators   Shut down a booted simulator that nothing has used for
 //                SIM_IDLE_MIN (20) minutes: no tool names it (xcodebuild,
 //                simctl, log stream) and no app runs in it. An app left open
-//                with no tool attached keeps it up for SIM_APP_HOURS (4) at
-//                most. Test clones go once no xcodebuild has run for 5 minutes.
+//                with no tool attached keeps it up for SIM_APP_HOURS (1) at
+//                most; a booted simulator runs ~140 processes, and every one
+//                adds to the kernel's process-table work (2026-12-09). A
+//                simulator open in Session Board's pane is never idle: the
+//                board's mirror helper names it. Test clones go once no
+//                xcodebuild has run for 5 minutes.
 //                A shut-down simulator whose last user (~/.cache/agent-sims) is a
 //                Claude session that has ended goes with that session, as its
 //                Chrome window does: deleted, or emptied (`simctl erase`) when
@@ -34,6 +38,12 @@
 //                is launchd goes after VERCEL_ORPHAN_MIN (5): a timeout or a
 //                `| head` kills only the node wrapper, and the native binary
 //                kept running for hours at ~2 GB each (2026-11-23, 13 of them).
+//   pollers      Kill a background-task loop (until/while … sleep) that waits
+//                on Claude Code task output files which all ended ("[exited
+//                with code N]") over DEAD_POLL_MIN (10) minutes ago. The file
+//                can no longer change, so the loop never ends: on 2026-12-09
+//                one chat had 12 such loops starting a grep and a sleep every
+//                30 s for hours. Its chat gets the usual "task exited" note.
 //   xcodebuild   Stop an xcodebuild whose process tree gained under 5 CPU s in
 //                XCODE_HUNG_MIN (60): it is hung and holds an iOS queue slot.
 //   containers   Stop (never remove) a container in the default Colima VM that
@@ -60,7 +70,7 @@
 //         agent-reaper.mjs --dry-run   print every decision, stop nothing
 import { execFileSync, spawnSync } from "node:child_process";
 import { listProcesses } from "./proc-list.mjs";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -69,7 +79,7 @@ import { fileURLToPath } from "node:url";
 const HOME = homedir();
 const env = (k, d) => Number(process.env[k] ?? d);
 const SIM_IDLE_MS = env("SIM_IDLE_MIN", 20) * 60e3;
-const SIM_APP_MS = env("SIM_APP_HOURS", 4) * 3600e3;
+const SIM_APP_MS = env("SIM_APP_HOURS", 1) * 3600e3;
 const SIM_CLONE_MS = 5 * 60e3;
 const DEV_MAX_KB = env("DEV_MAX_GB", 12) * 1024 * 1024;
 const DEV_IDLE_MS = env("DEV_IDLE_HOURS", 2) * 3600e3;
@@ -82,6 +92,7 @@ const EMU_IDLE_MS = env("EMU_IDLE_MIN", 10) * 60e3;
 const KOTLIN_MAX_KB = env("KOTLIN_MAX_GB", 5) * 1024 * 1024;
 const ORPHAN_MS = env("ORPHAN_MIN", 30) * 60e3;
 const VERCEL_ORPHAN_MS = env("VERCEL_ORPHAN_MIN", 5) * 60e3;
+const DEAD_POLL_MS = env("DEAD_POLL_MIN", 10) * 60e3;
 const XCODE_HUNG_MS = env("XCODE_HUNG_MIN", 60) * 60e3;
 const CONTAINER_IDLE_MS = env("CONTAINER_IDLE_HOURS", 24) * 3600e3;
 const CONTAINER_ACTIVE_BYTES = 16 * 1024;
@@ -447,6 +458,55 @@ export function orphans(procs = processes()) {
 		o.devServer = o.tree.some((q) => /^next-server \(v/.test(q.cmd));
 		// Program names only: a task's command line can carry secrets.
 		o.running = [...new Set(o.tree.slice(1).map((q) => q.cmd.split(/\s/)[0].split("/").pop()))].join(", ") || "nothing";
+	}
+	return out;
+}
+
+// Claude Code's own background-task output files (absolute paths), which it ends with "[exited with code N]".
+const TASK_OUTPUT = /\/[^\s'"]*\/tasks\/[a-z0-9]+\.output\b/g;
+const POLL_LOOP = /\b(until|while)\b[\s\S]*\bdo\b[\s\S]*\bsleep\s+\d/;
+const EXITED = /\[exited with code -?\d+\]\s*$/;
+
+function taskOutputEnd(file) {
+	try {
+		const { size, mtimeMs } = statSync(file);
+		const fd = openSync(file, "r");
+		try {
+			const len = Math.min(size, 200);
+			const buf = Buffer.alloc(len);
+			readSync(fd, buf, 0, len, size - len);
+			return { tail: buf.toString("utf8"), mtimeMs };
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return null;
+	}
+}
+
+// Task shells running a poll loop whose every Claude task output file has ended at least DEAD_POLL_MS
+// ago: what the loop waits for can no longer change, so it never exits. readEnd(file) -> { tail, mtimeMs } | null.
+export function deadPollers(procs = processes(), now = Date.now(), readEnd = taskOutputEnd, deadMs = DEAD_POLL_MS) {
+	const kids = new Map();
+	for (const p of procs) {
+		if (!kids.has(p.ppid)) kids.set(p.ppid, []);
+		kids.get(p.ppid).push(p);
+	}
+	const out = [];
+	for (const p of procs) {
+		// An orphan (parent launchd) is the orphan rule's.
+		if (p.ppid === 1 || !TASK_SHELL.test(p.cmd) || !POLL_LOOP.test(p.cmd) || p.ageSec * 1000 < deadMs) continue;
+		const files = [...new Set([...p.cmd.matchAll(TASK_OUTPUT)].map((m) => m[0]))];
+		if (!files.length) continue;
+		const ends = files.map(readEnd);
+		if (!ends.every((e) => e && EXITED.test(e.tail) && now - e.mtimeMs >= deadMs)) continue;
+		const tree = [];
+		for (const stack = [p]; stack.length; ) {
+			const q = stack.pop();
+			tree.push(q);
+			stack.push(...(kids.get(q.pid) ?? []));
+		}
+		out.push({ pid: p.pid, ageSec: p.ageSec, files, tree });
 	}
 	return out;
 }
@@ -857,6 +917,11 @@ async function main() {
 			act(`KILL ${label}: its session is gone, so nothing can read its output`, () => killTree(o.tree.map((q) => q.pid)));
 			delete next.orphans[o.pid];
 		} else if (dry) say(`keep ${label}: ${keep}`);
+	}
+
+	for (const d of deadPollers(procs, now)) {
+		const label = `poll loop (pid ${d.pid}, up ${ago(d.ageSec * 1000)}) waiting on ended task ${d.files.map((f) => f.split("/").pop()).join(", ")}`;
+		act(`KILL ${label}: what it waits for can no longer change`, () => killTree(d.tree.map((q) => q.pid)));
 	}
 
 	const cons = await containers();

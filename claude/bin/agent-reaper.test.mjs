@@ -102,3 +102,30 @@ test('a pass whose ps fails is skipped: no state written, one SKIP line logged',
   assert.equal(existsSync(join(dir, '.cache/agent-reaper/state.json')), false)
   assert.match(readFileSync(join(dir, '.claude/logs/agent-reaper.log'), 'utf8'), /SKIP pass: the process list is unavailable/)
 })
+
+test('deadPollers: a loop on task outputs that all ended 10+ min ago is dead; anything else stays', async () => {
+  const { deadPollers } = await import('./agent-reaper.mjs')
+  const shell = '/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh && setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval '
+  const T = '/private/tmp/claude-501/-Users-x/sess/tasks'
+  const loop = (file) => `${shell}'until grep -q "^exit=" ${T}/${file}.output; do sleep 30; done' < /dev/null`
+  const procs = [
+    { pid: 10, ppid: 5, ageSec: 3600, cmd: loop('bended') },
+    { pid: 11, ppid: 10, ageSec: 20, cmd: 'sleep 30' },
+    { pid: 20, ppid: 5, ageSec: 3600, cmd: loop('brunning') },
+    { pid: 30, ppid: 5, ageSec: 3600, cmd: loop('bjustended') },
+    { pid: 40, ppid: 5, ageSec: 120, cmd: loop('bended') }, // too young
+    { pid: 50, ppid: 1, ageSec: 3600, cmd: loop('bended') }, // orphan: the orphan rule's
+    { pid: 60, ppid: 5, ageSec: 3600, cmd: `${shell}'until grep -q done ${T}/bended.output && grep -q done ${T}/brunning.output; do sleep 5; done'` },
+    { pid: 70, ppid: 5, ageSec: 3600, cmd: `${shell}'grep -q x ${T}/bended.output'` }, // not a loop
+    { pid: 80, ppid: 5, ageSec: 3600, cmd: `${shell}'until [ -s /tmp/out.json ]; do sleep 5; done'` }, // no task output
+  ]
+  const ends = {
+    [`${T}/bended.output`]: { tail: 'heavy: stopped\n\n[exited with code 143]\n', mtimeMs: now - 60 * MIN },
+    [`${T}/brunning.output`]: { tail: 'still going\n', mtimeMs: now - 60 * MIN },
+    [`${T}/bjustended.output`]: { tail: '[exited with code 0]', mtimeMs: now - 2 * MIN },
+  }
+  const out = deadPollers(procs, now, (f) => ends[f] ?? null, 10 * MIN)
+  assert.deepEqual(out.map((d) => d.pid), [10])
+  assert.deepEqual(out[0].tree.map((q) => q.pid).sort(), [10, 11])
+  assert.deepEqual(out[0].files, [`${T}/bended.output`])
+})
