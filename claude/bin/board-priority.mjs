@@ -25,6 +25,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { pinnedSessionPids } from './pinned-sessions.mjs'
+import { listProcesses } from './proc-list.mjs'
 
 const run = promisify(execFile)
 const EVERY_MS = 5000
@@ -151,21 +152,44 @@ export function seconds(etime) {
   return Number(days) * 86400 + clock.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
 
+// The program name from a process's arguments: the base name of its first word, or the name in
+// parentheses that the helper shows when it cannot read the arguments. A path with a space (an app
+// bundle) gives a wrong name, but none of the names this file looks for has one.
+export function nameOf(cmd) {
+  const paren = /^\((.*)\)$/.exec(cmd)
+  return paren ? paren[1] : basename(cmd.split(' ')[0])
+}
+
+// Every process, from Session Board's lock-free helper (proc-list.mjs) instead of two whole-table ps
+// runs every 5 s: ps waits on the kernel lock that every process start and exit takes, which is what
+// makes this Mac slow under load (12-08, 12-09). launchd (pid 1) is left out so a detached tool's chain
+// ends there, as it did when ps listed only this user's processes. pri is read for the Claude daemon
+// only (daemonPri).
 async function processes() {
-  const ps = (columns) => run('/bin/ps', ['-U', String(process.getuid()), '-o', columns], { maxBuffer: 64 * 1024 * 1024, timeout: CALL_TIMEOUT_MS })
-  // Two listings: the program path and the arguments can each contain spaces.
-  const [comm, args] = await Promise.all([ps('pid=,ppid=,etime=,pri=,comm='), ps('pid=,args=')])
-  const argsOf = new Map()
-  for (const line of args.stdout.split('\n')) {
-    const match = /^\s*(\d+)\s+(.*)$/.exec(line)
-    if (match) argsOf.set(Number(match[1]), match[2])
+  return listProcesses()
+    .filter((p) => p.pid > 1)
+    .map((p) => ({ pid: p.pid, ppid: p.ppid, ageS: p.ageSec, pri: null, name: nameOf(p.cmd), args: p.cmd }))
+}
+
+// The scheduling priority of one process (ps -p reads that process alone), or null.
+async function daemonPri(pid) {
+  try {
+    const { stdout } = await run('/bin/ps', ['-o', 'pri=', '-p', String(pid)], { timeout: CALL_TIMEOUT_MS })
+    const pri = Number(stdout.trim())
+    return Number.isFinite(pri) && stdout.trim() ? pri : null
+  } catch {
+    return null
   }
-  return comm.stdout.split('\n').flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)$/.exec(line)
-    if (!match) return []
-    const pid = Number(match[1])
-    return [{ pid, ppid: Number(match[2]), ageS: seconds(match[3]), pri: Number(match[4]), name: basename(match[5]), args: argsOf.get(pid) ?? '' }]
-  })
+}
+
+// The daemon row with its pri filled in, checked at most once a minute (only that row needs pri).
+let priCheckedAt = 0
+async function withDaemonPri(rows, force = false) {
+  const daemon = clampedOrRunningDaemon(rows)
+  if (!daemon || (!force && Date.now() - priCheckedAt < 60_000)) return rows
+  priCheckedAt = Date.now()
+  daemon.pri = await daemonPri(daemon.pid)
+  return rows
 }
 
 function log(line) {
@@ -184,7 +208,7 @@ function log(line) {
 // restarts from a normal process. The daemon's self-restart on a Claude Code upgrade keeps the
 // throttle (11-18: 18:10 clamp survived the 20:17 upgrade).
 export function clampedDaemon(rows) {
-  return rows.find((row) => isSession(row) && / daemon run( |$)/.test(row.args) && row.pri <= 4)
+  return rows.find((row) => isSession(row) && / daemon run( |$)/.test(row.args) && row.pri !== null && row.pri <= 4)
 }
 
 // Restart a clamped daemon from this (normal priority) process. --keep-workers leaves every
@@ -214,7 +238,7 @@ export async function unclampDaemon(pid, io = {}) {
           resolve()
         })
       }),
-    daemon = async () => clampedOrRunningDaemon(await processes()),
+    daemon = async () => clampedOrRunningDaemon(await withDaemonPri(await processes(), true)),
     sleep = wait,
     waitMs = 30_000,
     settleMs = 3_000,
@@ -230,7 +254,7 @@ export async function unclampDaemon(pid, io = {}) {
   await sleep(settleMs)
   const now = await daemon()
   if (!now) return `WARNING restarted clamped Claude daemon ${pid}, but no daemon runs now`
-  if (now.pri <= 4) return `WARNING restarted clamped Claude daemon ${pid}, but daemon ${now.pid} is at background priority`
+  if (now.pri !== null && now.pri <= 4) return `WARNING restarted clamped Claude daemon ${pid}, but daemon ${now.pid} is at background priority`
   return `restarted clamped Claude daemon ${pid} as ${now.pid} at normal priority (sessions kept)`
 }
 
@@ -244,7 +268,7 @@ let clampFixedAt = 0
 const moved = new Map()
 
 async function pass() {
-  const rows = await processes()
+  const rows = await withDaemonPri(await processes())
   const pinned = pinnedSessionPids()
   const clamped = clampedDaemon(rows)
   if (clamped && Date.now() - clampFixedAt > 600_000) {
@@ -263,10 +287,11 @@ async function pass() {
     if (row.ageS < MIN_AGE_S) continue
     // Keyed with the flag: a job demoted before it took a heavy slot must still be promoted.
     if (moved.get(row.pid) === `${flag} ${row.args}`) continue
-    // A process that ended in between fails here; that is fine.
+    // A process that ended in between, or another user's (the list holds every user's), fails here:
+    // it is remembered all the same, so it is not tried again every pass.
     const ok = await run('/usr/sbin/taskpolicy', [flag, '-p', String(row.pid)], { timeout: CALL_TIMEOUT_MS }).then(() => true, () => false)
-    if (!ok) continue
     moved.set(row.pid, `${flag} ${row.args}`)
+    if (!ok) continue
     list.push(row.name)
   }
   const summary = (names) => {

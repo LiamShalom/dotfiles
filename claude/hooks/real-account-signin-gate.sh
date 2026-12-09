@@ -13,8 +13,12 @@
 input=$(cat)
 # The Bash check's cheap exit (below), run on the raw input before any jq: almost every Bash call
 # names no uid-shaped literal and no minting call, and this hook runs on every one in every session.
+# The input's own tool_use_id ("toolu_" + 24 letters and digits) is left out: it matched every call, so
+# until 2026-12-09 this exit never fired and every Bash call ran the ~14 processes below.
+shopt -s extglob
+probe=${input//\"tool_use_id\"*([[:space:]]):*([[:space:]])\"+([[:alnum:]_])\"/}
 if [[ ! $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"mcp__chrome-devtools__ ]] &&
-  [[ ! $input =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
+  [[ ! $probe =~ [A-Za-z0-9]{20}|createCustomToken|create_custom_token|signInWithCustomToken|mint ]]; then
   exit 0
 fi
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""')

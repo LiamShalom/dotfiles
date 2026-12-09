@@ -13,7 +13,11 @@ input=$(cat)
 # Runs on every Bash call in every session: exit before starting jq when the raw input has no "op".
 case "$input" in *op*) ;; *) exit 0 ;; esac
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
-[[ $cmd == *op* ]] || exit 0
+# The checks below need op as a word followed by a space (`op read`, `/usr/local/bin/op item`, `"op"`).
+# Testing that first with bash itself skips "loop", "/opt" and "optimize", and every line without it
+# below: each line checked starts ~8 processes, and a 100-line command took 5 s (2026-12-09).
+op_word="(^|[^[:alnum:]_.-])op[\"']*[[:space:]]"
+[[ $cmd =~ $op_word ]] || exit 0
 
 # A part starts with optional ( { ! then/do/else/xargs, variable settings and wrappers, then op
 # (or a path ending in /op) and any global flags before the subcommand.
@@ -29,6 +33,7 @@ split=${split//'>('/$'\n'}
 
 deny=0
 while IFS= read -r part; do
+  [[ $part =~ $op_word ]] || continue
   # Quotes would hide a path such as "/dev/stdout" from the checks below.
   part=$(printf '%s' "$part" | tr -d "\"'")
   prints=0

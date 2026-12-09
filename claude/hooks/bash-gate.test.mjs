@@ -1,0 +1,125 @@
+// Checks that bash-gate.sh answers exactly as the separate Bash hooks would, on crafted commands that
+// trigger each hook and on recent real commands from this Mac's transcripts.
+// Run: node --test bash-gate.test.mjs   (BASH_GATE_COST=1 also prints processes started per call)
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const gate = join(here, "bash-gate.sh");
+// The reference: the hooks as committed (BASH_GATE_REF, default HEAD), so a change that narrows a hook's
+// own quick check is caught too.
+const ref = mkdtempSync(join(tmpdir(), "bash-gate-ref-"));
+for (const f of ["no-printed-tokens.sh", "heavy-gate.sh", "op-secrets-gate.sh", "merge-reach-check.sh", "review-merge-gate.sh", "iphone-only-sim.sh", "no-tiktok-oembed-liveness.sh", "real-account-signin-gate.sh", "real-account-lookup.mjs"])
+	writeFileSync(join(ref, f), execFileSync("git", ["-C", here, "show", `${process.env.BASH_GATE_REF ?? "HEAD"}:claude/hooks/${f}`]));
+const HOOKS = ["no-printed-tokens", "heavy-gate", "op-secrets-gate", "merge-reach-check", "review-merge-gate", "iphone-only-sim", "no-tiktok-oembed-liveness", "real-account-signin-gate"];
+const locks = mkdtempSync(join(tmpdir(), "bash-gate-locks-"));
+after(() => {
+	rmSync(locks, { recursive: true, force: true });
+	rmSync(ref, { recursive: true, force: true });
+	// merge-reach-check's "asked once" marks for this run's test chat ids
+	const marks = join(homedir(), ".cache/claude-merge-reach");
+	if (existsSync(marks)) for (const f of readdirSync(marks)) if (f.startsWith(`bash-gate-test-${process.pid}-`)) rmSync(join(marks, f), { force: true });
+});
+const env = { ...process.env, REAL_ACCOUNT_LOCK_DIR: locks };
+
+const run = (file, json) => {
+	const r = spawnSync("bash", [file], { input: json, env, encoding: "utf8", timeout: 30000 });
+	return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+};
+
+// What Claude Code makes of the separate hooks: the first block wins (a hook's exit 2, then a deny);
+// otherwise the JSON answers together.
+function separately(json) {
+	const results = HOOKS.map((h) => run(join(ref, `${h}.sh`), json));
+	const isDeny = (r) => r.code === 0 && r.out.includes('"permissionDecision"') && /"deny"/.test(r.out);
+	const blocks = results.filter((r) => r.code === 2).map((r) => r.err);
+	const denies = results.filter(isDeny).map((r) => JSON.parse(r.out).hookSpecificOutput.permissionDecisionReason);
+	if (blocks.length) return { block: "exit2", texts: [...blocks, ...denies] };
+	if (denies.length) return { block: "deny", texts: denies };
+	const answers = results.filter((r) => r.code === 0 && r.out).map((r) => JSON.parse(r.out).hookSpecificOutput);
+	return { block: null, updated: answers.map((a) => a.updatedInput?.command).filter(Boolean).at(-1) ?? null, context: answers.map((a) => a.additionalContext).filter(Boolean).join("\n\n") || null };
+}
+
+function together(json) {
+	const r = run(gate, json);
+	if (r.code === 2) return { block: "exit2", text: r.err };
+	if (!r.out) return { block: null, updated: null, context: null };
+	const h = JSON.parse(r.out).hookSpecificOutput;
+	if (h.permissionDecision === "deny") return { block: "deny", text: h.permissionDecisionReason };
+	return { block: null, updated: h.updatedInput?.command ?? null, context: h.additionalContext ?? null };
+}
+
+// Each side gets its own chat id: some hooks remember per chat that they already asked.
+function same(make, label) {
+	const want = separately(make());
+	const got = together(make());
+	if (!want.block) return assert.deepEqual(got, want, label);
+	assert.equal(got.block, want.block, label);
+	for (const t of want.texts) assert.ok(got.text.includes(t.trim()), `${label}: missing reason ${t.slice(0, 80)}`);
+}
+
+let n = 0;
+const input = (command, over = {}) =>
+	// Shaped as Claude Code sends it, tool_use_id included.
+	JSON.stringify({ session_id: `bash-gate-test-${process.pid}-${n++}`, transcript_path: "/dev/null", cwd: join(homedir(), "sideshift-monorepo"), permission_mode: "bypassPermissions", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "test" }, tool_use_id: `toolu_01${Math.random().toString(36).slice(2, 14)}AbCdEfGhIjKl`, ...over });
+
+const crafted = [
+	"gcloud auth print-access-token",
+	"npm ci",
+	"npx playwright test e2e/foo.spec.ts",
+	"op item get 'Vercel' --format json",
+	"op read op://vault/item/password",
+	'"op" read op://x/y/z',
+	"cd /tmp && op\tread op://tab/x/y",
+	"echo start\nop read op://x/y/z",
+	"(op item get x --format json)",
+	"echo loop; ls /opt; npm run optimize",
+	".claude/skills/pr-approve/scripts/gh-approve 123 --merge",
+	"gh pr merge 123 --squash",
+	"xcrun simctl boot 'iPad Pro 13-inch (M4)'",
+	"curl https://www.tiktok.com/oembed?url=https://www.tiktok.com/@a/video/1",
+	"node -e \"admin.auth().createCustomToken('abcdefghijklmnopqrstuvwx')\"",
+	"git log --oneline -3 3b84a25a0e1f2c3d4e5f60718293a4b5c6d7e8f9",
+	"echo hello",
+	"ls -la",
+];
+
+test("same answer as the separate hooks on commands that trigger each one", () => {
+	for (const c of crafted) same(() => input(c), c);
+});
+
+test("same answer as the separate hooks on recent real commands", () => {
+	const files = execFileSync("/usr/bin/find", [join(homedir(), ".claude/projects"), "-name", "*.jsonl", "-mmin", "-120"], { encoding: "utf8" }).split("\n").filter(Boolean);
+	const cmds = [];
+	for (const f of files) {
+		for (const line of readFileSync(f, "utf8").split("\n")) {
+			if (!line.includes('"name":"Bash"')) continue;
+			let o;
+			try { o = JSON.parse(line); } catch { continue; }
+			for (const c of o.message?.content ?? []) if (c.type === "tool_use" && c.name === "Bash" && typeof c.input?.command === "string") cmds.push(c.input);
+		}
+	}
+	const sample = cmds.sort(() => Math.random() - 0.5).slice(0, Number(process.env.BASH_GATE_SAMPLE ?? 60));
+	assert.ok(sample.length >= 20, `only ${sample.length} real commands found`);
+	for (const ti of sample) {
+		same(() => input(ti.command, { tool_input: ti }), ti.command.slice(0, 200));
+	}
+	if (process.env.BASH_GATE_COST) {
+		const pid = () => spawnSync("/usr/bin/true").pid;
+		const rate = () => { const a = pid(); spawnSync("/bin/sleep", ["3"]); return ((pid() - a + 99999) % 99999 - 1) / 3; };
+		const cost = (fn) => {
+			const bg1 = rate(); const t = Date.now(); const a = pid();
+			for (const ti of sample) fn(input(ti.command, { tool_input: ti }));
+			const used = (pid() - a + 99999) % 99999; const secs = (Date.now() - t) / 1000; const bg2 = rate();
+			return { perCall: ((used - ((bg1 + bg2) / 2) * secs) / sample.length).toFixed(1), ms: ((secs * 1000) / sample.length).toFixed(0) };
+		};
+		const old = cost((json) => HOOKS.forEach((h) => spawnSync("bash", [join(here, `${h}.sh`)], { input: json, env })));
+		const now = cost((json) => spawnSync("bash", [gate], { input: json, env }));
+		console.log(`separate hooks: ${old.perCall} processes, ${old.ms} ms per call; bash-gate: ${now.perCall} processes, ${now.ms} ms per call`);
+	}
+});
