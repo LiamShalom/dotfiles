@@ -15,7 +15,7 @@
 // Any failure (unreadable session files, model timeout, bad output) lets the prompt through: a broken gate must never
 // trap a session. Every decision is logged to ~/.claude/logs/duplicate-session-gate.jsonl.
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -87,16 +87,19 @@ if (input.transcript_path && existsSync(input.transcript_path)) {
   if (first !== null && norm(first) !== norm(prompt)) process.exit(0);
 }
 
-// This process: its record in Claude Code's session registry, found up the parent chain.
+// This process: its record in Claude Code's session registry, by this session's id, else by the hook's parent.
+// Never `ps`: on this Mac it hangs for minutes under load and holds the kernel locks every process start needs.
 function selfProcess() {
   if (process.env.DUP_GATE_SELF) return JSON.parse(process.env.DUP_GATE_SELF);
-  let pid = process.ppid;
-  for (let hops = 0; hops < 10 && pid > 1; hops++) {
-    const rec = readJson(join(claudeDir, 'sessions', `${pid}.json`));
-    if (rec?.sessionId) return rec;
-    try { pid = Number(execFileSync('/bin/ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim()); } catch { return null; }
-  }
-  return null;
+  try {
+    for (const file of readdirSync(join(claudeDir, 'sessions'))) {
+      if (!file.endsWith('.json')) continue;
+      const rec = readJson(join(claudeDir, 'sessions', file));
+      if (rec?.sessionId === sessionId) return rec;
+    }
+  } catch {}
+  const rec = readJson(join(claudeDir, 'sessions', `${process.ppid}.json`));
+  return rec?.sessionId ? rec : null;
 }
 const self = selfProcess();
 // Once per process: a prompt sent after the block, or after you unarchive the session, goes through.
