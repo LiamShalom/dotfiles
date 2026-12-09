@@ -172,6 +172,12 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
    teammate's manual hold is theirs: ask them, and lift it only on Liam's yes. To lift: mint liam@'s ID token
    (memory `internal-dashboard-url`), then from a script `POST https://sideshifters.vercel.app/api/users/<id>/whop-withdrawals`
    `{"blocked":false,"notes":"…"}`. The response `sync.ok` true = Whop confirmed; re-read the users doc.
+   The manual hold blocks the brand paying creators too (`getCapabilityBlock` `provider_hold`,
+   `lib/fraud-controls/block.ts:174`; `/api/one-time-payout` 400 "Whop transfer failed… FraudPaymentBlockError").
+   "Block withdrawals but let them pay creators" (growthschool, 12-09): one `preview_dashboard_action` batch,
+   `users/userId/whop-withdrawals:POST {blocked:false}` THEN `verification/decision:POST {decision:"rejected"}`. Rejected
+   blocks withdraw-to-whop, the payout portal and re-sets Whop `block_move_money_out`, but no payout gate reads it.
+   Check the brand's Whop balance first (`read_dashboard_view /api/users/[userId]/balance`): it is withdrawable for the seconds between the two steps.
 10. Top-up fees (ACH, card) and caps. `FeeConfig` is `percentFee` + `fixedFeeCents` + optional `maxFeeCents`
    (a per-top-up cap, #10765, 11-17). The cap lives only on a `customFees` doc, must be a number, and is never applied
    to wires. The dashboard fee API cannot set it yet: write it with firebase-admin (`ref.update({maxFeeCents})`). Prove
