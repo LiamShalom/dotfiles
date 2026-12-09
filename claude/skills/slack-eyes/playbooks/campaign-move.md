@@ -156,3 +156,17 @@ agency is `PlMGSmHTJOYG9QzdbemHiKgPIJB3` (its clients have email `support+1@side
   `failure_reasons`, `first_failure_message`, `in_progress_count`. Split a guardrail by `failure_reasons` first.
 - A preview refuses every move write with 503 "paused for a short maintenance step"; check a move on prod as the test
   brand (Dev Testing Liam, contract `rnsiKLQbgi555lcXv7JO` between its two e2e campaigns, then move it back).
+
+## Merge two campaigns of one brand into one (mpl: merge ugc campaigns, 2026-12-09)
+
+- No merge tool exists. Path that worked: `POST /api/programs/move-creator` per ACTIVE contract of the dropped campaign
+  (`{contractId, targetProgramId, payoutStartsAt, force:false, clearCustomTerms:false}`), Bearer = staff ID token from
+  `with-test-secrets node ~/session-board/scripts/test-signin.mjs staff` (stsTokenManager.accessToken). Then archive the
+  dropped listing: `POST /api/jobs/status {jobId, action:'archive'}` (withdraws only open-application contracts).
+- A contract with unpaid posts is refused with `requiredPayoutStartsAt`; resend with that date (what the brand's move modal
+  does). Refused for good: ghost-handle contracts ("Cannot move ghost handle contracts") and a creator who already has a
+  pending or active contract on the target ("already has an active contract in the target campaign").
+- Pending contracts (invites, awaiting brand approval) cannot be moved: the move modal leaves invitations out.
+- The move keeps the contract id and its posts, sets `pending_creator_contract_update` (creator re-accepts) and stays active.
+- On a loaded MacBook the fetch times out before it is sent; run the batch on the Mac Studio over ssh (server takes ~10 s each).
+  Proof: replica `contracts.campaign_id` = target with `migration_status='completed'`, and `jobs.posting_status='archived'`.
