@@ -123,6 +123,10 @@ says. Do not repeat a mistake a lesson names.
 Follow steps 3 to 5 of `investigate-slack-issue`. Prove the cause with evidence. If the
 problem is the customer's own action or working as designed, the reply says what they must do.
 
+**What a user did on web or the server from 2026-12-07 on is in BigQuery, not PostHog.** Read it with the monorepo's
+`product-analytics` skill (`node scripts/bq-q.mjs`, `sideshift-d84ee.product_analytics.events_prod`). The PostHog MCP
+answers those days near empty with no error (#14653); PostHog keeps older days, errors, sign-ins and the apps (202481).
+
 For a status alert or outage, start from `~/.claude/bin/incident-snapshot.mjs --at <alert time>` (the
 watcher attaches it to alert jobs): the alert channels, primary CPU and connections, the top queries with
 their text, statements run by hand, and merges, in 10-minute buckets. A symptom (a traffic spike, an
