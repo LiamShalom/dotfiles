@@ -981,17 +981,19 @@ function handOff(file, { reason, failure, question, summary, raised }) {
       // An earlier board chat of this job (one that was deleted, or a raise of a finished job) still counts for archiving.
       const formerBoardIds = [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter((b) => b && b !== id)
       // Only the note this prompt carried is cleared: one written meanwhile goes on the next poll.
-      updateJob(file, { status: 'on_board', reason, boardId: id, formerBoardIds, boardTries: tries, raise: null, raised: null, unpostedReply: null, requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
+      updateJob(file, { status: 'on_board', reason, boardId: id, formerBoardIds, boardTries: tries, handOffWaitSince: null, raise: null, raised: null, unpostedReply: null, requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
       log('to_board', { key: job.hit.key, name, reason, failure, id, summary })
     } catch (error) {
-      // Waiting for the job's running chat to end its turn is not a failed try.
-      if (error.wait) {
-        updateJob(file, { status: 'board_retry', reason, failure, raise: null, ...(raise && { raised: raise }) })
+      // Waiting for the job's running chat to end its turn is not a failed try, for up to 2 hours: a chat stuck in a
+      // turn that long counts as one, so Liam hears about it.
+      const waitSince = readJob(file).handOffWaitSince ?? Date.now()
+      if (error.wait && Date.now() - waitSince < 2 * 3600_000) {
+        updateJob(file, { status: 'board_retry', reason, failure, handOffWaitSince: waitSince, raise: null, ...(raise && { raised: raise }) })
         log('handoff_waits', { key: job.hit.key, name, reason, error: String(error.message) })
         return 'wait'
       }
       const final = tries >= MAX_BOARD_TRIES
-      updateJob(file, { status: final ? 'board_failed' : 'board_retry', reason, failure, boardTries: tries, raise: null, ...(raise && { raised: raise }) })
+      updateJob(file, { status: final ? 'board_failed' : 'board_retry', reason, failure, boardTries: tries, handOffWaitSince: null, raise: null, ...(raise && { raised: raise }) })
       log('to_board_failed', { key: job.hit.key, name, reason, failure, tries, error: String(error.message ?? error) })
       if (final) notify(`Could not put "${name}" on Session Board: ${String(error.message ?? error).slice(0, 120)}`)
     }

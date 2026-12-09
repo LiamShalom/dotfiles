@@ -10,8 +10,9 @@
 // Only the first prompt of a brand-new conversation is checked: a transcript with an earlier prompt (a resumed or
 // woken session, a Slack watcher follow-up, a compacted session) is never checked, so a session that owns the work is
 // never ended because a newer one overlaps it. Each process is checked at most once.
-// "Already working on it": a background job or live session that Session Board has not archived, is not stopped or
-// failed, and either works now or was active in the last 72 hours. A duplicate is certain when its first prompt is
+// "Already working on it": a session Session Board has not archived that started before this one and works now (busy,
+// or a job working, running or waiting on Liam within 72 hours). Finished sessions, forks of this conversation and the
+// session that launched this one never count. A duplicate is certain when its first prompt is
 // the same word for word; otherwise a Sonnet call that sees the new prompt and every candidate's name, board summary
 // and first prompt decides, and only a confident "duplicate" blocks.
 // To start a duplicate on purpose, put `dup-ok` in the prompt. DUP_GATE=off turns the gate off.
@@ -84,10 +85,27 @@ function firstPrompt(file, limit = 32 << 20) {
   return null;
 }
 
-// Only a brand-new conversation: no earlier prompt in its transcript.
-if (input.transcript_path && existsSync(input.transcript_path)) {
-  const first = firstPrompt(input.transcript_path);
-  if (first !== null && norm(first) !== norm(prompt)) process.exit(0);
+// Only a brand-new conversation. A resumed or forked session can write its transcript after this hook starts, so wait for
+// the file (the hook runs beside the session), then skip it when it holds an earlier prompt or says it was forked
+// ("via":"fork"). The session that launched this one ("via":"launch") is its parent, never its duplicate.
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const parents = new Set();
+if (input.transcript_path) {
+  for (let waited = 0; !existsSync(input.transcript_path) && waited < 60_000; waited += 2_000) sleep(2_000);
+  if (existsSync(input.transcript_path)) {
+    const first = firstPrompt(input.transcript_path);
+    if (first !== null && norm(first) !== norm(prompt)) process.exit(0);
+    try {
+      for (const line of readFileSync(input.transcript_path, 'utf8').split('\n').slice(0, 200)) {
+        if (!line.includes('"derived-from"')) continue;
+        const e = JSON.parse(line);
+        for (const d of e.sessions ?? []) {
+          if (d.via === 'fork') { log({ session: sessionId, verdict: 'skip-fork' }); process.exit(0); }
+          if (d.id) parents.add(d.id);
+        }
+      }
+    } catch {}
+  }
 }
 
 // This process: its record in Claude Code's session registry, by this session's id, else by the hook's parent.
@@ -109,7 +127,10 @@ const self = selfProcess();
 const marker = join(stateDir, self?.pid ? `${self.pid}.${self.startedAt ?? ''}` : sessionId);
 if (existsSync(marker)) process.exit(0);
 try { mkdirSync(stateDir, { recursive: true }); writeFileSync(marker, sessionId); } catch {}
-const ownStart = Date.now();
+// When this session started: its background job's creation, else its process's start. Only sessions that started
+// before it can own the work, so two sessions can never each call the other the duplicate.
+const ownJob = self?.jobId ? readJson(join(claudeDir, 'jobs', self.jobId, 'state.json')) : null;
+const ownStart = Date.parse(ownJob?.createdAt ?? '') || Number(self?.startedAt) || STARTED;
 
 // The other sessions, from Claude Code's own files. Not `claude agents --json`: that hangs past 20 s on about a third
 // of calls (2026-12-09). Background jobs (~/.claude/jobs/<id>/state.json), running or asleep, then live processes
@@ -132,7 +153,9 @@ try {
     agents.set(key, { ...job, id: job?.id ?? r.jobId, sessionId: r.sessionId, name: r.name ?? job?.name, cwd: r.cwd ?? job?.cwd, state: job?.state ?? r.status ?? '', pid: r.pid, busy: r.status === 'busy', startedAt: job?.startedAt ?? r.startedAt ?? 0, active: Math.max(job?.active ?? 0, r.updatedAt ?? 0, r.startedAt ?? 0) });
   }
 } catch {}
-const archived = readJson(join(boardData, 'archive.json')) ?? {};
+const archived = readJson(join(boardData, 'archive.json'));
+// Without the board's archive list every archived session would count as live work: check nothing.
+if (!archived) { log({ session: sessionId, verdict: 'error-no-archive-list' }); process.exit(0); }
 const archivedIds = new Set(Object.values(archived).map((e) => e?.id));
 const descriptions = readJson(join(boardData, 'descriptions.json')) ?? {};
 // A session's transcript: the path its job records (a resumed job's conversation can sit under another id), else the project folder its folder maps to. Never a search of
@@ -144,15 +167,16 @@ const transcriptOf = (a) => [
 const candidates = [];
 for (const a of agents.values()) {
   if (Date.now() - STARTED > BUDGET_MS / 2) { log({ session: sessionId, verdict: 'error-slow', ms: Date.now() - STARTED }); process.exit(0); }
-  if (!a?.sessionId || a.sessionId === sessionId) continue;
+  if (!a?.sessionId || a.sessionId === sessionId || parents.has(a.sessionId)) continue;
   if (self && ((a.pid && a.pid === self.pid) || (a.id && a.id === self.jobId))) continue;
   if (archived[a.sessionId] || (a.id && archivedIds.has(a.id))) continue;
   if (a.state === 'stopped' || a.state === 'failed') continue;
   if (a.startedAt && a.startedAt >= ownStart) continue;
   if (TEST_NAME.test(a.name ?? '') || /^\/(private\/)?(var\/folders|tmp)\//.test(a.cwd ?? '')) continue;
-  // Working now: a process that is busy, or a job whose state says it works or waits on someone.
+  // Working on it: a process that is busy, or a job whose state says it works or waits on Liam (asleep or not, active in
+  // the last 72 hours). A session that finished ("done") is not working on anything: a new session may redo its prompt.
   const live = Boolean(a.pid) && (a.busy || LIVE.has(a.state));
-  if (!live && Date.now() - a.active > RECENT_MS) continue;
+  if (!live && !(LIVE.has(a.state) && Date.now() - a.active < RECENT_MS)) continue;
   const file = transcriptOf(a);
   candidates.push({ ...a, live, first: file ? firstPrompt(file, 256 << 10) : null, description: typeof descriptions[a.sessionId] === 'string' ? descriptions[a.sessionId] : '' });
 }
@@ -232,6 +256,9 @@ if (self?.jobId) {
   if (!sentToBoard) log({ ...base, verdict: 'archive-failed', stderr: clip(run.stderr || run.error?.message, 300) });
 }
 if (!sentToBoard) {
-  const text = `${ownName} repeats work ${otherLabel} already does. ${self?.jobId ? 'Archive it' : 'Close it'}, or start it again with dup-ok in the prompt.`;
+  // A terminal or desktop session the board cannot archive: it is ended here, with a notification that says why.
+  const ended = !self?.jobId && self?.pid && (() => { try { process.kill(self.pid, 'SIGTERM'); return true; } catch { return false; } })();
+  const text = `${ownName} repeats work ${otherLabel} already does. ${ended ? 'It was ended' : self?.jobId ? 'Archive it' : 'Close it'}; start it again with dup-ok in the prompt to run it anyway.`;
   spawnSync('/usr/bin/osascript', ['-e', `display notification ${JSON.stringify(clip(text, 230))} with title "Duplicate session"`], { timeout: 30_000 });
+  log({ ...base, verdict: ended ? 'ended-terminal' : 'notified' });
 }
