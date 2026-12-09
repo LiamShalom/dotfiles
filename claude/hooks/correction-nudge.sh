@@ -49,7 +49,9 @@ fi
 # redesigning it" (iOS creator onboarding) got a full one-direction rebuild shipped to TestFlight,
 # and Liam: "This is all awful. I hate this entire new redesign." The Stop check (ask-check.sh)
 # fired only at the end, hours after the build. This note lands when the work starts.
-redesign_ask='(^|[^a-z])(redesign[a-z]*|re-?design[a-z]*|revamp[a-z]*|rework the (look|ui|design|screens?)|make it look|new look|restyle[a-z]*)([^a-z]|$)'
+# 2026-12-09: "Can we update the design of this workflows homepage" matched none of these; one direction
+# was built and Liam: "You should have came to me with some design ideas first".
+redesign_ask='(^|[^a-z])(redesign[a-z]*|re-?design[a-z]*|revamp[a-z]*|rework the (look|ui|design|screens?)|make it look|new look|restyle[a-z]*|(update|change|improve|refresh|rethink|fix|clean up) (the |its |this |that )?(design|look|layout|ui)|(better|new|cleaner) (design|layout))([^a-z]|$)'
 redesign_undo='(^|[^a-z])(revert|go back to|undo|roll back)([^a-z]|$)'
 if [[ $prompt =~ $redesign_ask ]] && ! [[ $prompt =~ $redesign_undo ]]; then
   printf '%s\t%s\n' "$(date -u +%FT%TZ)" "${prompt:0:300}" >>"$HOME/.claude/logs/redesign-ask-nudge.log"
