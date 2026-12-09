@@ -93,6 +93,14 @@ line here no longer matches, fix this file (step 7 of the skill).
   Chrome: find the element whose `containerName` contains `posts-table`, set its width, and count
   `gridTemplateColumns` tracks against the visible cells.
 
+- **Grey tiles with no play icon or count (app "Example videos" shelf, web applicant cards; 2026-12-09, vizi):**
+  that is the loading skeleton, not a missing image. App tiles load the cover through ImageKit
+  `img.sideshift.app/<storage path>?tr=w-360,h-640,q-70` (`DirectImageURL.swift`, `VideoThumbnail.swift`; an
+  uploaded example has `platform: "upload"`). Web card posters load through `/_next/image`
+  (`lib/discover/creator-posters.ts`, 4 s timeout per poster). Check fast: `curl app.sideshift.app/api/jobs/<jobId>`
+  (public) shows `job.exampleVideos`, curl the cover at the ImageKit URL, and search webapp logs for
+  `/_next/image` 4xx/5xx at the screenshot time. All fine = not reproduced: ask for a refresh and a new screenshot.
+
 ## Checks
 
 1. Read the reporter's clip. Ergo links (`share.joinergo.com/c/<id>`) need an email code:
