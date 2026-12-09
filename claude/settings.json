@@ -58,7 +58,8 @@
           {
             "type": "command",
             "command": "bash ~/.claude/hooks/duplicate-session-gate.sh",
-            "timeout": 120
+            "timeout": 600,
+            "async": true
           },
           {
             "type": "command",

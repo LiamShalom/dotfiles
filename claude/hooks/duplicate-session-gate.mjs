@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// UserPromptSubmit: when a NEW conversation starts, checks whether another session already works on the same feature
-// or issue. If one does, the prompt is blocked (no work starts) and Session Board is asked to archive this session
-// (~/session-board/scripts/board-archive.mjs). Liam 2026-12-09: "if I start a session working on a feature or issue
+// UserPromptSubmit (async): when a NEW conversation starts, checks whether another session already works on the same
+// feature or issue. If one does, Session Board is asked to stop and archive this session
+// (~/session-board/scripts/board-archive.mjs); a terminal session, which the board cannot archive, gets a notification.
+// It runs beside the session, not before it: agent processes here run at background priority, and at this Mac's usual
+// load (400-600) a blocking check held every new session's first turn for up to 2 minutes (12-09). A duplicate now
+// works for a minute or two before the board stops it; every other session starts at once. Liam 2026-12-09: "if I start a session working on a feature or issue
 // and there's already another session working on it, it ends immediately and archives itself".
 //
 // Only the first prompt of a brand-new conversation is checked: a transcript with an earlier prompt (a resumed or
@@ -41,9 +44,9 @@ const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-// The whole check stays under this, well inside the hook's 120 s timeout; a check that runs out lets the prompt through.
+// The whole check stays under this, inside the hook's timeout; a check that runs out does nothing.
 const STARTED = Date.now();
-const BUDGET_MS = 75_000;
+const BUDGET_MS = 8 * 60_000;
 let input;
 try { input = JSON.parse(readFileSync(0, 'utf8')); } catch { process.exit(0); }
 const prompt = String(input.prompt ?? '');
@@ -218,18 +221,17 @@ const other = result.match;
 const otherLabel = `"${other.name || other.sessionId.slice(0, 8)}" (${other.id ?? other.sessionId.slice(0, 8)})`;
 log({ ...base, verdict: 'duplicate', how: result.how, of: other.sessionId, ofName: other.name ?? null, reason: result.reason, ...result.meta });
 
-// Session Board archives background sessions only; a terminal session is just stopped from starting.
-let archiveNote = '';
-if (!self?.jobId) archiveNote = 'This terminal session did not start; close it.';
-else if (process.env.DUP_GATE_NO_ARCHIVE !== '1') {
-  const run = spawnSync(process.execPath, [boardArchive, '--session', self.jobId, '--session', sessionId, '--duplicate-of', other.name || other.sessionId.slice(0, 8), '--reason', result.reason], { encoding: 'utf8', timeout: 10_000 });
-  if (run.status === 0) archiveNote = 'Session Board archives this session now.';
-  else {
-    archiveNote = `It could not be archived (${clip(run.stderr || run.error?.message, 120) || `exit ${run.status}`}); archive it yourself.`;
-    log({ ...base, verdict: 'archive-failed', stderr: clip(run.stderr || run.error?.message, 300) });
-  }
+if (process.env.DUP_GATE_NO_ARCHIVE === '1') process.exit(0);
+// Session Board stops and archives a background session, with a notification. A terminal session it cannot archive:
+// that one gets a macOS notification to close it.
+const ownName = self?.name || 'This session';
+let sentToBoard = false;
+if (self?.jobId) {
+  const run = spawnSync(process.execPath, [boardArchive, '--session', self.jobId, '--session', sessionId, '--duplicate-of', other.name || other.sessionId.slice(0, 8), '--reason', result.reason], { encoding: 'utf8', timeout: 30_000 });
+  sentToBoard = run.status === 0;
+  if (!sentToBoard) log({ ...base, verdict: 'archive-failed', stderr: clip(run.stderr || run.error?.message, 300) });
 }
-process.stdout.write(JSON.stringify({
-  decision: 'block',
-  reason: `Duplicate: session ${otherLabel} already works on this. ${result.reason}${archiveNote ? ` ${archiveNote}` : ''} Open that session to continue the work, or start a new session with "dup-ok" in the prompt to run a second one on purpose.`,
-}));
+if (!sentToBoard) {
+  const text = `${ownName} repeats work ${otherLabel} already does. ${self?.jobId ? 'Archive it' : 'Close it'}, or start it again with dup-ok in the prompt.`;
+  spawnSync('/usr/bin/osascript', ['-e', `display notification ${JSON.stringify(clip(text, 230))} with title "Duplicate session"`], { timeout: 30_000 });
+}
