@@ -295,8 +295,10 @@ Never fill the gap with a guess in the reply.
   (`find_account` by email found nothing).
 - Cause: the iOS app's sign-in sheet used the shared Safari session for Instagram (registry `browserSession: 'shared'`
   in `lib/api/creator-social-oauth/providers/instagram.entry.ts`), so Safari's saved Instagram account came back.
-  Fixed in #15190 (12-08): Instagram is `'ephemeral'` like Facebook (#9863). No app release needed: iOS 2.30 reads the
-  field from `connect/start`. Android ignores it. Check the live value with a test-creator `POST
-  /api/internal/creator/social-oauth/connect/start {provider}` and read `browserSession`.
+  Do NOT switch Instagram to `'ephemeral'`: #15190 tried it 12-08 and was reverted by #15220 the same night (iOS
+  Instagram completions 19:00-22:00 ET fell to 24% from 31-38%; the reporter then hit Meta's captcha and an empty
+  Instagram login with no callback). Reply instead: in Safari open instagram.com, log out of account B, log in as A,
+  then Connect Instagram in the app again. iOS reads the field from `connect/start` (no app release); Android ignores
+  it. Check the live value with a test-creator `POST /api/internal/creator/social-oauth/connect/start {provider}`.
 - The creator-social-oauth tests are listed in `scripts/ci/test-files-not-in-ci.json`, so CI does not run them: run
   them locally.
