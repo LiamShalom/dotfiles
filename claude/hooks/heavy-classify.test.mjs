@@ -73,6 +73,12 @@ test("the shared-package build is queued", () => {
 	assert.ok(!refused("npm run build:packages"));
 });
 
+test("an app package build (Session Board's electron-builder) is queued, so it runs at normal priority", () => {
+	// 12-09: outside a slot, its compile step got under 1 CPU second in 35 minutes at load 590.
+	assert.ok(queued("npm run package", OTHER));
+	assert.ok(queued("cd ~/session-board && npm run package", OTHER));
+});
+
 test("Gradle builds and tests are queued; info tasks are not", () => {
 	assert.ok(queued("cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :core:test --tests '*X*'", OTHER));
 	assert.ok(queued("./gradlew assembleDebug", OTHER));

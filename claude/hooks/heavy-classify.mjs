@@ -35,7 +35,7 @@ const VITEST_WORKERS = process.env.AGENT_VITEST_MAX_WORKERS || "4";
 // and the xcode pool runs up to three builds at once (two slots and a pinned spare): 6 keeps
 // all three within this Mac's 18 cores.
 const XCODE_JOBS = process.env.AGENT_XCODE_JOBS || "6";
-const HEAVY_SCRIPTS = new Set(["build", "build:packages", "typecheck", "typecheck:tests", "typecheck:ts6", "lint", "test:firestore-writer-conformance"]);
+const HEAVY_SCRIPTS = new Set(["build", "build:packages", "package", "typecheck", "typecheck:tests", "typecheck:ts6", "lint", "test:firestore-writer-conformance"]);
 const VITEST_SCRIPTS = new Set(["test", "test:run", "test:coverage"]);
 const CI_TYPECHECK_SCRIPTS = new Set(["typecheck", "typecheck:tests", "typecheck:ts6"]);
 const CI_TYPECHECK_PROJECTS = /^(\.\/?|(\.\/)?tsconfig(\.tests)?\.json)$/;
