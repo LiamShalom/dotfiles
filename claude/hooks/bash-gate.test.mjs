@@ -75,6 +75,8 @@ const crafted = [
 	"op item get 'Vercel' --format json",
 	"op read op://vault/item/password",
 	'"op" read op://x/y/z',
+	'"o"p read op://x/y/z',
+	"o''p read op://x/y/z",
 	"cd /tmp && op\tread op://tab/x/y",
 	"echo start\nop read op://x/y/z",
 	"(op item get x --format json)",
@@ -88,6 +90,22 @@ const crafted = [
 	"echo hello",
 	"ls -la",
 ];
+
+test("a hung hook is stopped at its own limit and another hook's block still comes through", () => {
+	const dir = mkdtempSync(join(tmpdir(), "bash-gate-hung-"));
+	try {
+		writeFileSync(join(dir, "no-printed-tokens.sh"), "sleep 60\n");
+		writeFileSync(join(dir, "review-merge-gate.sh"), `echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"fake merge block"}}'\n`);
+		const t = Date.now();
+		const r = spawnSync("bash", [gate], { input: input("gcloud auth print-access-token; gh pr merge 1"), env: { ...env, BASH_GATE_HOOKS: dir }, encoding: "utf8", timeout: 30000 });
+		const secs = (Date.now() - t) / 1000;
+		assert.equal(r.status, 0);
+		assert.match(r.stdout, /fake merge block/);
+		assert.ok(secs < 9, `took ${secs} s`);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("same answer as the separate hooks on commands that trigger each one", () => {
 	for (const c of crafted) same(() => input(c), c);

@@ -27,6 +27,9 @@ cmds=(
   "grep -r 'op read' docs/"
   "echo 'op' and more"
   "cd /tmp && op	read op://tab/x/y"
+  "\"o\"p read op://x/y/z"
+  "o''p read op://x/y/z"
+  "o\\p read op://x/y/z"
 )
 for c in "${cmds[@]}"; do
   json=$(jq -n --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}')

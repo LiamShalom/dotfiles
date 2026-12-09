@@ -18,9 +18,12 @@ IFS= read -r -d '' input
 matched=()
 case "$input" in *print-access-token* | *print-identity-token*) matched+=(no-printed-tokens) ;; esac
 [[ $input =~ npm|yarn|bun|next|run\ dev|vitest|tsc|eslint|xcodebuild|simctl|adb|emulator|agent-preflight|gradle|playwright|e2e ]] && matched+=(heavy-gate)
-# op-secrets-gate acts only on op as a word followed by a space; in the raw JSON a newline, tab or
-# quote next to it is escaped (\n, \t, \"), so those count as edges too.
-[[ $input =~ (^|[^[:alnum:]_.-]|\\[nrt])op([\\\"\']|\\[nrt])*([[:space:]]|\\[nrt]) ]] && matched+=(op-secrets-gate)
+# op-secrets-gate acts only on op as a word followed by a space, after removing quotes and
+# backslashes ("o"p is op). In the raw JSON a newline or tab is written \n or \t: those become spaces
+# first, then quotes and backslashes go, as in the hook.
+op_probe=${input//\\[nrt]/ }
+op_probe=${op_probe//[\"\'\\]/}
+[[ $op_probe =~ (^|[^[:alnum:]_.-])op[[:space:]] ]] && matched+=(op-secrets-gate)
 case "$input" in *gh-approve*--merge*) matched+=(merge-reach-check) ;; esac
 case "$input" in *[Mm]erge*) matched+=(review-merge-gate) ;; esac
 [[ $input =~ simctl|xcodebuild|board-browser|sh([[:space:]]|\\[ntr]) ]] && matched+=(iphone-only-sim)
@@ -45,6 +48,32 @@ for i in "${!matched[@]}"; do
 	bash "$HOOKS/${matched[i]}.sh" <<<"$input" >"$tmp/$i.out" 2>"$tmp/$i.err" &
 	pids[i]=$!
 done
+# Each hook keeps the time limit it had as a separate hook; one past it is stopped and counts as a
+# non-blocking error, as Claude Code treated it, so a hung hook cannot make this gate run out of time
+# and lose the other hooks' blocks. (settings.json gives this gate 25 s, above the longest limit.)
+limit_of() {
+	case $1 in
+	heavy-gate | iphone-only-sim) echo 10 ;;
+	real-account-signin-gate) echo 20 ;;
+	*) echo 5 ;;
+	esac
+}
+(
+	trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+	t=0
+	for lim in 5 10 20; do
+		sleep $((lim - t)) &
+		nap=$!
+		wait "$nap"
+		t=$lim
+		for i in "${!matched[@]}"; do
+			[ "$(limit_of "${matched[i]}")" = "$lim" ] && kill -TERM "${pids[i]}" 2>/dev/null
+		done
+	done
+	# No output: Claude Code reads this gate's output until the pipe closes, so a sleep left here must
+	# not hold it open.
+) >/dev/null 2>&1 </dev/null &
+watchdog=$!
 answers=()
 blocks=()
 denies=()
@@ -64,6 +93,8 @@ for i in "${!matched[@]}"; do
 		answers+=("$out")
 	fi
 done
+kill -TERM "$watchdog" 2>/dev/null
+wait "$watchdog" 2>/dev/null
 reasons() { printf '%s\n' "${denies[@]}" | jq -rs 'map(.hookSpecificOutput.permissionDecisionReason // empty) | join("\n\n")' 2>/dev/null; }
 if ((${#blocks[@]})); then
 	{
