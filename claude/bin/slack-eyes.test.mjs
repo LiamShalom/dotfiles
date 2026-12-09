@@ -1288,3 +1288,14 @@ test('product-bugs 12-08: a SideShift team channel takes any account\'s data, ev
   assert.deepEqual(accountProblems(reply, 'C09AYPYCXE3', ['8OOo0f1J7dfkZG46uX3ZGOaw9xI3'], false, foreign), [])
   assert.match(accountProblems(reply, 'C09AYPYCXE3', ['8OOo0f1J7dfkZG46uX3ZGOaw9xI3'], true, foreign)[0], /not this channel's/)
 })
+
+import { handOffRoute } from './slack-eyes.mjs'
+
+test('a hand-off types into the job\'s running chat, waits while it is in a turn, and resumes only a sleeping or missing one', () => {
+  // 12-09: resuming a chat that still ran made four copies of one conversation ("j2: instagram connects").
+  assert.equal(handOffRoute({ id: 'a', pid: 42, status: 'idle' }), 'type')
+  assert.equal(handOffRoute({ id: 'a', pid: 42, status: 'busy' }), 'wait')
+  assert.equal(handOffRoute({ id: 'a', pid: 42, status: 'waiting' }), 'wait')
+  assert.equal(handOffRoute({ id: 'a', status: 'idle' }), 'resume')
+  assert.equal(handOffRoute(null), 'resume')
+})

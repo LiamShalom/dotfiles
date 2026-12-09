@@ -57,6 +57,11 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bash ~/.claude/hooks/duplicate-session-gate.sh",
+            "timeout": 120
+          },
+          {
+            "type": "command",
             "command": "bash ~/.claude/hooks/correction-nudge.sh",
             "timeout": 5
           }

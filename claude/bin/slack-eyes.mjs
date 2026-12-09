@@ -939,7 +939,7 @@ const takeLock = (file) => {
 }
 
 // `raised` carries a raise's prompt details ({ stopped, status, messages }); kept on the job so a
-// retried hand-off sends the same prompt. Returns false when another process holds the hand-off.
+// retried hand-off sends the same prompt. Returns false when another process holds the hand-off, 'wait' while the job's running chat is in a turn.
 function handOff(file, { reason, failure, question, summary, raised }) {
   const lock = takeLock(file)
   if (!lock) {
@@ -968,8 +968,8 @@ function handOff(file, { reason, failure, question, summary, raised }) {
           agentsCache = null
           live = boardAgentOf(job, backgroundAgents())
         } catch {}
-        const how = live ? boardDelivery(live) : 'resume'
-        if (how === 'wait') throw new Error(`${live.id} is in a turn; the hand-off waits for it to end`)
+        const how = handOffRoute(live)
+        if (how === 'wait') throw Object.assign(new Error(`${live.id} is in a turn; the hand-off waits for it to end`), { wait: true })
         if (how === 'type') {
           typeInto(live.id, `${text}${otherThreadsNote(job)}${note}`)
           id = live.id
@@ -984,6 +984,12 @@ function handOff(file, { reason, failure, question, summary, raised }) {
       updateJob(file, { status: 'on_board', reason, boardId: id, formerBoardIds, boardTries: tries, raise: null, raised: null, unpostedReply: null, requestNote: noteAfterSend(readJob(file).requestNote, job.requestNote), ...(job.eyesNote && { eyesNote: null }) })
       log('to_board', { key: job.hit.key, name, reason, failure, id, summary })
     } catch (error) {
+      // Waiting for the job's running chat to end its turn is not a failed try.
+      if (error.wait) {
+        updateJob(file, { status: 'board_retry', reason, failure, raise: null, ...(raise && { raised: raise }) })
+        log('handoff_waits', { key: job.hit.key, name, reason, error: String(error.message) })
+        return 'wait'
+      }
       const final = tries >= MAX_BOARD_TRIES
       updateJob(file, { status: final ? 'board_failed' : 'board_retry', reason, failure, boardTries: tries, raise: null, ...(raise && { raised: raise }) })
       log('to_board_failed', { key: job.hit.key, name, reason, failure, tries, error: String(error.message ?? error) })
@@ -1606,7 +1612,7 @@ async function recoverJobs() {
       // A raise asked while the runner died: its turn is stopped all the same.
       const reason = job.raise ? 'raised' : job.reason ?? 'run_failed'
       updateJob(file, { status: 'handing_off', pid: process.pid })
-      handOff(file, { reason, failure, ...(job.raise && { raised: { stopped: true } }) })
+      if (handOff(file, { reason, failure, ...(job.raise && { raised: { stopped: true } }) }) === 'wait') continue
       await listSet(file, { status: 'needs_you', note: failure })
     }
   }
@@ -1699,6 +1705,10 @@ export function boardDelivery(agent) {
   if (!agent.pid) return 'resume'
   return agent.status === 'idle' ? 'type' : 'wait'
 }
+
+// How a hand-off reaches the job's chat: typed into it when it runs and is idle, after its turn when it
+// runs and is busy, or a resume (a sleeping chat, or none) that continues the conversation.
+export const handOffRoute = (agent) => (agent?.pid ? boardDelivery(agent) : 'resume')
 
 // The chat by its background id first: a resume gives it a new conversation id.
 export const boardAgentOf = (job, agents) =>
