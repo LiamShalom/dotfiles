@@ -203,6 +203,8 @@ Write the reply in Liam's voice:
 3. Use the "Reply" content rules in step 7 of `investigate-slack-issue`: check every claim,
    never admit fault to a customer or creator, and give a cause only when they asked why.
    Ignore its draft step: the :eyes: approves the reply (sent as below).
+4. To a customer or creator, never write "Whop", even when they do: say "our payment
+   processor". Teammates may read the name.
 
 What the reply says depends on the outcome:
 
