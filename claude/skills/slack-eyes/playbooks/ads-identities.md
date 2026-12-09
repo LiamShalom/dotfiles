@@ -78,3 +78,5 @@ portfolio than the ad account is NOT the cause: 5 verified connections use a Pag
 `meta_business_id` (query `jsonb_array_elements(metadata->'metaDebugSnapshot'->'pages')` where `id = meta_page_id`).
 The live token is encrypted (`META_TOKEN_ENCRYPTION_KEY`, prod only) and `/api/admin/meta-diagnostics` needs an admin
 session, so an agent cannot call Meta as the brand.
+Fix that worked (blyss, 12-09): the brand gave that Facebook profile full control of the Page in the business manager
+that owns it, then reconnected; the same row went `verified` with 20 Pages and an Instagram.
