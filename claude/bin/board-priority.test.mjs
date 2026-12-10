@@ -99,3 +99,20 @@ test('a job sent to the Mac Studio runs its staging and copy-back at normal prio
   assert.deepEqual(pids(toPromote(remote)), [81, 82, 83])
   assert.deepEqual(pids(toDemote(remote)), [80])
 })
+
+test("a new worktree's checkout runs at normal priority; other git work stays in the background", () => {
+  const add = '/opt/homebrew/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null -c checkout.workers=16 worktree add -B worktree-fix+x /Users/x/repo/.claude/worktrees/fix+x origin/main'
+  const checkout = [
+    { pid: 10, ppid: 1, name: 'claude', args: 'claude bg-spare --bg-spare /tmp/cc-daemon-501/x/spare/a.claim.sock' },
+    { pid: 80, ppid: 10, name: 'git', args: add },
+    { pid: 81, ppid: 80, name: 'git', args: '/opt/homebrew/opt/git/libexec/git-core/git reset --hard --no-recurse-submodules' },
+    { pid: 82, ppid: 81, name: 'git', args: '/opt/homebrew/opt/git/libexec/git-core/git checkout--worker' },
+    // An orphan left by a failed EnterWorktree: launchd is its parent.
+    { pid: 83, ppid: 1, name: 'git', args: '/opt/homebrew/opt/git/libexec/git-core/git reset --hard --no-recurse-submodules' },
+    { pid: 90, ppid: 10, name: 'zsh', args: 'zsh -c git status' },
+    { pid: 91, ppid: 90, name: 'git', args: 'git status --short' },
+    { pid: 92, ppid: 90, name: 'git', args: 'git -C /Users/x/repo grep -n worktree add origin/main' },
+  ]
+  assert.deepEqual(pids(toPromote(checkout)), [80, 81, 82, 83])
+  assert.deepEqual(pids(toDemote(checkout)), [90, 91, 92])
+})

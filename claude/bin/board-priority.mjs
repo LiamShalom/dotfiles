@@ -72,6 +72,21 @@ export function isAssetCompiler(row) {
   return /^(actool|ibtool|ibtoold|AssetCatalogSimulatorAgent)$/.test(row.name)
 }
 
+// The checkout of a new worktree: Claude Code's EnterWorktree runs `git -c checkout.workers=16
+// worktree add`, which runs `git reset --hard --no-recurse-submodules` and 16 checkout--worker
+// processes that write the repo's ~41k files. In the background band the disk throttle holds them
+// for 10+ minutes while they hold file-system locks, and with several at once every process start
+// on the Mac waits (12-10: `claude attach` took 10-40 s, /usr/bin/true up to 17 s). Moved to normal
+// priority, 7 checkouts that had run 7-9 minutes finished in 8 s and starts fell to ~1 s.
+export function isWorktreeCheckout(row) {
+  if (row.name !== 'git') return false
+  // git starts these itself, by its internal path, so a command that only mentions them (a
+  // `git grep "reset --hard"`) never matches.
+  if (/^\S*\/git-core\/git (checkout--worker|reset --hard --no-recurse-submodules)( |$)/.test(row.args)) return true
+  // Claude Code's own `worktree add`: kept at normal priority so its workers start there.
+  return / -c checkout\.workers=\d+ /.test(row.args) && / worktree add /.test(row.args)
+}
+
 // A job that holds a heavy-queue slot (~/.claude/bin/heavy runs it under `lockf <slot file>`).
 // At most five run at once (2 general, 1 build, 2 iOS), and every other queued job waits on
 // them. In the background band the disk throttle stretched them 30-100x (11-17: a 1-minute
@@ -126,7 +141,7 @@ function inSlot(row, chain) {
 export function toPromote(rows, pinned = new Set()) {
   const ancestors = ancestorsIn(rows)
   return rows.filter((row) => {
-    if (isAssetCompiler(row)) return true
+    if (isAssetCompiler(row) || isWorktreeCheckout(row)) return true
     const chain = ancestors(row)
     return inSlot(row, chain) || inPinned(chain, pinned)
   })
@@ -136,7 +151,7 @@ export function toPromote(rows, pinned = new Set()) {
 export function toDemote(rows, pinned = new Set()) {
   const ancestors = ancestorsIn(rows)
   return rows.filter((row) => {
-    if (isSession(row) || isAssetCompiler(row)) return false
+    if (isSession(row) || isAssetCompiler(row) || isWorktreeCheckout(row)) return false
     const chain = ancestors(row)
     if (inSlot(row, chain) || inPinned(chain, pinned)) return false
     if (isAgentService(row) || chain.some((up) => isSession(up) || isAgentService(up))) return true
