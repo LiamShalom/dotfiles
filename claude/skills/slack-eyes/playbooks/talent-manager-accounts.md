@@ -36,6 +36,20 @@ the finish check bounced it. Prove a manager action from code or a real session 
   (`__tests__/app/creator-layout-manager-only-login.test.tsx`) and nothing reads the flag on existing
   contracts. Put the script under the worktree's `scripts/` (a file in job tmp cannot resolve `dotenv`). A brand login (Employer/Member) needs
   the longer reset in memory `talent-at-sideshift-is-a-manager`.
+- **The manager email is a creator login with live contracts of the SAME person's other login** (undercurrent,
+  12-10): move them with `scripts/repair-move-contracts-to-creator.ts --from <uid> --to <uid> --contracts <ids>
+  [--cancel-duplicate <pending id on TO>]` (dry run default, `--write` applies; PR #15604). It moves contract, posts,
+  handle requests, roster and campaign chat through the app write paths; verify with `contracts.contractor_id`,
+  `contract_posts.contractor_id`, `handle_requests.person_id`. A first `--write` can die on "pg app replica connection
+  init timed out" with nothing written: dry-run again, then retry. Then dashboard `admin-tools/talent-managers`
+  make-manager by email works, and rename the login (`authAccountData.updateUser(uid,{name})`): creators see that
+  name on her requests. Money already on the old login's Whop stays unless you prove whose it is (`whop_list_payouts`
+  metadata names the source).
+- **Putting existing creators under a manager:** staff `link-creator` needs a talent agency (unmerged as of 12-10),
+  so the manager sends it: account switcher > "Add creators" (`company-switcher-modal.tsx`), name + email. An email
+  with an account gets a request the creator accepts; an email with none gets a created profile and a claim link
+  (`invite-influencer.usecase.ts`). After accept, a manager with no agency receives the creator's deal pay
+  (`lib/api/talent/payout-recipient.ts`): say so.
 - **The contract belongs to one of the manager's creators**, never the manager. The manager opens the
   campaign invite link signed in, picks or adds the creator it is for, and signs.
 - **"Set her up and move these creators under her": check first, it is often done.** A manager makes
