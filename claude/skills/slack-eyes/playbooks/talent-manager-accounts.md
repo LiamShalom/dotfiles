@@ -38,7 +38,9 @@ the finish check bounced it. Prove a manager action from code or a real session 
   the longer reset in memory `talent-at-sideshift-is-a-manager`.
 - **The manager email is a creator login with live contracts of the SAME person's other login** (undercurrent,
   12-10): move them with `scripts/repair-move-contracts-to-creator.ts --from <uid> --to <uid> --contracts <ids>
-  [--cancel-duplicate <pending id on TO>]` (dry run default, `--write` applies; PR #15604). It moves contract, posts,
+  [--cancel-duplicate <pending id on TO>]` (dry run default, `--write` applies; resumable). Not on main: PR #15604 was
+  closed because its handle-request write needs a new campaignsDomainRepo command; check out branch
+  `fix/move-contracts-between-creator-logins` to run it. It moves contract, posts,
   handle requests, roster and campaign chat through the app write paths; verify with `contracts.contractor_id`,
   `contract_posts.contractor_id`, `handle_requests.person_id`. A first `--write` can die on "pg app replica connection
   init timed out" with nothing written: dry-run again, then retry. Then dashboard `admin-tools/talent-managers`
