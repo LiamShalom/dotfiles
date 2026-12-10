@@ -22,3 +22,7 @@ linked TikTok or Instagram accounts from applicants, or what a boost delivered (
   `companyId` but no job. A credit spend shows only as `jobs/<id>.boosts.<sku>.history[].appliedAtMs`. Tier and
   Spotlight bookings, and comps (`source: comp`, actor `spotlight-launch-seed` gave 28 brands 59 free Spotlight weeks
   at launch), are in `boostProcessedPayments`. Check comps against past buyers before calling a drop lost demand.
+- Comping a boost ("can you boost X's campaign"): dashboard action `admin-tools/company-overrides:POST` with
+  `comp_boost_tier` { jobId, tier elite, weeks 4, requestId } (or `comp_spotlight`). It writes
+  `jobs/<id>.boosts.tier.segments[]` with `source: comp`; check that row after. A campaign can have duplicate job
+  docs: boost the one creators see (`listing_events` count by `job_id`). Proved 2026-12-10, HiStrips.
