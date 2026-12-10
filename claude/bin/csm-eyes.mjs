@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountsNote, asData, channelProblems, downloadFile, extShared, loomNote, messageText, readLearning, savedAccounts, SIDESHIFT_TEAM, slack, unprovenClaims } from './slack-eyes.mjs'
+import { SLACK_TEXT_MODEL, slackNeonText } from './slack-neon-text.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -389,16 +390,16 @@ Describe only habits the messages show; write "not enough data" where they show 
 <messages>
 ${sample}
 </messages>`
-  const run = spawnSync(CLAUDE, ['-p', prompt, '--model', 'sonnet', '--effort', 'low', '--restricted', '--tools', '', '--strict-mcp-config', '--output-format', 'json'], {
-    cwd: VOICES, encoding: 'utf8', timeout: VOICE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: CHILD_PATH },
-  })
-  let result = null
-  try { result = JSON.parse(run.stdout) } catch {}
-  const text = String(result?.result ?? '').trim()
-  if (!text.startsWith('#') || result?.is_error) throw new Error(`the profile run failed: ${(text || run.stderr || '').slice(0, 160)}`)
+  const text = draftVoiceProfile(prompt)
   writeFileSync(voiceFile(user), `${scrubVoice(text)}\n`)
-  log('voice_built', { user, messages: stats.messages, cost_usd: result.total_cost_usd })
+  log('voice_built', { user, messages: stats.messages, model: SLACK_TEXT_MODEL })
   return stats
+}
+
+export function draftVoiceProfile(prompt) {
+  const text = slackNeonText(prompt, { timeout: VOICE_TIMEOUT_MS, path: CHILD_PATH }).response.trim()
+  if (!text.startsWith('#')) throw new Error('Antigravity did not return a Markdown voice profile')
+  return text
 }
 
 // --- One job: read the thread, run the investigation, check the draft, DM it.
