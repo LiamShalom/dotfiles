@@ -1940,19 +1940,20 @@ export function parseInterim(text) {
   const trimmed = text.trim()
   const json = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1] ?? trimmed
   let result
-  try { result = JSON.parse(json) } catch { throw new Error('Antigravity returned invalid interim JSON') }
+  try { result = JSON.parse(json) } catch { throw new Error('The runner returned invalid interim JSON') }
   if (typeof result?.reply !== 'string' || typeof result?.asks_liam_to_decide !== 'boolean') {
-    throw new Error('Antigravity returned an invalid interim result')
+    throw new Error('The runner returned an invalid interim result')
   }
   return result
 }
 
-export function draftInterim(prompt, runner = slackRunner()) {
+export function draftInterim(prompt, runner = slackRunner(), recordCost = () => {}) {
   if (runner === 'claude') {
     const run = claude(['-p', prompt, '--tools', '', '--strict-mcp-config', '--output-format', 'json', '--json-schema', INTERIM_SCHEMA], INTERIM_TIMEOUT_MS, 'sonnet')
     if (run.error || run.status !== 0) throw new Error('Claude Code interim draft failed')
     const result = JSON.parse(run.stdout)
     if (result.is_error || !result.structured_output) throw new Error('Claude Code returned no interim result')
+    if (typeof result.total_cost_usd === "number") recordCost(result.total_cost_usd)
     return parseInterim(JSON.stringify(result.structured_output))
   }
   // Antigravity's schema enforcement needs a tool, which this agent cannot call.
@@ -1970,9 +1971,10 @@ async function runInterim(file) {
     const thread = await threadOf(job)
     const runner = slackRunner()
     const model = runner === 'agy' ? SLACK_TEXT_MODEL : 'sonnet'
-    let result
+    let result, cost
     try {
-      result = draftInterim(interimPrompt(job, thread, notes, voice), runner)
+      result = draftInterim(interimPrompt(job, thread, notes, voice), runner, (value) => { cost = value })
+      if (typeof cost === "number") job = updateJob(file, { costUsd: +((readJob(file).costUsd ?? 0) + cost).toFixed(4) })
     } catch (error) {
       log('interim_done', { key: job.hit.key, ok: false, model, error: String(error.message ?? error).slice(0, 200) })
       return
@@ -1981,18 +1983,18 @@ async function runInterim(file) {
     // The job or Liam may have answered while this ran: then post nothing.
     const refusal = interimRefusal(result)
     if (refusal) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: refusal })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, cost_usd: cost, why: refusal })
       return
     }
     const now = await threadOf(job)
     const answered = now.some((m) => m.user === LIAM && Number(m.ts) > Number(job.interimTs ?? 0))
     if (answered) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: 'answered meanwhile' })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, cost_usd: cost, why: 'answered meanwhile' })
       return
     }
     // A status that says again what Liam already posted tells nobody anything, unless they asked.
     if (restatesEarlier(now, job.hit.ts, reply) && !unansweredAsks(now).some((m) => asksSomething(m.text))) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: 'repeats an earlier reply' })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, cost_usd: cost, why: 'repeats an earlier reply' })
       return
     }
     // The notes it read may hold another same-named account's data: the text is checked, not trusted.
@@ -2001,13 +2003,13 @@ async function runInterim(file) {
       const hits = scope.error ? [scope.error] : scope.saved?.some((a) => SPECIAL_SCOPES.includes(a)) ? [] : scope.saved && !scope.foreign ? ['no lookup of same-named accounts']
         : !scope.saved && await extShared(job.hit.channel) ? ['a shared channel with no saved account scope'] : foreignHits(reply, scope.foreign)
       if (hits.length) {
-        log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: `names another account: ${hits.join('; ').slice(0, 200)}` })
+        log('interim_done', { key: job.hit.key, ok: true, posted: false, model, cost_usd: cost, why: `names another account: ${hits.join('; ').slice(0, 200)}` })
         return
       }
     }
     const ts = (await slack('chat.postMessage', { channel: job.hit.channel, thread_ts: job.hit.threadTs, text: reply })).ts
     updateJob(file, { interimPostTs: [...(readJob(file).interimPostTs ?? []), ts] })
-    log('interim_done', { key: job.hit.key, ok: true, posted: true, model })
+    log('interim_done', { key: job.hit.key, ok: true, posted: true, model, cost_usd: cost })
   } finally {
     updateJob(file, { interimRunningSince: null })
   }
