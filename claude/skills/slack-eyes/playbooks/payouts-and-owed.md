@@ -28,6 +28,15 @@ campaign that owes. Prepare it, dry-run it, then hold. Do not promise the outcom
 - **Owed in the creator app** is the server's `cycleEarnings` (`lib/creator/my-gigs-cycle-info.ts`,
   `resolveCycleEarningsCents`). On a posts-based price it is the full cycle price x delivered / required.
   The calculator (`lib/payouts/cycle-calculator.ts`) then subtracts what existing payout lines already paid.
+- **The creator app's cycle line** ("Cycle 3 · 4d left", "Cycle 1 · Ends today") is the card's `cycle`
+  from `buildCreatorCampaignMoney` (`lib/creator/creator-campaign-money.ts`), picked by
+  `selectCreatorDisplayCycle`. When no cycle is picked, the card gets a placeholder: `periodStart` =
+  `periodEnd` = now, `daysRemaining` 0, no `cycleNumber`, and iOS shows "Cycle 1 · Ends today" every day.
+  That happened on time-based campaigns with no post target (pay per upload): a paid running cycle is
+  'met' and sits in `paidCyclesForContinuedPerformance`, not `currentInProgressCycle` (fixed in #15582).
+  Proof: run `listCreatorMyGigsCampaigns` for the creator (stub `ports.updateCreatorLastActive`) on the
+  Mac Studio: `PG_ALLOW_PRODUCTION=1 HEAVY_REMOTE_FORCE=1 ~/.claude/bin/heavy npx tsx <probe>`. From the
+  MacBook under load, the PG connection timed out.
 - **Payout lines** (`payout_line_items`, one row per paid post and component) are the record of what was
   paid. A post with a line is paid. Owed falls when a payout writes lines, when posts are removed or
   excluded (`contract_posts.removed_at`, `payout_line_items.crosspost_excluded`, `platform_excluded`,
