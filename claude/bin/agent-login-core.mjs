@@ -1,9 +1,8 @@
 // Shared website matching and credential lookup. Secret values stay inside the login tools.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { findEmailCode, keychainGet } from "./agent-mail.mjs";
 import { findTextCode } from "./agent-sms.mjs";
 
@@ -27,8 +26,6 @@ const isSideshiftPreview = (host) => SIDESHIFT_PREVIEW.test(host)
 
 // Staff dashboard uses SideShift mail on its exact production alias.
 export const dashboardMailHost = host => host === "sideshifters.vercel.app" ? "app.sideshift.app" : null;
-
-const DISCLAIM_EXEC = fileURLToPath(new URL("./disclaim-exec", import.meta.url));
 
 const normalHost = (host) => host.toLowerCase().replace(/\.$/, "");
 
@@ -69,7 +66,13 @@ export function selectLogin(logins, host, opts = {}) {
 function createOp() {
   const token = keychainGet("agent-login-op-service-account", "token");
   if (!token) fail("1Password service-account token is missing or Keychain is locked; no interactive sign-in was attempted", 4);
-  const env = { HOME: homedir(), TMPDIR: tmpdir(), PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+  // A private HOME keeps op out of the 1Password app's folder in ~/Library/Group Containers. macOS
+  // guards that folder: reading it raised a "would like to access data from other apps" prompt, and
+  // the check stalled calls past the timeout (2026-12-10: 2 s to 90 s+; 0.6 s with this HOME). A
+  // service-account token needs nothing from the real home.
+  const home = join(homedir(), ".cache", "agent-login-op-home");
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const env = { HOME: home, TMPDIR: tmpdir(), PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
     OP_SERVICE_ACCOUNT_TOKEN: token, OP_BIOMETRIC_UNLOCK_ENABLED: "false",
     // The shared `op daemon` cache can wedge (2026-12-08: up 22 h, every call hit the 30 s timeout).
     OP_CACHE: "false" };
@@ -79,9 +82,7 @@ function createOp() {
     const dir = template ? mkdtempSync(join(tmpdir(), "agent-login-")) : null;
     if (dir) { writeFileSync(join(dir, "item.json"), template, { mode: 0o600 }); args = [...args, "--template", join(dir, "item.json")]; }
     let r;
-    // Run op as its own responsible process: as a child of ad-hoc-signed Homebrew node, every call
-    // raised a "node would like to access data from other apps" prompt that macOS never remembers.
-    try { r = spawnSync(DISCLAIM_EXEC, ["op", "--cache=false", ...args], { encoding: "utf8", env, timeout: 90_000, maxBuffer: 64 * 1024 * 1024 }); }
+    try { r = spawnSync("op", ["--cache=false", ...args], { encoding: "utf8", env, timeout: 90_000, maxBuffer: 64 * 1024 * 1024 }); }
     finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
     // CLI stderr can include item content. Never forward it to the agent transcript.
     if (r.status !== 0) fail(r.error?.code === "ETIMEDOUT" ? "1Password request timed out" : "1Password refused the service-account request");
