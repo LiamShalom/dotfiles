@@ -175,7 +175,7 @@ export function toDemote(rows, pinned = new Set()) {
 // lower it again, so a niced parent would leave the slot job or test run at nice 15 for good.
 export function startsExemptWork(row) {
   if (/\/(\.claude|dotfiles\/claude)\/bin\/heavy( |$)/.test(row.args)) return true
-  return /^(npm|npx|pnpm|yarn|bun)$/.test(row.name) && /(^| )(test|vitest|jest|tsc|playwright)( |$)/.test(row.args)
+  return /^(npm|npx|pnpm|yarn|bun)$/.test(row.name) && /(^| )(test(:\S+)?|typecheck(:\S+)?|vitest|jest|tsc|playwright)( |$)/.test(row.args)
 }
 
 // Which processes get the lower CPU priority (SESSION_NICE): every other process a session starts,

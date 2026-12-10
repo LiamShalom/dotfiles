@@ -140,6 +140,8 @@ test('a heavy-queue waiter and a package runner starting tests are never niced, 
     { pid: 150, ppid: 10, name: 'zsh', args: 'zsh -c npx vitest run a.test.ts' },
     { pid: 151, ppid: 150, name: 'npm', args: 'npm exec vitest run a.test.ts' },
     { pid: 160, ppid: 10, name: 'npm', args: 'npm run lint' },
+    { pid: 170, ppid: 10, name: 'npm', args: 'npm run test:run' },
+    { pid: 171, ppid: 10, name: 'npm', args: 'npm run typecheck:tests' },
   ]
   assert.deepEqual(pids(toNice(waiting)), [140, 150, 160])
   assert.deepEqual(pids(toDemote(waiting)), [])
