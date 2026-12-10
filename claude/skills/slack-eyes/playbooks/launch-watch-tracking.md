@@ -179,6 +179,13 @@ dates each tag (Reddit until 2027-02-01). On a selected chip, a `bg-white/20` ta
 Use a transparent fill with a `border-white/40` outline. Prod check: `agent-signin.mjs https://app.sideshift.app/campaigns/create`
 (not sideshift.app), name the campaign, Continue, then Clear Draft.
 
+SideChat hide comments day 3 (12-10, "0 switched on, 0 hidden"): real 0, not tracking. Workflows are stored in the Firestore
+company doc (`users/<id>.integrations.slack.workflows`), not Postgres. Hide runs: replica `workflow_engine_runs` since the
+merge, `evidence::text ilike '%hide%'` also matches post captions ("hide their acne marks"), so check each hit's node; the only
+real hide nodes were proof (`lQDz…` Dev Testing Liam) and `demo-cluely`. BQ `workflow_hide_comment_switched_on` and
+`sidechat_comment_hidden` had 0 rows. The step is reachable from the builder's add-step menu AND a premade template
+(`sidechat-hide-comments` in `lib/workflows-builder/premades.ts`), so "only in the add-step menu" is wrong.
+
 ## "Tracking broken": DB writes with no success event
 
 Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
