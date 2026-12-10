@@ -38,6 +38,12 @@ the finish check bounced it. Prove a manager action from code or a real session 
   the longer reset in memory `talent-at-sideshift-is-a-manager`.
 - **The contract belongs to one of the manager's creators**, never the manager. The manager opens the
   campaign invite link signed in, picks or adds the creator it is for, and signs.
+- **"Set her up and move these creators under her": check first, it is often done.** A manager makes
+  her own creator profiles (`talent_representations` origin `managed_profile`, `created_by_user_id` = the
+  manager). Query `talent_representations where manager_user_id = <uid>` before any write (stride social,
+  12-09: both creators were already hers). An older creator LOGIN of the same person is not a profile
+  she made: staff `linkCreator` needs a talent agency; without one, only the manager's request
+  (origin `manager_request`) that the creator accepts links it.
 - **A managed creator can have no email.** `find_account` by that creator's name returned nothing; find
   the creator id from the campaign's contracts (`contracts.contractor_id`), then `find_account` by id.
 - **Sign first, accounts after** applies here too: see `campaign-joining.md`. A manager signs through
