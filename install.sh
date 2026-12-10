@@ -86,6 +86,7 @@ LINKS=(
 	"claude/bin/mcp-shared-cloudsql.sh:.claude/bin/mcp-shared-cloudsql.sh"
 	"claude/bin/mcp-shared-auth.sh:.claude/bin/mcp-shared-auth.sh"
 	"claude/bin/heavy:.claude/bin/heavy"
+	"claude/bin/heavy-cloud.mjs:.claude/bin/heavy-cloud"
 	"claude/bin/agent-login.mjs:.claude/bin/agent-login.mjs"
 	"claude/bin/agent-login-core.mjs:.claude/bin/agent-login-core.mjs"
 	"claude/bin/agent-login-codex.mjs:.claude/bin/agent-login-codex.mjs"
