@@ -52,8 +52,35 @@ args=
 if [ -n "$args" ] && in_monorepo; then
 	[ -e "$HOME/.cache/claude-code-review/$session" ] && exit 0
 	# A review of this PR recorded by ~/dotfiles/gemini/agy-code-review.mjs (agents without /code-review).
-	if [[ $args =~ (^|[[:space:]#]|/pull/)([0-9]+)([[:space:]]|$) ]]; then
-		[ -e "$HOME/.cache/claude-code-review/pr-${BASH_REMATCH[2]}" ] && exit 0
+	# The PR comes from the one command segment that runs gh-approve with --merge; a segment that names
+	# two different PRs, or two merging segments, gets no PR, so one PR's review never covers another.
+	parts=${cmd//&&/$'\n'}
+	parts=${parts//||/$'\n'}
+	parts=${parts//;/$'\n'}
+	pr=
+	merges=0
+	while IFS= read -r part; do
+		[[ $part =~ gh-approve([[:space:]].*)?$ ]] || continue
+		rest=${BASH_REMATCH[1]}
+		[[ $rest =~ (^|[[:space:]])--merge([[:space:]]|$) ]] || continue
+		merges=$((merges + 1))
+		read -ra words <<<"$rest"
+		skip=
+		for word in "${words[@]}"; do
+			if [ -n "$skip" ]; then skip=; continue; fi
+			n=
+			case "$word" in
+				-R | --repo) skip=1 ;;
+				*/pull/*) [[ $word =~ /pull/([0-9]+) ]] && n=${BASH_REMATCH[1]} ;;
+				*) [[ $word =~ ^#?([0-9]+)$ ]] && n=${BASH_REMATCH[1]} ;;
+			esac
+			[ -z "$n" ] && continue
+			if [ -n "$pr" ] && [ "$pr" != "$n" ]; then pr=conflict; fi
+			[ "$pr" != conflict ] && pr=$n
+		done
+	done <<<"$parts"
+	if [ "$merges" = 1 ] && [[ $pr =~ ^[0-9]+$ ]] && [ -e "$HOME/.cache/claude-code-review/pr-$pr" ]; then
+		exit 0
 	fi
 	if [[ $session == agy-* ]]; then
 		deny "No code review of this PR is on record. In Antigravity, run: node ~/dotfiles/gemini/agy-code-review.mjs <pr> (a headless Claude /code-review high; it records the review). Then fix every real bug it finds, check the diff against what was asked, push, let CI finish, and run gh-approve <pr> --merge again."

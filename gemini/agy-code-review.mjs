@@ -36,6 +36,10 @@ function main() {
     process.exit(1);
   }
   const info = JSON.parse(view);
+  if (!/\/sideshift-monorepo\/pull\/\d+$/.test(info.url)) {
+    console.error(`agy-code-review: ${info.url} is not a sideshift-monorepo PR; run this from the monorepo.`);
+    process.exit(1);
+  }
   if (info.state !== 'OPEN') {
     console.error(`agy-code-review: PR #${pr} is ${info.state}, not open.`);
     process.exit(1);
