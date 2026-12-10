@@ -1961,7 +1961,13 @@ async function runInterim(file) {
     let voice = ''
     try { voice = readFileSync(VOICE, 'utf8') } catch {}
     const thread = await threadOf(job)
-    const result = draftInterim(interimPrompt(job, thread, notes, voice))
+    let result
+    try {
+      result = draftInterim(interimPrompt(job, thread, notes, voice))
+    } catch (error) {
+      log('interim_done', { key: job.hit.key, ok: false, model: SLACK_TEXT_MODEL, error: String(error.message ?? error).slice(0, 200) })
+      return
+    }
     const reply = String(result.reply ?? '').trim()
     // The job or Liam may have answered while this ran: then post nothing.
     const refusal = interimRefusal(result)
