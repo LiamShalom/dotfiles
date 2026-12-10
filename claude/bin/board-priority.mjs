@@ -7,10 +7,10 @@
 // runs): it runs on the slower cores and waits whenever a foreground app such as the board needs
 // the CPU. Agents use the CPU you leave idle; builds and emulators run slower while you work.
 //
-// Background: every process a Claude or Codex session starts (shells, builds, tests, dev servers,
-// MCP servers, hooks); the agents' shared services (headless agent Chrome, MCP bridges); iOS
-// simulators and the Docker VM; and heavy tools that run detached from any terminal (a Gradle
-// daemon, the Android emulator). Untouched: the session processes themselves (they draw the
+// Lower CPU priority only (nice, see SESSION_NICE): every process a Claude or Codex session starts
+// (shells, builds, tests, dev servers, MCP servers, hooks) and the agents' shared services
+// (headless agent Chrome, MCP bridges). Background: iOS simulators, the Docker VM, and heavy tools
+// that run detached from any terminal (a Gradle daemon, the Android emulator). Untouched: the session processes themselves (they draw the
 // terminal you type into), the board, what you start yourself from a terminal, and all the work
 // of a session you pinned in Session Board. Also in the
 // background: every iOS simulator and any Gradle daemon, whoever started them.
@@ -21,7 +21,7 @@
 //         board-priority.mjs --once    one pass, print what it changed
 import { execFile, spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { getPriority, homedir, setPriority } from 'node:os'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { pinnedSessionPids } from './pinned-sessions.mjs'
@@ -43,16 +43,24 @@ export function isSession(row) {
   return /^(claude|codex)( |$)/.test(row.name) || /^\d+\.\d+\.\d+$/.test(row.name)
 }
 
-// Work that serves agents but is not started inside a session's process tree.
-export function isAgentService(row) {
-  return (
-    row.name === 'launchd_sim' ||
-    row.name === 'limactl' ||
-    row.name === 'com.apple.Virtualization.VirtualMachine' ||
-    /agent-chrome\/profile/.test(row.args) ||
-    /\/mcp-http-bridge\.mjs/.test(row.args)
-  )
+// Machines that serve agents but are not started inside a session's process tree: simulators and
+// the Docker VM. They stay in the background band.
+export function isAgentMachine(row) {
+  return row.name === 'launchd_sim' || row.name === 'limactl' || row.name === 'com.apple.Virtualization.VirtualMachine'
 }
+
+// Services an agent's tool calls wait on (headless agent Chrome, MCP bridges): lowered like session work.
+export function isAgentService(row) {
+  return /agent-chrome\/profile/.test(row.args) || /\/mcp-http-bridge\.mjs/.test(row.args)
+}
+
+// Session work gets a lower CPU priority only (nice), not the background band. The background band
+// also throttles disk reads, and with ~50 chats the disk is never idle, so a throttled command waits
+// on every read: 12-10, `node -e 0` took 63-321 s and `git status` 296 s in the band, 1.0-1.4 s and
+// 2-5 s at nice 15, 0.4-0.7 s and 1-2.5 s at normal. Every agent command that ran past 5 s was moved
+// there, which made the average Bash call 5x longer between 11-09 and 12-07 while model steps got
+// faster. Nice keeps the board ahead on the CPU without the disk throttle.
+export const SESSION_NICE = 15
 
 // Heavy tools. Demoted only when they run detached from any terminal or app (a Gradle daemon, an
 // emulator): the same tool started from your own shell stays at full speed.
@@ -154,11 +162,52 @@ export function toDemote(rows, pinned = new Set()) {
     if (isSession(row) || isAssetCompiler(row) || isWorktreeCheckout(row)) return false
     const chain = ancestors(row)
     if (inSlot(row, chain) || inPinned(chain, pinned)) return false
-    if (isAgentService(row) || chain.some((up) => isSession(up) || isAgentService(up))) return true
+    if (isAgentMachine(row) || chain.some(isAgentMachine)) return true
+    if (chain.some((up) => isSession(up) || isAgentService(up)) || isAgentService(row)) return false
     // Detached: every process above it is another heavy tool (the emulator above its qemu). Rows
     // of other users and launchd itself are not listed, so a chain ends there.
     return isHeavy(row) && chain.every(isHeavy)
   })
+}
+
+// A parent whose children must start at normal priority: the heavy-queue waiter (its slot job starts
+// when the slot frees) and a package runner starting a test run. Nice is inherited and only root can
+// lower it again, so a niced parent would leave the slot job or test run at nice 15 for good.
+export function startsExemptWork(row) {
+  if (/\/(\.claude|dotfiles\/claude)\/bin\/heavy( |$)/.test(row.args)) return true
+  return /^(npm|npx|pnpm|yarn|bun)$/.test(row.name) && /(^| )(test|vitest|jest|tsc|playwright)( |$)/.test(row.args)
+}
+
+// Which processes get the lower CPU priority (SESSION_NICE): every other process a session starts,
+// and the agent services. Work of a session pinned later keeps the nice it already has; its new
+// commands start at normal priority.
+export function toNice(rows, pinned = new Set()) {
+  const ancestors = ancestorsIn(rows)
+  return rows.filter((row) => {
+    if (isSession(row) || isAssetCompiler(row) || isWorktreeCheckout(row)) return false
+    const chain = ancestors(row)
+    if (inSlot(row, chain) || inPinned(chain, pinned)) return false
+    if (startsExemptWork(row) || chain.some(startsExemptWork)) return false
+    if (isAgentMachine(row) || chain.some(isAgentMachine)) return false
+    return isAgentService(row) || chain.some((up) => isSession(up) || isAgentService(up))
+  })
+}
+
+// Lift the background band (a process moved there before this change, or one that inherited it),
+// then lower its CPU priority. A raise of nice needs no privilege; os.setPriority starts no process.
+async function niceOne(pid) {
+  try {
+    await run('/usr/sbin/taskpolicy', ['-B', '-p', String(pid)], { timeout: CALL_TIMEOUT_MS })
+  } catch (error) {
+    if (/not permitted/i.test(String(error?.stderr ?? ''))) return 'refused'
+    return 'failed'
+  }
+  try {
+    if (getPriority(pid) < SESSION_NICE) setPriority(pid, SESSION_NICE)
+    return 'ok'
+  } catch {
+    return 'failed'
+  }
 }
 
 // ps elapsed time, [[dd-]hh:]mm:ss, in seconds.
@@ -294,8 +343,10 @@ async function pass() {
   for (const pid of moved.keys()) if (!live.has(pid)) moved.delete(pid)
   const changed = []
   const promoted = []
+  const niced = []
   const plan = [
     ...toDemote(rows, pinned).map((row) => [row, '-b', changed]),
+    ...toNice(rows, pinned).map((row) => [row, 'nice', niced]),
     ...toPromote(rows, pinned).map((row) => [row, '-B', promoted]),
   ]
   for (const [row, flag, list] of plan) {
@@ -305,10 +356,13 @@ async function pass() {
     // Another user's process (the list holds every user's) is refused with "not permitted": it is
     // remembered, so it is not tried every pass. Any other failure (a timeout on a loaded Mac, a
     // process that ended) is tried again next pass.
-    const result = await run('/usr/sbin/taskpolicy', [flag, '-p', String(row.pid)], { timeout: CALL_TIMEOUT_MS }).then(
-      () => 'ok',
-      (error) => (/not permitted/i.test(String(error?.stderr ?? '')) ? 'refused' : 'failed'),
-    )
+    const result =
+      flag === 'nice'
+        ? await niceOne(row.pid)
+        : await run('/usr/sbin/taskpolicy', [flag, '-p', String(row.pid)], { timeout: CALL_TIMEOUT_MS }).then(
+            () => 'ok',
+            (error) => (/not permitted/i.test(String(error?.stderr ?? '')) ? 'refused' : 'failed'),
+          )
     if (result !== 'failed') moved.set(row.pid, `${flag} ${row.args}`)
     if (result !== 'ok') continue
     list.push(row.name)
@@ -319,8 +373,9 @@ async function pass() {
     return `${names.length}: ${[...counts].map(([name, n]) => `${name}×${n}`).join(' ')}`
   }
   if (changed.length) log(`background ${summary(changed)}`)
+  if (niced.length) log(`nice ${summary(niced)}`)
   if (promoted.length) log(`normal ${summary(promoted)}`)
-  return [...changed, ...promoted.map((name) => `${name} (normal)`)]
+  return [...changed, ...niced.map((name) => `${name} (nice)`), ...promoted.map((name) => `${name} (normal)`)]
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clampedDaemon, toDemote, toPromote, unclampDaemon } from './board-priority.mjs'
+import { clampedDaemon, toDemote, toNice, toPromote, unclampDaemon } from './board-priority.mjs'
 
 const slotArgs = 'lockf -s -t 0 /tmp/agent-heavy-501/slot.2 /bin/sh -c : > "$1"; exec "$@" sh /tmp/agent-heavy-501/started.1 /tmp/agent-heavy-501/queued.1 npm run build:packages'
 const rows = [
@@ -18,14 +18,14 @@ test('a job holding a heavy slot runs at normal priority, with everything under 
   assert.deepEqual(pids(toPromote(rows)), [13, 14, 15])
 })
 
-test('other session work, including the queued waiter, stays in the background', () => {
-  assert.deepEqual(pids(toDemote(rows)), [11, 12, 20])
+test('other session work gets the lower CPU priority; the queued waiter keeps normal so its slot job starts there', () => {
+  assert.deepEqual(pids(toNice(rows)), [11, 20])
 })
 
 test('a lockf that is not a heavy slot is not promoted', () => {
   const other = [{ pid: 30, ppid: 10, name: 'lockf', args: 'lockf /tmp/something.lock make' }, rows[0]]
   assert.deepEqual(pids(toPromote(other)), [])
-  assert.deepEqual(pids(toDemote(other)), [30])
+  assert.deepEqual(pids(toNice(other)), [30])
 })
 
 test('a targeted test run or type check runs at normal priority, with its workers', () => {
@@ -40,10 +40,10 @@ test('a targeted test run or type check runs at normal priority, with its worker
     { pid: 60, ppid: 10, name: 'tsc', args: '/w/node_modules/@typescript/typescript-darwin-arm64/lib/tsc --lsp --stdio' },
   ]
   assert.deepEqual(pids(toPromote(runs)), [42, 43, 50, 51])
-  assert.deepEqual(pids(toDemote(runs)), [40, 41, 60])
+  assert.deepEqual(pids(toNice(runs)), [40, 60])
 })
 
-test('all work of a pinned session runs at normal priority; other sessions stay in the background', () => {
+test('all work of a pinned session runs at normal priority; other sessions get the lower CPU priority', () => {
   const two = [
     ...rows,
     { pid: 70, ppid: 1, name: 'claude', args: 'claude bg-spare' },
@@ -52,8 +52,8 @@ test('all work of a pinned session runs at normal priority; other sessions stay 
   ]
   const pinned = new Set([70])
   assert.deepEqual(pids(toPromote(two, pinned)), [13, 14, 15, 71, 72])
-  assert.deepEqual(pids(toDemote(two, pinned)), [11, 12, 20])
-  assert.deepEqual(pids(toDemote(two)), [11, 12, 20, 71, 72])
+  assert.deepEqual(pids(toNice(two, pinned)), [11, 20])
+  assert.deepEqual(pids(toNice(two)), [11, 20, 71, 72])
 })
 
 test('a Claude daemon in the background band is reported', () => {
@@ -97,10 +97,10 @@ test('a job sent to the Mac Studio runs its staging and copy-back at normal prio
     { pid: 83, ppid: 82, name: 'tar', args: 'tar -xf - -C /tmp/back' },
   ]
   assert.deepEqual(pids(toPromote(remote)), [81, 82, 83])
-  assert.deepEqual(pids(toDemote(remote)), [80])
+  assert.deepEqual(pids(toNice(remote)), [])
 })
 
-test("a new worktree's checkout runs at normal priority; other git work stays in the background", () => {
+test("a new worktree's checkout runs at normal priority; other git work gets the lower CPU priority", () => {
   const add = '/opt/homebrew/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null -c checkout.workers=16 worktree add -B worktree-fix+x /Users/x/repo/.claude/worktrees/fix+x origin/main'
   const checkout = [
     { pid: 10, ppid: 1, name: 'claude', args: 'claude bg-spare --bg-spare /tmp/cc-daemon-501/x/spare/a.claim.sock' },
@@ -114,5 +114,33 @@ test("a new worktree's checkout runs at normal priority; other git work stays in
     { pid: 92, ppid: 90, name: 'git', args: 'git -C /Users/x/repo grep -n worktree add origin/main' },
   ]
   assert.deepEqual(pids(toPromote(checkout)), [80, 81, 82, 83])
-  assert.deepEqual(pids(toDemote(checkout)), [90, 91, 92])
+  assert.deepEqual(pids(toNice(checkout)), [90, 91, 92])
+})
+
+test('session work is never moved to the background band; simulators, the Docker VM and detached Gradle are', () => {
+  const mixed = [
+    ...rows,
+    { pid: 100, ppid: 1, name: 'launchd_sim', args: '/Library/Developer/CoreSimulator/launchd_sim /x' },
+    { pid: 101, ppid: 100, name: 'SpringBoard', args: 'SpringBoard' },
+    { pid: 110, ppid: 1, name: 'com.apple.Virtualization.VirtualMachine', args: 'com.apple.Virtualization.VirtualMachine' },
+    { pid: 120, ppid: 1, name: 'java', args: 'java org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.9' },
+    { pid: 130, ppid: 1, name: 'Google Chrome', args: '/Applications/Google Chrome.app/x --user-data-dir=/Users/x/.cache/agent-chrome/profile' },
+    { pid: 131, ppid: 130, name: 'Google Chrome Helper', args: 'helper --user-data-dir=/Users/x/.cache/agent-chrome/profile' },
+  ]
+  assert.deepEqual(pids(toDemote(mixed)), [100, 101, 110, 120])
+  assert.deepEqual(pids(toNice(mixed)), [11, 20, 130, 131])
+})
+
+test('a heavy-queue waiter and a package runner starting tests are never niced, so their jobs start at normal priority', () => {
+  const waiting = [
+    rows[0],
+    { pid: 140, ppid: 10, name: 'zsh', args: 'zsh -c heavy npm run build:packages' },
+    { pid: 141, ppid: 140, name: 'bash', args: '/bin/bash /Users/x/.claude/bin/heavy npm run build:packages' },
+    { pid: 142, ppid: 141, name: 'sleep', args: 'sleep 5' },
+    { pid: 150, ppid: 10, name: 'zsh', args: 'zsh -c npx vitest run a.test.ts' },
+    { pid: 151, ppid: 150, name: 'npm', args: 'npm exec vitest run a.test.ts' },
+    { pid: 160, ppid: 10, name: 'npm', args: 'npm run lint' },
+  ]
+  assert.deepEqual(pids(toNice(waiting)), [140, 150, 160])
+  assert.deepEqual(pids(toDemote(waiting)), [])
 })
