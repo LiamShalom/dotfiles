@@ -329,6 +329,19 @@ collect)
 		fi
 	done
 	for m in "$R/mirror.git" "$R"/mirrors/*.git; do [ -d "$m" ] && git -C "$m" worktree prune 2>/dev/null; done
+	# Job simulators are named after the MacBook's (one per agent branch), so they pile up
+	# at 3-5 GB each (120 GB on 12-09 filled the disk). Delete shut-down ones idle for a day;
+	# a later job creates its simulator again.
+	if command -v xcrun >/dev/null 2>&1; then
+		xcrun simctl list devices -j 2>/dev/null | "$NODE_BIN/node" -e '
+			const fs = require("fs"); let s = ""; process.stdin.on("data", (d) => (s += d));
+			process.stdin.on("end", () => { for (const l of Object.values(JSON.parse(s).devices)) for (const d of l) {
+				if (!d.name.startsWith("heavy ") || d.state !== "Shutdown") continue;
+				let m = 0; try { m = fs.statSync(d.dataPath).mtimeMs; } catch {}
+				if (Date.now() - m > 864e5) console.log(d.udid);
+			} });
+		' 2>/dev/null | while read -r u; do xcrun simctl delete "$u" 2>/dev/null; done
+	fi
 	;;
 
 init-mirror)
