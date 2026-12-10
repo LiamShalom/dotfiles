@@ -77,6 +77,17 @@ stops matching.
   ghost rows match but pay nothing). Ask the brand before changing other creators: a fixed fee's
   first cycle on the new campaign may be intended.
 
+## Handles moved to another campaign, old videos owed again (koupon: facebook posts owed twice, 2026-12-10)
+
+- The brand removes a platform's handles from contract A (they get `retiredAt`; A stays `active`) and adds them to
+  contract B in another campaign. B backfills the creator's history from its payout start and prices videos A paid.
+- Proof: `contract_social_profiles` retired on A and live on B; posts on B with `payout_line_items` on A and none on
+  B (pre-aggregate line items in CTEs; per-row `exists` times out). `contract_posts.paid` is 0 even when paid.
+- Fixed in code (#15488): the paid-on-another-contract rule (`lib/payouts/paid-on-another-contract.ts`, rule c) also
+  fires when the paying contract has every account retired. A partial move (A keeps a live account) is NOT covered.
+- Check after deploy: `owed_to_creators` byCampaign for B drops (koupon main campaign $27,137.91 -> $6,648.47).
+  Its cache can predate the deploy: wait until `computedAt` is after it.
+
 ## What to reply
 
 Name both campaigns, say how many videos are shared and that nothing is paid yet (check 2), and ask which
