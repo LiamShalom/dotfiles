@@ -295,6 +295,12 @@ Never fill the gap with a guess in the reply.
   it on a contract the brand chose. Run it with the `repair.md` PG flags plus `PG_CONNECT_TIMEOUT_SECONDS=30`
   (the default 8 s connect timed out from the laptop). The process hangs after the write: confirm on
   `handle_requests` (status `approved`) and `contract_social_profiles`, then stop it.
+- **"My videos are on my profile, I could only connect the Page"**: first look for a ghost contract on the same
+  campaign that already tracks the profile: `contract_social_profiles` where `handle` = the profile ID, joined to
+  `contracts` (`contractor_id = 'ghost-<id>'`). Count its Facebook posts with `contract_posts` join `posts` on
+  `platform_post_id`. In melaxin: facebook connect loop (12-09), the brand's ghost already held the profile with 48
+  Facebook posts, so the reply was "no need to link them". Moving a ghost onto the creator's contract is the brand's
+  action (`creators-convert-from-ghost.usecase.ts`): do not promise it.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
 
