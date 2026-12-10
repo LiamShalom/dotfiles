@@ -18,11 +18,13 @@ line here no longer matches, fix this file (step 7 of the skill).
   starts with `external_meta_`, `metadata.provenance.source = external_partnership_import`) store daily
   rows in `ad_launch_daily_stats` (`actions` jsonb = Meta's `[{action_type, value}]` list). The
   per-account table `ad_account_ad_daily_stats` was EMPTY for such a company: use `ad_launch_daily_stats`.
-- **What counts as "Start trial".** `lib/ads/meta-commission-events.ts` maps `start_trial` to exactly two
-  Meta action types: `start_trial` and `offsite_conversion.fb_pixel_start_trial`. `metaEventActions` in
-  `lib/analytics/paid-result-events.ts` sums only those (custom conversions count only as
-  `offsite_conversion.custom.<id>`, selected by id). An event Meta reports under another name never
-  adds to "Start trial".
+- **What counts as "Start trial".** `lib/ads/meta-commission-events.ts` maps `start_trial` to
+  `start_trial`, `offsite_conversion.fb_pixel_start_trial`, then `start_trial_total` (same for `subscribe_total`).
+  Meta reports StartTrial, Subscribe, Schedule, SubmitApplication, Contact etc. ONLY in the insights
+  `conversions` field (`start_trial_total`, `start_trial_website`), never in `actions`. Since #15372
+  (2026-12-10) the daily sync asks for `conversions` and `metaActionsWithConversions`
+  (`lib/meta/daily-insight-fields.ts`) adds those entries to the stored `actions`. Commission payouts
+  (`lib/ads/providers/meta/report.ts`) still read only `actions`: a Start trial commission still pays 0.
 - Hook and hold rate columns: `attentionColumns()` in
   `components/analytics/dashboard/widgets/paid/paid-metric-columns.tsx`. `PaidCreativesTable` is shared
   with the Home paid-creatives widget through a `hiddenColumns` list: a new column leaks onto Home unless
@@ -32,7 +34,7 @@ line here no longer matches, fix this file (step 7 of the skill).
 
 | Symptom | Cause | Proof |
 | --- | --- | --- |
-| "Start trial" 0 while Meta shows trials (jigsaw, 2026-12-08) | Meta returns no `start_trial` action for the ads: the brand's trial is a custom event or custom conversion, or was sent under another name | action-type query below: no `start_trial` row across all days. Which event the brand means: not proven in that run, ask for its name or id |
+| "Start trial" 0 while Meta shows trials (jigsaw, 2026-12-08) | Before #15372: the sync never asked Meta for `conversions`, where the standard StartTrial lives. Do NOT ask the brand for a custom event first: an Events Manager "Start trial" row is the standard event | after #15372 the action-type query shows `start_trial_total` rows (7 for Dec 7-9 on the first sync). Still 0 after a sync = really no trials, or a custom conversion (`offsite_conversion.custom.<id>`) |
 
 ## Checks
 
