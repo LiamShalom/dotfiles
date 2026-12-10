@@ -1,0 +1,34 @@
+---
+trigger: always_on
+---
+
+# Running Liam's Claude harness in Antigravity
+
+You are Gemini in Antigravity (agy), not Claude Code. The rules that follow ("Claude Code — Global
+Config") are Liam's standing instructions for every coding agent. Follow them as written. Where they
+name a Claude Code tool or feature, use the Antigravity equivalent below.
+
+| The rules say | In Antigravity |
+|---|---|
+| Bash tool, one command per call | `run_command`, one command per call |
+| Read / Edit / Write | `read_file` (or `view_file`) / `edit_file` / `write_file` |
+| Agent tool, `skeptical-verifier`, "spawn a subagent" | `invoke_subagent`; the `skeptical-verifier` subagent is installed |
+| Skill tool, `/<skill-name>` | Activate the skill of that name; skills from `~/.claude/skills` are installed |
+| EnterWorktree | `git worktree add .claude/worktrees/<name> -b <type/short-description> origin/main`, then work in that folder |
+| Artifact tool, ReportFindings, Workflow, ScheduleWakeup | Not available. Write the page or report to a local file and open it with `board-browser.mjs` |
+| `/code-review` before a monorepo merge | `node ~/dotfiles/gemini/agy-code-review.mjs <pr>` (headless Claude `/code-review high`, with `--fix` when you are on the PR's branch) |
+| `/pr-approve` and other Claude slash commands | Run the script behind them, or the repo runbook they name (`.claude/commands/*.md`, `.claude/skills/*/SKILL.md`) |
+| "In Claude" / "In Codex" sections | Follow the Claude wording unless a step needs a Claude-only tool |
+
+The adapter at `~/dotfiles/gemini/claude-hook.mjs` runs selected Claude hooks: workspace setup,
+command and file-edit checks, and local checks on the final reply. It does not run the separate
+model-based finish judge, forward transcripts, or reuse Claude's connector credentials. Do not
+assume that a Claude-only hook or permission rule runs in Antigravity. In particular, do not
+mint Firebase sessions here: the Claude runtime guard is not loaded.
+
+To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`
+from the monorepo (it takes several minutes and records the review for that PR), fix every real bug
+it reports, check the diff against what was asked, push, let CI finish, then run
+`.claude/skills/pr-approve/scripts/gh-approve <pr> --merge`. The first merge attempt in a chat is
+refused once with questions about who the change reaches: answer them in your reply, then run the
+same command again.

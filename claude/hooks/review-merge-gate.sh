@@ -47,8 +47,17 @@ fi
 if [[ $cmd =~ repos/[^/[:space:]]+/sideshift-monorepo/pulls/[0-9]+/merge ]] || [[ $cmd =~ mergePullRequest|enablePullRequestAutoMerge ]]; then
 	deny "Merge sideshift-monorepo PRs only with gh-approve (.claude/skills/pr-approve/scripts/gh-approve <pr> --merge). Before that: $review"
 fi
-if [[ $cmd =~ gh-approve([^|;&]*)--merge ]] && in_monorepo; then
+args=
+[[ $cmd =~ gh-approve([^|;&]*--merge[^|;&]*) ]] && args=${BASH_REMATCH[1]}
+if [ -n "$args" ] && in_monorepo; then
 	[ -e "$HOME/.cache/claude-code-review/$session" ] && exit 0
+	# A review of this PR recorded by ~/dotfiles/gemini/agy-code-review.mjs (agents without /code-review).
+	if [[ $args =~ (^|[[:space:]#]|/pull/)([0-9]+)([[:space:]]|$) ]]; then
+		[ -e "$HOME/.cache/claude-code-review/pr-${BASH_REMATCH[2]}" ] && exit 0
+	fi
+	if [[ $session == agy-* ]]; then
+		deny "No code review of this PR is on record. In Antigravity, run: node ~/dotfiles/gemini/agy-code-review.mjs <pr> (a headless Claude /code-review high; it records the review). Then fix every real bug it finds, check the diff against what was asked, push, let CI finish, and run gh-approve <pr> --merge again."
+	fi
 	deny "This session has not run /code-review yet. Before merging: $review"
 fi
 exit 0
