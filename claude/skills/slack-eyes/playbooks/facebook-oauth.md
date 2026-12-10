@@ -301,6 +301,12 @@ Never fill the gap with a guess in the reply.
   `platform_post_id`. In melaxin: facebook connect loop (12-09), the brand's ghost already held the profile with 48
   Facebook posts, so the reply was "no need to link them". Moving a ghost onto the creator's contract is the brand's
   action (`creators-convert-from-ghost.usecase.ts`): do not promise it.
+- **"Desktop says Connect on Facebook, mobile doesn't, my FB posts show"** (j2-melaxin: fb connect account
+  button, 12-10): the desktop "Add your other accounts" modal shows Connect for any Facebook row with no
+  `oauth_grant_id`. Before planning the add-the-Page repair, run Crawlzo on the contract's Facebook ID: there it
+  was `profile`, and the creator's grant Pages (`creator_social_oauth_accounts.username`, readable only through
+  the read replica, not the dashboard `postgres_query`) were other Pages. Count `contract_posts` join `posts`
+  for platform facebook: posts tracked = nothing to do. Reply: it tracks, nothing to connect on a profile.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
 
