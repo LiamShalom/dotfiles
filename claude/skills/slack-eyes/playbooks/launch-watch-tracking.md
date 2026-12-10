@@ -229,3 +229,12 @@ check (campaign window, payout start date). Liam picked "count per creator". #15
 events that carry the ids. `events_prod.properties` is JSON: `JSON_VALUE_ARRAY` works; test a check's logic with a
 `JSON "..."` literal CTE in `bq query`. A "watch only" CI test job plans tests and does not run them: run the file on the
 Studio (`HEAVY_REMOTE_FORCE=1 heavy npx vitest run <file>` from a sparse worktree holding package.json + lockfile).
+
+Reddit UGC day 7 (12-10, "no Reddit post synced since Nov 30", "show Reddit on the step 2 chips with its pay-per-post
+note"): neither was a defect. All 92 Reddit posts sit on "Dev Testing Liam" (`lQDzvcQWJCZRZ12Ks0zpWTzv9xx1`), which
+has `is_test=false`, so the watch counts it as the 1 company. Its test campaigns were archived on 11-30 at 10:30Z, and
+archived campaigns stop syncing (last `contract_post_metrics.last_synced_at` 05:23Z that day). The real Reddit campaigns
+(easyApp, Socialfrog) had only `pending` contracts. A live `reddit-search-v2` call (`X-API-Key`, `author:NASA`) answered
+200. Reddit has been a chip on step 2 since launch, with a "New" tag since #14508. Per-platform saves come from BQ
+`campaign_wizard_result` (UNNEST(SPLIT(platforms))); Reddit had 2 vs LinkedIn's 3, so visibility was not the gap. Before
+you build a readout's UI suggestion, `git log -S` the component: the fix may already be live.
