@@ -1299,3 +1299,75 @@ test('a hand-off types into the job\'s running chat, waits while it is in a turn
   assert.equal(handOffRoute({ id: 'a', status: 'idle' }), 'resume')
   assert.equal(handOffRoute(null), 'resume')
 })
+
+import { jamLinkAfter, jamDue, parseJamCheck, jamMessages, JAM_CHECK_MS, JAM_WATCH_MS } from './slack-eyes.mjs'
+
+test('a Jam recording link from a needs_reporter result is watched for a day, every 15 minutes, while the job waits on the reporter', () => {
+  const t = 1_000_000_000_000
+  assert.deepEqual(jamLinkAfter({}, { jam_link: 'qdeFUvf' }, t), { jamLink: { publicId: 'qdeFUvf', sentAt: t, checkedAt: 0, seen: [] } })
+  // The same link again keeps its seen list; no link or a malformed one changes nothing.
+  assert.deepEqual(jamLinkAfter({ jamLink: { publicId: 'qdeFUvf' } }, { jam_link: 'qdeFUvf' }, t), {})
+  assert.deepEqual(jamLinkAfter({}, { jam_link: '' }, t), {})
+  assert.deepEqual(jamLinkAfter({}, { jam_link: 'https://app.sideshift.app/login?jam-recording=qdeFUvf' }, t), {})
+  const waiting = { status: 'waiting_reporter', jamLink: { publicId: 'qdeFUvf', sentAt: t, checkedAt: 0, seen: [] } }
+  assert.equal(jamDue(waiting, t + 1), true)
+  assert.equal(jamDue({ ...waiting, jamLink: { ...waiting.jamLink, checkedAt: t } }, t + JAM_CHECK_MS - 1), false)
+  assert.equal(jamDue({ ...waiting, jamLink: { ...waiting.jamLink, checkedAt: t } }, t + JAM_CHECK_MS), true)
+  assert.equal(jamDue(waiting, t + JAM_WATCH_MS), false)
+  assert.equal(jamDue({ ...waiting, status: 'done' }, t + 1), false)
+  assert.equal(jamDue({ ...waiting, boardId: 'b1' }, t + 1), false)
+  assert.equal(jamDue({ status: 'waiting_reporter' }, t + 1), false)
+})
+
+test('a Jam check counts only a turn that called the tool, and only new recordings reach the session', () => {
+  const id = '7739f8f6-3d91-4af3-a7e0-ef8c255c1c7e'
+  const ok = (jams, turns = 3) => JSON.stringify({ is_error: false, num_turns: turns, structured_output: { jams } })
+  assert.deepEqual(parseJamCheck(ok([{ id: id.toUpperCase(), createdAt: '2026-11-11T17:28:49.411Z' }])), [{ id, createdAt: '2026-11-11T17:28:49.411Z' }])
+  assert.deepEqual(parseJamCheck(ok([])), [])
+  assert.equal(parseJamCheck(ok([], 1)), null)
+  assert.equal(parseJamCheck(''), null)
+  assert.equal(parseJamCheck('{"is_error":true}'), null)
+  assert.deepEqual(parseJamCheck(ok([{ id: 'not-a-jam', createdAt: 'x' }])), [])
+  const job = { jamLink: { seen: [id] } }
+  assert.deepEqual(jamMessages(job, [{ id, createdAt: 'a' }]), [])
+  const other = '11111111-2222-3333-4444-555555555555'
+  const [m] = jamMessages(job, [{ id, createdAt: 'a' }, { id: other, createdAt: 'b' }])
+  assert.equal(m.id, other)
+  assert.equal(m.ts, `jam:${other}`)
+  assert.deepEqual(jamMessages(job, null), [])
+})
+
+test('a new Jam recording reaches the session as a recording to read, not as a Slack post', () => {
+  const [m] = jamMessages({}, [{ id: '11111111-2222-3333-4444-555555555555', createdAt: '2026-12-09T10:00:00Z' }])
+  const text = followUpPrompt([m], 'https://x.slack.com/archives/C1/p1')
+  assert.match(text, /<jam_recording id="11111111-2222-3333-4444-555555555555"/)
+  assert.match(text, /https:\/\/jam\.dev\/c\/11111111-2222-3333-4444-555555555555/)
+  assert.doesNotMatch(text, /<slack_message/)
+  assert.ok(JSON.parse(resultSchema('opus')).properties.jam_link)
+})
+
+import { takeJamCheck } from './slack-eyes.mjs'
+import { existsSync as exists, utimesSync } from 'node:fs'
+import { spawn as spawnChild } from 'node:child_process'
+
+test('a Jam check file is read once when done, left while it runs, and dropped when it hangs, killing only a Jam check', async () => {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'jam-'))
+  const file = joinPath(dir, 'job.json')
+  assert.equal(takeJamCheck(file), undefined)
+  writeFile(`${file}.jam`, '')
+  assert.equal(takeJamCheck(file), undefined)
+  assert.ok(exists(`${file}.jam`))
+  writeFile(`${file}.jam`, JSON.stringify({ is_error: false, num_turns: 3, structured_output: { jams: [] } }))
+  assert.deepEqual(takeJamCheck(file), [])
+  assert.ok(!exists(`${file}.jam`))
+  // Hung: no output after 10 minutes. A pid that is not a Jam check is left alone.
+  const other = spawnChild('/bin/sleep', ['30'], { stdio: 'ignore' })
+  writeFile(`${file}.jam`, '{"partial')
+  const old = (Date.now() - 11 * 60_000) / 1000
+  utimesSync(`${file}.jam`, old, old)
+  assert.equal(takeJamCheck(file, other.pid), null)
+  assert.ok(!exists(`${file}.jam`))
+  assert.equal(other.exitCode, null)
+  assert.equal(other.signalCode, null)
+  other.kill()
+})
