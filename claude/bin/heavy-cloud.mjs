@@ -77,7 +77,8 @@ export function readConfig(file = CONFIG) {
 
 function nebius(cfg, args, timeout = 30_000) {
   const r = spawnSync(NEBIUS, [...args, '-p', cfg.profile, '--format', 'json', '--no-check-update', '--no-progress'], { encoding: 'utf8', timeout });
-  if (r.status !== 0) throw new Error((r.stderr || r.error?.message || `nebius exited ${r.status}`).trim().split('\n').pop());
+  // The first "Error:" line carries the cause; the last line is only a trace id.
+  if (r.status !== 0) throw new Error((r.stderr || '').split('\n').find((l) => /^Error:/.test(l))?.slice(7) || r.error?.message || `nebius exited ${r.status}`);
   return r.stdout.trim() ? JSON.parse(r.stdout) : {};
 }
 
@@ -300,9 +301,13 @@ async function setup(args) {
   const step = (m) => console.log(`heavy-cloud: ${m}`);
   const known = () => (fs.existsSync(knownHosts) ? fs.readFileSync(knownHosts, 'utf8').split('\n').filter(Boolean) : []);
 
-  const subnets = nebius(cfg, ['vpc', 'subnet', 'list']).items ?? [];
-  if (!subnets.length) throw new Error('no VPC subnet in this project');
-  const subnet = subnets[0].metadata.id;
+  let subnet = (nebius(cfg, ['vpc', 'subnet', 'list']).items ?? [])[0]?.metadata?.id;
+  // A new project can come without a network: make one with the default address pools.
+  if (!subnet) {
+    const net = (nebius(cfg, ['vpc', 'network', 'list']).items ?? [])[0]?.metadata?.id ?? nebius(cfg, ['vpc', 'network', 'create', '--name', 'heavy-remote'], 300_000).metadata?.id;
+    subnet = nebius(cfg, ['vpc', 'subnet', 'create', '--name', 'heavy-remote', '--network-id', net], 300_000).metadata?.id;
+  }
+  if (!subnet) throw new Error('could not find or create a VPC subnet');
   step(`subnet ${subnet}`);
   const existing = (nebius(cfg, ['compute', 'instance', 'list']).items ?? []).find((i) => i.metadata?.name === 'heavy-remote');
   let id = existing?.metadata?.id;
@@ -315,8 +320,10 @@ async function setup(args) {
     fs.rmSync(kdir, { recursive: true, force: true });
     const pin = `${HOST_KEY_ALIAS} ${hostKey.pub.trim().split(' ').slice(0, 2).join(' ')}`;
     fs.writeFileSync(knownHosts, [...known().filter((l) => !l.startsWith(HOST_KEY_ALIAS + ' ')), pin].join('\n') + '\n');
-    const disk = nebius(cfg, ['compute', 'disk', 'create', '--name', 'heavy-remote-boot', '--size-gibibytes', diskGb, '--type', 'network_ssd',
-      '--source-image-family-image-family', 'ubuntu24.04-driverless', '--block-size-bytes', '4096'], 600_000);
+    // A failed earlier run may have left the boot disk: reuse it rather than leave it billing.
+    const disk = (nebius(cfg, ['compute', 'disk', 'list']).items ?? []).find((d) => d.metadata?.name === 'heavy-remote-boot') ??
+      nebius(cfg, ['compute', 'disk', 'create', '--name', 'heavy-remote-boot', '--size-gibibytes', diskGb, '--type', 'network_ssd',
+        '--source-image-family-image-family', 'ubuntu24.04-driverless', '--block-size-bytes', '4096'], 600_000);
     const diskId = disk.metadata?.id ?? disk.resource_id;
     step(`boot disk ${diskId} (${diskGb} GiB)`);
     const inst = nebius(cfg, ['compute', 'instance', 'create', '--name', 'heavy-remote',

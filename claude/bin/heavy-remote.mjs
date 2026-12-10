@@ -530,7 +530,8 @@ async function main() {
   // mark, so a job that never starts leaves no trace in the agent's output.
   const maxSecs = Number(opts['max-secs'] || 2700);
   const remoteCmd = `HEAVY_REMOTE_SUBDIR=${shq(plan.subdir || '.')} HEAVY_REMOTE_POOL=${pool} HEAVY_REMOTE_MIRROR=${shq(mirror)} HEAVY_REMOTE_SIMS=${shq(sims)} ${helper} run ${key} ${sha} ${depkey} ${job} ${maxSecs} ${shq(plan.script)}`;
-  const tar = spawn('tar', ['-cf', '-', '-C', stage, '.'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  // COPYFILE_DISABLE: macOS tar would add ._ metadata files, which Linux unpacks as real files.
+  const tar = spawn('tar', ['-cf', '-', '-C', stage, '.'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
   const child = spawn('ssh', [...sshOptions(c, { shared: false }), target, remoteCmd], { stdio: ['pipe', 'pipe', 'pipe'] });
   tar.stdout.pipe(child.stdin);
   child.stdin.on('error', () => {});
