@@ -1,10 +1,18 @@
 // Text-only Slack work. Never give a drafting prompt the investigation tools.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const SLACK_TEXT_MODEL = 'gemini-4-neon-medium'
+
+export function slackRunner(configPath = process.env.SESSION_BOARD_CONFIG || join(homedir(), '.config/session-board/config.json')) {
+  try {
+    return JSON.parse(readFileSync(configPath, 'utf8'))?.slackTriage?.runner === 'agy' ? 'agy' : 'claude'
+  } catch {
+    return 'claude'
+  }
+}
 const AGENT = 'slack-text-only'
 const MANIFEST = `---
 name: ${AGENT}

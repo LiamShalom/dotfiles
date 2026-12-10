@@ -24,7 +24,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { channelKind } from './slack-channel-kind.mjs'
-import { SLACK_TEXT_MODEL, slackNeonText } from './slack-neon-text.mjs'
+import { SLACK_TEXT_MODEL, slackNeonText, slackRunner } from './slack-neon-text.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -1947,7 +1947,14 @@ export function parseInterim(text) {
   return result
 }
 
-export function draftInterim(prompt) {
+export function draftInterim(prompt, runner = slackRunner()) {
+  if (runner === 'claude') {
+    const run = claude(['-p', prompt, '--tools', '', '--strict-mcp-config', '--output-format', 'json', '--json-schema', INTERIM_SCHEMA], INTERIM_TIMEOUT_MS, 'sonnet')
+    if (run.error || run.status !== 0) throw new Error('Claude Code interim draft failed')
+    const result = JSON.parse(run.stdout)
+    if (result.is_error || !result.structured_output) throw new Error('Claude Code returned no interim result')
+    return parseInterim(JSON.stringify(result.structured_output))
+  }
   // Antigravity's schema enforcement needs a tool, which this agent cannot call.
   const input = `${prompt}\n\nReturn only a JSON object that matches this schema: ${INTERIM_SCHEMA}`
   return parseInterim(slackNeonText(input, { timeout: INTERIM_TIMEOUT_MS, path: CHILD_PATH }).response)
@@ -1961,29 +1968,31 @@ async function runInterim(file) {
     let voice = ''
     try { voice = readFileSync(VOICE, 'utf8') } catch {}
     const thread = await threadOf(job)
+    const runner = slackRunner()
+    const model = runner === 'agy' ? SLACK_TEXT_MODEL : 'sonnet'
     let result
     try {
-      result = draftInterim(interimPrompt(job, thread, notes, voice))
+      result = draftInterim(interimPrompt(job, thread, notes, voice), runner)
     } catch (error) {
-      log('interim_done', { key: job.hit.key, ok: false, model: SLACK_TEXT_MODEL, error: String(error.message ?? error).slice(0, 200) })
+      log('interim_done', { key: job.hit.key, ok: false, model, error: String(error.message ?? error).slice(0, 200) })
       return
     }
     const reply = String(result.reply ?? '').trim()
     // The job or Liam may have answered while this ran: then post nothing.
     const refusal = interimRefusal(result)
     if (refusal) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model: SLACK_TEXT_MODEL, why: refusal })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: refusal })
       return
     }
     const now = await threadOf(job)
     const answered = now.some((m) => m.user === LIAM && Number(m.ts) > Number(job.interimTs ?? 0))
     if (answered) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model: SLACK_TEXT_MODEL, why: 'answered meanwhile' })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: 'answered meanwhile' })
       return
     }
     // A status that says again what Liam already posted tells nobody anything, unless they asked.
     if (restatesEarlier(now, job.hit.ts, reply) && !unansweredAsks(now).some((m) => asksSomething(m.text))) {
-      log('interim_done', { key: job.hit.key, ok: true, posted: false, model: SLACK_TEXT_MODEL, why: 'repeats an earlier reply' })
+      log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: 'repeats an earlier reply' })
       return
     }
     // The notes it read may hold another same-named account's data: the text is checked, not trusted.
@@ -1992,13 +2001,13 @@ async function runInterim(file) {
       const hits = scope.error ? [scope.error] : scope.saved?.some((a) => SPECIAL_SCOPES.includes(a)) ? [] : scope.saved && !scope.foreign ? ['no lookup of same-named accounts']
         : !scope.saved && await extShared(job.hit.channel) ? ['a shared channel with no saved account scope'] : foreignHits(reply, scope.foreign)
       if (hits.length) {
-        log('interim_done', { key: job.hit.key, ok: true, posted: false, model: SLACK_TEXT_MODEL, why: `names another account: ${hits.join('; ').slice(0, 200)}` })
+        log('interim_done', { key: job.hit.key, ok: true, posted: false, model, why: `names another account: ${hits.join('; ').slice(0, 200)}` })
         return
       }
     }
     const ts = (await slack('chat.postMessage', { channel: job.hit.channel, thread_ts: job.hit.threadTs, text: reply })).ts
     updateJob(file, { interimPostTs: [...(readJob(file).interimPostTs ?? []), ts] })
-    log('interim_done', { key: job.hit.key, ok: true, posted: true, model: SLACK_TEXT_MODEL })
+    log('interim_done', { key: job.hit.key, ok: true, posted: true, model })
   } finally {
     updateJob(file, { interimRunningSince: null })
   }

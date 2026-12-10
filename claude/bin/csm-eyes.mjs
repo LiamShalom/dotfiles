@@ -23,7 +23,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountsNote, asData, channelProblems, downloadFile, extShared, loomNote, messageText, readLearning, savedAccounts, SIDESHIFT_TEAM, slack, unprovenClaims } from './slack-eyes.mjs'
-import { SLACK_TEXT_MODEL, slackNeonText } from './slack-neon-text.mjs'
+import { SLACK_TEXT_MODEL, slackNeonText, slackRunner } from './slack-neon-text.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -390,15 +390,27 @@ Describe only habits the messages show; write "not enough data" where they show 
 <messages>
 ${sample}
 </messages>`
-  const text = draftVoiceProfile(prompt)
+  const runner = slackRunner()
+  const text = draftVoiceProfile(prompt, runner)
   writeFileSync(voiceFile(user), `${scrubVoice(text)}\n`)
-  log('voice_built', { user, messages: stats.messages, model: SLACK_TEXT_MODEL })
+  log('voice_built', { user, messages: stats.messages, model: runner === 'agy' ? SLACK_TEXT_MODEL : 'sonnet' })
   return stats
 }
 
-export function draftVoiceProfile(prompt) {
-  const text = slackNeonText(prompt, { timeout: VOICE_TIMEOUT_MS, path: CHILD_PATH }).response.trim()
-  if (!text.startsWith('#')) throw new Error('Antigravity did not return a Markdown voice profile')
+export function draftVoiceProfile(prompt, runner = slackRunner()) {
+  let text
+  if (runner === 'agy') {
+    text = slackNeonText(prompt, { timeout: VOICE_TIMEOUT_MS, path: CHILD_PATH }).response.trim()
+  } else {
+    const run = spawnSync(CLAUDE, ['-p', prompt, '--model', 'sonnet', '--effort', 'low', '--restricted', '--tools', '', '--strict-mcp-config', '--output-format', 'json'], {
+      cwd: VOICES, encoding: 'utf8', timeout: VOICE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: CHILD_PATH },
+    })
+    if (run.error || run.status !== 0) throw new Error('Claude Code voice profile failed')
+    const result = JSON.parse(run.stdout)
+    if (result.is_error) throw new Error('Claude Code returned no voice profile')
+    text = String(result.result ?? '').trim()
+  }
+  if (!text.startsWith('#')) throw new Error('The runner did not return a Markdown voice profile')
   return text
 }
 
