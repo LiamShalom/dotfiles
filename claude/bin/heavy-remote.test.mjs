@@ -103,7 +103,6 @@ const local = [
   ['git fetch origin main && node scripts/agent-preflight.mjs', /git state/],
   ['/Users/liam/.claude/bin/heavy npm test', /nests heavy|only exists/],
   ['heavy npm test', /nests heavy/],
-  ['/opt/homebrew/opt/node@24/bin/npm run build:packages', /builds files/],
   ['npm run build > /tmp/b.log 2>&1', /builds files/],
   ['node_modules/.bin/tsc -b packages/data-repos', /builds files/],
   ['npm run test:integration', /emulators or Postgres/],
@@ -299,4 +298,20 @@ test('the cloud VM (linux) takes Node jobs only', () => {
   assert.match(lin('/opt/homebrew/opt/openjdk@21/bin/java -version').reason, /only exists here/);
   // The same path is fine on the Studio, which has it.
   assert.equal(planJob(['/bin/zsh', '-c', '/opt/homebrew/opt/openjdk@21/bin/java -version'], { cwd: root, root, home, remote, stat, env: {} }).ok, true);
+});
+
+test('the workspace package build may run remotely; app builds stay local', () => {
+  assert.equal(plan('/opt/homebrew/opt/node@24/bin/npm run build:packages').ok, true);
+  assert.equal(plan('npm run -s build:packages 2>&1 | tail -5').ok, true);
+  assert.match(plan('npm run build').reason, /builds files/);
+});
+
+test('a quick job runs on the cloud VM too, like a slot job', () => {
+  const lin = (pool) => planJob(['/bin/zsh', '-c', 'npx vitest run a.test.ts'], { cwd: root, root, home, remote, stat, env: {}, pool, linux: true });
+  assert.equal(lin('quick').ok, true);
+  assert.equal(lin('xcode').ok, false);
+});
+
+test('only build:packages is freed; other build:* scripts stay local', () => {
+  for (const c of ['npm run build:web', 'npm run build:analyze', 'npm run build:packages:watch', 'npm run -s build']) assert.match(plan(c).reason, /builds files/, c);
 });

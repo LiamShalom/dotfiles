@@ -53,8 +53,9 @@ const LOCAL_ONLY = [
   // Gradle tests, lint and screenshot records run there; an app this Mac installs, or a device run, does not.
   [/\bgradlew?\b(?:[^;&|]|>&|&>)*\s:?([\w-]+:)*(assemble|install|bundle|package|publish|build|uninstall|connected|deviceCheck|run)\w*\b/, 'builds or installs an app this Mac needs'],
   [/\bnpm\s+(ci|install|i|add|uninstall|update)\b|sideshift-setup/, 'installs packages'],
-  // Build output is git-ignored, so it would stay on the Studio; the job exists to make it here.
-  [/\bbuild:packages\b|\bnpm\s+run\s+(-s\s+)?build\b|\btsup\b|\btsc\b[^|;&]*\s(-b|--build)\b/, 'builds files this Mac needs'],
+  // Build output is git-ignored; a whole app build or a bare tsup/tsc -b is needed here. The workspace
+  // package build (`npm run build:packages`) may run remotely: copy-back returns its dist/ files.
+  [/\bnpm\s+run\s+(-s\s+)?build\b(?!:packages(?![\w:-]))|\btsup\b|\btsc\b[^|;&]*\s(-b|--build)\b/, 'builds files this Mac needs'],
   [/localhost|127\.0\.0\.1|0\.0\.0\.0/, 'talks to a local server'],
   // Firebase emulators, the local Postgres, and repo scripts (backfills,
   // reconciles) that read secrets. The preflight and CI checks are fine.
@@ -95,7 +96,7 @@ export function planJob(argv, { cwd, root, home, remote, pool = 'slot', linux = 
   if (subdir.startsWith('..') || path.isAbsolute(subdir)) return { ok: false, reason: 'runs outside its worktree' };
   for (const [re, reason] of LOCAL_ONLY) if (re.test(script)) return { ok: false, reason };
   // The cloud VM is Linux: Node jobs only, no Xcode, Java or Android SDK.
-  if (linux && (pool !== 'slot' || /\b(xcodebuild|xcrun|gradlew?)\b/.test(script))) return { ok: false, reason: 'needs macOS tools' };
+  if (linux && (!['slot', 'quick'].includes(pool) || /\b(xcodebuild|xcrun|gradlew?)\b/.test(script))) return { ok: false, reason: 'needs macOS tools' };
   const systemPaths = linux ? SYSTEM_PATHS.filter((s) => !/^\/(Applications|opt\/homebrew)\//.test(s)) : SYSTEM_PATHS;
   // iOS (pool xcode): simulator builds and tests only. The MacBook's simulators
   // are named by id; the Studio maps each to one of its own.
@@ -384,12 +385,14 @@ async function main() {
   // The cloud VM: only once this job has waited here, so it runs (and costs
   // money) only while the Studio and the MacBook are both full.
   const cloud = readCloudConfig();
-  if (!cloud || process.env.HEAVY_CLOUD === '0' || pool !== 'slot' || repo !== 'sideshift-monorepo') return 0;
-  if (!forceCloud && Number(opts.waited || 0) < CLOUD_AFTER_SECS) return 0;
+  if (!cloud || process.env.HEAVY_CLOUD === '0' || !['slot', 'quick'].includes(pool) || repo !== 'sideshift-monorepo') return 0;
+  // A quick job (one test file) may use a VM that already runs, but never starts it.
+  const quick = opts.quick === '1';
+  if (!forceCloud && !quick && Number(opts.waited || 0) < CLOUD_AFTER_SECS) return 0;
   // Before cloudTarget, which starts a stopped VM: a job the VM cannot take must not start it.
   const fit = planJob(command, { cwd, root, home: HOME, pool, linux: true, remote: { wd: '/w', out: '/o', node: '/n' } });
   if (!fit.ok) return log(`cloud busy: cannot run there: ${fit.reason}`), 0;
-  const t = cloudTarget(cloud);
+  const t = cloudTarget(cloud, { start: !quick });
   if (!t.ok) return log(`cloud busy: ${t.reason}`), 0;
   r = await attempt({
     name: 'cloud', label: 'the cloud VM', host: t.host, user: cloud.user, identity: cloud.identity,

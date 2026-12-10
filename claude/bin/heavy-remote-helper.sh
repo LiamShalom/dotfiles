@@ -37,11 +37,19 @@ set -uo pipefail
 R="$HOME/heavy-remote.noindex"
 NODE_BIN="$R/node24/bin"
 POOL="${HEAVY_REMOTE_POOL:-slot}"
+# Slot file names: slots/<prefix>.<n>. Quick slots are slot.q<n>, so the cloud VM's
+# idle power-off (which holds every slot.* before it powers off) also waits for them.
+slot_file() { if [ "$POOL" = quick ]; then echo "$R/slots/slot.q$1"; else echo "$R/slots/$POOL.$1"; fi; }
 MIRROR="$R/${HEAVY_REMOTE_MIRROR:-mirror.git}"
 if [ "$POOL" = xcode ]; then
 	SLOTS="${HEAVY_REMOTE_XCODE_SLOTS:-2}"
 	# An iOS build's DerivedData is about 9 GB.
 	MIN_DISK_GB="${HEAVY_REMOTE_XCODE_MIN_DISK_GB:-30}"
+elif [ "$POOL" = quick ]; then
+	# One test file at a time: short jobs with their own slots, so they never hold
+	# a slot a full suite or preflight needs.
+	SLOTS="${HEAVY_REMOTE_QUICK_SLOTS:-3}"
+	MIN_DISK_GB="${HEAVY_REMOTE_MIN_DISK_GB:-10}"
 else
 	SLOTS="${HEAVY_REMOTE_SLOTS:-2}"
 	MIN_DISK_GB="${HEAVY_REMOTE_MIN_DISK_GB:-10}"
@@ -82,7 +90,7 @@ disk_free_gb() {
 free_slots() {
 	local n=0 i
 	for ((i = 1; i <= SLOTS; i++)); do
-		"${LOCK[@]}" "$R/slots/$POOL.$i" true 2>/dev/null && n=$((n + 1))
+		"${LOCK[@]}" "$(slot_file "$i")" true 2>/dev/null && n=$((n + 1))
 	done
 	echo "$n"
 }
@@ -123,7 +131,7 @@ mkdir -p "$R/slots" "$R/state" "$R/work" "$R/installs" "$R/out" "$R/dd" "$R/mirr
 
 case "$cmd" in
 probe)
-	[ -n "${2:-}" ] && POOL="$2" && [ "$POOL" = xcode ] && SLOTS="${HEAVY_REMOTE_XCODE_SLOTS:-2}"
+	[ -n "${2:-}" ] && POOL="$2" && case "$POOL" in xcode) SLOTS="${HEAVY_REMOTE_XCODE_SLOTS:-2}" ;; quick) SLOTS="${HEAVY_REMOTE_QUICK_SLOTS:-3}" ;; esac
 	envsum=$(sha256sum "$R/secrets/env.local" 2>/dev/null || shasum -a 256 "$R/secrets/env.local" 2>/dev/null)
 	envsum=${envsum:0:12}
 	echo "slots=$(free_slots) disk_gb=$(disk_free_gb) mem=$(mem_free_pct) install=$(install_state "$1") env=${envsum:-none}"
@@ -133,7 +141,7 @@ run)
 	key="$1" sha="$2" depkey="$3" job="$4" maxsecs="$5" script="$6"
 	# Take a slot, then this worktree's lock. Busy: exit 75 without the start mark.
 	for ((i = 1; i <= SLOTS; i++)); do
-		"${LOCK[@]}" "$R/slots/$POOL.$i" "${LOCK[@]}" "$R/state/$key.lock" \
+		"${LOCK[@]}" "$(slot_file "$i")" "${LOCK[@]}" "$R/state/$key.lock" \
 			"$0" run-locked "$key" "$sha" "$depkey" "$job" "$maxsecs" "$script" "$i"
 		rc=$?
 		# 75 from lockf: that slot or this worktree is busy, nothing read from stdin yet.

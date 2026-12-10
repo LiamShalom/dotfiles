@@ -122,3 +122,24 @@ test("the hook denies the tool call and names the override", () => {
 	assert.match(allowed.hookSpecificOutput.updatedInput.command, /bin\/heavy/);
 	assert.equal(run("ls"), "");
 });
+
+test('a vitest run on named files goes to heavy --quick; a whole suite stays queued', () => {
+  const q = classify('npx vitest run __tests__/a.test.ts', '/tmp');
+  assert.match(q, /\/\.claude\/bin\/heavy --quick \/bin\/(zsh|bash) -c 'npx vitest run --maxWorkers=4 __tests__\/a\.test\.ts'$/);
+  const full = classify('npx vitest run', '/tmp');
+  assert.match(full, /\/\.claude\/bin\/heavy \/bin\/(zsh|bash) -c/);
+  assert.doesNotMatch(full, /--quick/);
+  process.env.HEAVY_QUICK = '0';
+  try {
+    assert.equal(classify('npx vitest run __tests__/a.test.ts', '/tmp'), 'npx vitest run --maxWorkers=4 __tests__/a.test.ts');
+  } finally {
+    delete process.env.HEAVY_QUICK;
+  }
+});
+
+test('a named-file vitest run with its own config or workers is not quick (it may need local emulators)', () => {
+  for (const c of ['npx vitest run --config vitest.integration.config.ts a.test.ts', 'npx vitest run -c x.ts a.test.ts', 'npx vitest run --config=x.ts a.test.ts', 'npx vitest run --maxWorkers=1 a.test.ts', 'npx vitest run --no-file-parallelism a.test.ts']) {
+    const out = classify(c, '/tmp');
+    assert.ok(!out || !out.includes('--quick'), `${c} -> ${out}`);
+  }
+});

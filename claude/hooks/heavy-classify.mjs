@@ -167,7 +167,8 @@ function analyse(cmd, seg, cwd, hasCd) {
 			const after = sub === "run" || sub === "related" ? args[0] : w[at];
 			insert.push({ at: after.end, text: ` --maxWorkers=${VITEST_WORKERS}` });
 		}
-		return { heavy: !positional, insert };
+		// A run with its own config or worker count may need this Mac's emulator or database.
+		return { heavy: !positional, quick: positional && !ownConfig && !ownWorkers, insert };
 	}
 
 	if (["npm", "pnpm", "yarn"].includes(base) && at === 0) {
@@ -195,7 +196,7 @@ function analyse(cmd, seg, cwd, hasCd) {
 				? { at: w[dd].end, text: ` --maxWorkers=${VITEST_WORKERS}` }
 				: { at: w[w.length - 1].end, text: ` -- --maxWorkers=${VITEST_WORKERS}` });
 		}
-		return { heavy: !positional, insert };
+		return { heavy: !positional, quick: positional, insert };
 	}
 
 	if (base === "xcodebuild") {
@@ -253,7 +254,7 @@ export function classify(cmd, cwd = process.cwd()) {
 	if (cmd.includes(".claude/bin/heavy")) return null;
 	const segs = segments(cmd);
 	const hasCd = segs.some((s) => /^\s*cd(\s|$)/.test(cmd.slice(s.start, s.end)));
-	let heavy = false, pool = null;
+	let heavy = false, quick = false, pool = null;
 	const inserts = [];
 	// Text inside a heredoc body is data, and a `cd` moves later segments to another repo.
 	const bodies = [...cmd.matchAll(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$)/g)]
@@ -266,15 +267,18 @@ export function classify(cmd, cwd = process.cwd()) {
 		const r = analyse(cmd, s, dir, hasCd);
 		if (r.ciOnly) return { refuse: CI_ONLY_REASON };
 		heavy ||= r.heavy;
+		quick ||= !!r.quick;
 		if (r.heavy && r.pool) pool = r.pool;
 		inserts.push(...r.insert);
 	}
-	if (!heavy && !inserts.length) return null;
+	if (!heavy && !quick && !inserts.length) return null;
 	let out = cmd;
 	for (const ins of inserts.sort((a, b) => b.at - a.at)) out = out.slice(0, ins.at) + ins.text + out.slice(ins.at);
-	if (!heavy) return out;
 	const shell = existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/bash";
 	const home = process.env.HOME;
+	// A run of named test files tries the Mac Studio or a running cloud VM first and
+	// otherwise runs here at once: it never waits in the queue.
+	if (!heavy) return quick && process.env.HEAVY_QUICK !== "0" ? `${home}/.claude/bin/heavy --quick ${shell} -c '${out.replace(/'/g, `'\\''`)}'` : out;
 	// A build holds the one build slot and then a normal slot, so it also counts
 	// against the two heavy jobs.
 	const gate = pool === "build" ? `${home}/.claude/bin/heavy --pool build ${home}/.claude/bin/heavy`

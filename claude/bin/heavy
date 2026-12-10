@@ -53,6 +53,14 @@ if [ "${1:-}" = "--mem-free" ]; then
 	mem_free_pct && echo
 	exit
 fi
+# --quick: a small job (one test file). It tries the Studio, then a cloud VM that
+# already runs, once; when neither takes it, it runs here at once, without a slot.
+QUICK=0
+if [ "${1:-}" = "--quick" ]; then
+	QUICK=1
+	POOL=quick
+	shift
+fi
 if [ "${1:-}" = "--pool" ]; then
 	POOL="$2"
 	shift 2
@@ -71,7 +79,9 @@ if [ "${1:-}" = "--pool" ]; then
 fi
 
 # HEAVY_PINNED=1 or 0 overrides the check (for tests).
-if [ -n "${HEAVY_PINNED:-}" ]; then
+if [ "$QUICK" = 1 ]; then
+	PINNED=0
+elif [ -n "${HEAVY_PINNED:-}" ]; then
 	PINNED="$HEAVY_PINNED"
 elif node "$HOME/.claude/bin/pinned-sessions.mjs" --pid $$ 2>/dev/null; then
 	PINNED=1
@@ -102,6 +112,8 @@ pinwait="$DIR/pinwait.$POOL.$$"
 started="$DIR/started.$$"
 # remote-skip.<pid>: heavy-remote.mjs found this job cannot run on the Studio.
 remote_skip="$DIR/remote-skip.$$"
+# A marker left by an earlier process with this pid would keep this job off the Studio.
+rm -f "$remote_skip"
 trap 'rm -f "$queued" "$pinwait" "$remote_skip"' EXIT
 
 # A job may hold a slot for at most MAX_SECS, then it is stopped with everything
@@ -122,13 +134,13 @@ remote_next=0
 # HEAVY_CLOUD_AFTER_SECS to the cloud VM when the Studio is busy too.
 wait_start=$(date +%s)
 try_remote() {
-	{ [ "$POOL" = slot ] || [ "$POOL" = xcode ]; } && [ "${HEAVY_REMOTE:-1}" != 0 ] && [ -f "$REMOTE" ] && [ ! -e "$remote_skip" ] || return 1
+	{ [ "$POOL" = slot ] || [ "$POOL" = xcode ] || [ "$POOL" = quick ]; } && [ "${HEAVY_REMOTE:-1}" != 0 ] && [ -f "$REMOTE" ] && [ ! -e "$remote_skip" ] || return 1
 	local now rc
 	now=$(date +%s)
 	[ "$now" -ge "$remote_next" ] || return 1
 	remote_next=$((now + ${HEAVY_REMOTE_RETRY_SECS:-30}))
 	rm -f "$started"
-	node "$REMOTE" --pool "$POOL" --started "$started" --queued "$queued" --pinwait "$pinwait" --skip "$remote_skip" --max-secs "$MAX_SECS" --waited "$((now - wait_start))" -- "$@"
+	node "$REMOTE" --pool "$POOL" --quick "$QUICK" --started "$started" --queued "$queued" --pinwait "$pinwait" --skip "$remote_skip" --max-secs "$MAX_SECS" --waited "$((now - wait_start))" -- "$@"
 	rc=$?
 	if [ -e "$started" ]; then
 		rm -f "$started"
@@ -140,6 +152,11 @@ try_remote() {
 # Session Board, every agent session and the simulators. HEAVY_REMOTE_FIRST=0
 # uses it only while the job would wait here.
 [ "${HEAVY_REMOTE_FIRST:-${HEAVY_REMOTE_FORCE:-1}}" = 1 ] && remote_next=0 && try_remote "$@"
+if [ "$QUICK" = 1 ]; then
+	# exec skips the EXIT trap: remove the markers first.
+	rm -f "$queued" "$remote_skip"
+	exec "$@"
+fi
 
 # Wait for free memory, at most MEM_WAIT seconds; after that run anyway, so a
 # machine that stays full never blocks every agent for good.

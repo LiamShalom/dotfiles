@@ -97,7 +97,7 @@ export function instanceStatus(cfg) {
  * keeps its place in the local queue and asks again on its next retry. A
  * RUNNING answer is cached for 60 s: every waiting job asks every 30 s.
  */
-export function cloudTarget(cfg) {
+export function cloudTarget(cfg, { start = true } = {}) {
   if (cfg.host && !cfg.instanceId) return { ok: true, host: cfg.host };
   const cacheFile = path.join(CACHE, 'status.json');
   try {
@@ -114,6 +114,7 @@ export function cloudTarget(cfg) {
   fs.writeFileSync(cacheFile, JSON.stringify({ ...s, at: Date.now() }));
   if (s.state === 'RUNNING' && (cfg.host || s.ip)) return { ok: true, host: cfg.host || s.ip };
   if (s.state === 'STOPPED') {
+    if (!start) return { ok: false, reason: 'cloud VM is stopped (not started for a quick job)' };
     startInBackground();
     return { ok: false, reason: 'cloud VM was stopped; starting it' };
   }
