@@ -2,7 +2,7 @@
 // When Liam adds :eyes: to a Slack message, reply in its thread as Liam ("taking a look") and run
 // the slack-eyes skill on it headless (claude -p): diagnose, fix if needed, reply. Only a run that
 // needs Liam (a held merge or repair, an unproved cause, a crash) is resumed as a background session,
-// so it appears in Session Board, named "brand: issue", waiting on his answer.
+// so it appears in Session Board, named "channel: issue", waiting on his answer.
 // A job stays open after it answers: people's later messages in its thread go back to its session
 // (headless, or typed into its board chat) until Liam archives that chat.
 //
@@ -66,7 +66,7 @@ export const resultSchema = (model) => JSON.stringify({
   type: 'object',
   properties: {
     status: { type: 'string', enum: model === 'opus' ? ['done', 'needs_liam', 'needs_reporter'] : ['done', 'needs_liam', 'needs_reporter', 'needs_opus'] },
-    name: { type: 'string', description: '"<brand>: <issue in 2-5 words>", lowercase' },
+    name: { type: 'string', description: 'The issue in 2-5 words, lowercase, with no channel or brand prefix: the watcher puts the Slack channel in front' },
     summary: { type: 'string' },
     reply: { type: 'string', description: 'The message to post as Liam in the job\'s own thread: your answer, your question to the reporter, or the proven facts before a hold. Start it with the <@USERID> tag only on the first reply that gives the reporter the answer or asks them something; later replies in the thread go untagged. Keep it to one or two lines under 280 characters. Do not post it yourself: the watcher checks it and posts it after you return, so every return carries the full reply still to post. Empty when nothing should be posted (already answered, a thanks, a teammate is handling it)' },
     reply_images: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of marked PNG screenshots (skill step 5a) to upload right after the reply, in click order. Empty when none' },
@@ -347,8 +347,22 @@ export function titleOf(text) {
   return (words.length > 48 ? `${words.slice(0, 48).replace(/\s+\S*$/, '')}…` : words) || 'slack message'
 }
 
-// The Session Board row name when the run gives none.
-export const sessionName = (text, kind = 'eyes') => `${KINDS.includes(kind) ? kind : 'eyes'}: ${titleOf(text)}`
+// A channel label ("#sideshift-afina", "DM") as a session name prefix. Null when the channel is unknown.
+export const channelTag = (label) => !label ? null : String(label).replace(/^#/, '').toLowerCase()
+// Session names are "<channel>: <issue>". The run names only the issue. If it copies the full form
+// anyway, its own channel (or a fallback word like "dm") is dropped, so the channel is never doubled.
+export const issueOf = (name, channelLabel = null) => {
+  const issue = String(name ?? '').trim().toLowerCase()
+  const prefixes = [channelTag(channelLabel), '#' + channelTag(channelLabel), 'dm', 'group dm', ...KINDS].filter((p) => p && p !== '#null')
+  const hit = prefixes.find((p) => issue.startsWith(`${p}: `) && issue.length > p.length + 2)
+  return hit ? issue.slice(hit.length + 2).trim() : issue
+}
+export const jobName = (channelLabel, issue, kind = 'eyes') => `${channelTag(channelLabel) ?? (KINDS.includes(kind) ? kind : 'eyes')}: ${issue}`
+// The Session Board row name when the run gives none: the channel and the message's first words.
+export const sessionName = (text, kind = 'eyes', channelLabel = null) => jobName(channelLabel, titleOf(text), kind)
+// The job name from the name a run returned. Null when it returned none.
+export const nameFromRun = (runName, channelLabel, kind) => issueOf(runName, channelLabel) ? jobName(channelLabel, issueOf(runName, channelLabel), kind) : null
+const channelLabelOf = async (channel) => { try { return channelLabel((await slack('conversations.info', { channel })).channel) } catch { return null } }
 
 const pickAck = (state, kind = 'eyes') => {
   let acks = kind === 'request' ? DEFAULT_REQUEST_ACKS : DEFAULT_ACKS
@@ -692,7 +706,7 @@ async function listSet(file, { status, note }) {
   // A chat that posted in a channel is Liam's own work, not a triage item: it has no row.
   if (job.hit.kind === 'posted') return
   const c = list.columns
-  const title = job.name || titleOf(job.hit.text)
+  const title = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
   try {
     if (job.rowId) {
       const cells = [
@@ -864,8 +878,9 @@ const spawnRunner = (file) => {
 const startJob = async (hit, permalink) => {
   mkdirSync(JOBS, { recursive: true })
   const file = jobFileOf(hit.key)
-  if (hit.kind === 'request') return startRequest(file, hit, permalink)
-  writeFileSync(file, JSON.stringify({ hit, permalink, status: 'queued', sessionId: randomUUID(), turns: 0, model: FIRST_MODEL }, null, 2))
+  const channelName = await channelLabelOf(hit.channel)
+  if (hit.kind === 'request') return startRequest(file, hit, permalink, channelName)
+  writeFileSync(file, JSON.stringify({ hit, permalink, channelName, status: 'queued', sessionId: randomUUID(), turns: 0, model: FIRST_MODEL }, null, 2))
   await listSet(file, { status: 'triaging' })
   spawnRunner(file)
 }
@@ -873,12 +888,12 @@ const startJob = async (hit, permalink) => {
 // A request starts as a Session Board chat on Opus, with no headless pass. When the board does not
 // take it, the job is left as board_retry and the next check's recoverJobs tries again (up to
 // MAX_BOARD_TRIES), starting the same session id with the same first prompt.
-const startRequest = async (file, hit, permalink) => {
+const startRequest = async (file, hit, permalink, channelName) => {
   const sessionId = randomUUID()
-  const name = sessionName(hit.text, 'request')
+  const name = sessionName(hit.text, 'request', channelName)
   // seenTs: the chat reads the thread up to here itself; anything later is a follow-up to deliver.
   const seenTs = await threadOf({ hit }).then(latestTs).catch(() => hit.ts)
-  writeFileSync(file, JSON.stringify({ hit, permalink, status: 'handing_off', reason: 'request', pid: process.pid, sessionId, name, turns: 0, model: 'opus', seenTs }, null, 2))
+  writeFileSync(file, JSON.stringify({ hit, permalink, channelName, status: 'handing_off', reason: 'request', pid: process.pid, sessionId, name, turns: 0, model: 'opus', seenTs }, null, 2))
   await listSet(file, { status: 'triaging' })
   try {
     const id = toBoard(name, ['--session-id', sessionId, `${prompt(hit, permalink, false, otherJobsNote(allJobs().map(({ job }) => job), hit.key))}${loomNote(hit.text)}${readLearning()}`])
@@ -949,7 +964,7 @@ function handOff(file, { reason, failure, question, summary, raised }) {
   }
   try {
     const job = readJob(file)
-    const name = job.name || sessionName(job.hit.text, job.hit.kind)
+    const name = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
     const tries = (job.boardTries ?? 0) + 1
     const raise = reason === 'raised' ? raised ?? job.raised ?? {} : null
     // A :saluting_face: on this job's thread: the next board prompt says to build it.
@@ -1535,7 +1550,10 @@ async function runJob(file) {
       job = noteJamLink(file, job, turn.out)
       if (turn.out) lastOut = turn.out
     }
-    if (turn.out?.name?.trim()) job = updateJob(file, { name: turn.out.name.trim() })
+    if (turn.out?.name?.trim()) {
+      const channelName = job.channelName ?? await channelLabelOf(job.hit.channel)
+      job = updateJob(file, { name: nameFromRun(turn.out.name, channelName, job.hit.kind), ...(channelName && { channelName }) })
+    }
     // A turn that failed after the checks sent it back still teaches what it learned before.
     recordLesson(job, turn.out ?? lastOut, refused)
     let fresh = []
@@ -1809,7 +1827,7 @@ function deliverToBoard(file, messages) {
   if (how === 'resume') {
     // Resuming a sleeping background chat continues it under a new id: follow it there, so the
     // next message reaches the new chat and not the old one again.
-    const id = toBoard(job.name || sessionName(job.hit.text), ['--resume', agent.sessionId ?? job.sessionId, text])
+    const id = toBoard(job.name || sessionName(job.hit.text, job.hit.kind, job.channelName), ['--resume', agent.sessionId ?? job.sessionId, text])
     if (!id) throw new Error('claude --bg printed no id')
     agentsCache = null
     let resumed = null
@@ -2311,7 +2329,7 @@ async function adoptSession(sessionId, place) {
   mkdirSync(JOBS, { recursive: true })
   const job = {
     hit, permalink, channelName, status: 'on_board', reason: 'posted', sessionId, boardId: agent.id,
-    name: agent.name || sessionName(hit.text), turns: 0, model: 'opus', seenTs: latestTs(replies), adoptedAt: new Date().toISOString(),
+    name: agent.name || sessionName(hit.text, hit.kind, channelName), turns: 0, model: 'opus', seenTs: latestTs(replies), adoptedAt: new Date().toISOString(),
   }
   try { writeFileSync(file, JSON.stringify(job, null, 2), { flag: 'wx' }) } catch (error) {
     if (error.code === 'EEXIST') return null
@@ -2360,7 +2378,7 @@ const childrenOf = (pid) => {
 // on the board here. Returns what happened, in words.
 export async function raiseJob(file) {
   const job = readJob(file)
-  const name = job.name || sessionName(job.hit.text)
+  const name = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
   if (!job.sessionId) return `"${name}" has no session to show`
   if (job.status === 'archived') return `"${name}" is archived: unarchive its chat on Session Board`
   if (job.status === 'handing_off' || existsSync(`${file}.handoff`)) return `"${name}" is already moving to Session Board`
@@ -2397,7 +2415,7 @@ export async function raiseJob(file) {
 // reads it now leaves it alone.
 function raiseIdle(file) {
   const job = readJob(file)
-  const name = job.name || sessionName(job.hit.text)
+  const name = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
   const status = job.status
   updateJob(file, { status: 'handing_off', pid: process.pid })
   if (!handOff(file, { reason: 'raised', raised: job.raised ?? { status } })) {
@@ -2417,7 +2435,7 @@ export const loweredPrompt = ({ stopped, archived }) => `${archived ? 'Liam clos
 // chat stopped mid-turn carries on headless at once; an idle one waits for the thread's next
 // message, like any finished headless job.
 export function lowerPlan(job, agent) {
-  const name = job.name || sessionName(job.hit.text)
+  const name = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
   if (!job.boardId) return { name, message: `"${name}" is already headless` }
   if (['archived', 'closed'].includes(job.status)) return { name, message: `"${name}" is ${job.status}` }
   if (job.status === 'handing_off') return { name, message: `"${name}" is moving to Session Board: try again in a minute` }

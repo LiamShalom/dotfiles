@@ -1371,3 +1371,21 @@ test('a Jam check file is read once when done, left while it runs, and dropped w
   assert.equal(other.signalCode, null)
   other.kill()
 })
+
+import { channelTag, issueOf, jobName, nameFromRun } from './slack-eyes.mjs'
+
+test('session names are "<channel>: <issue>"', () => {
+  assert.equal(sessionName('can we add a csv export', 'request', '#sideshift-afina'), 'sideshift-afina: can we add a csv export')
+  assert.equal(sessionName('payouts look wrong', 'eyes', 'DM'), 'dm: payouts look wrong')
+  assert.equal(sessionName('payouts look wrong', 'answer'), 'answer: payouts look wrong')
+  assert.equal(channelTag('group DM'), 'group dm')
+  assert.equal(channelTag(null), null)
+  assert.equal(nameFromRun('Pay mode change not saved', '#sideshift-afina', 'eyes'), 'sideshift-afina: pay mode change not saved')
+  assert.equal(nameFromRun('sideshift-afina: pay mode change not saved', '#sideshift-afina', 'eyes'), 'sideshift-afina: pay mode change not saved')
+  assert.equal(nameFromRun('dm: payouts', 'DM', 'eyes'), 'dm: payouts')
+  assert.equal(nameFromRun('csv export: wrong totals', '#sideshift-afina', 'eyes'), 'sideshift-afina: csv export: wrong totals')
+  assert.equal(nameFromRun('payouts: wrong', null, 'eyes'), 'eyes: payouts: wrong')
+  assert.equal(nameFromRun('   ', '#x', 'eyes'), null)
+  assert.equal(issueOf('eyes: skip cycle button missing'), 'skip cycle button missing')
+  assert.equal(jobName(null, 'skip cycle button missing'), 'eyes: skip cycle button missing')
+})

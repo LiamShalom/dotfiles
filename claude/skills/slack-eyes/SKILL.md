@@ -19,11 +19,10 @@ end on the question. Never reach Liam through Slack.
 If this session was started some other way (Liam typed `/slack-eyes`, or it is already a
 Session Board row), Liam is watching: end your turn on the question instead of returning.
 
-**Name it `<brand>: <issue>`**, lowercase: the customer company's short name as Liam would
-say it, then the issue in 2-5 words. For example `livfresh: payouts show $0` or
-`orbit pets: invite email missing`. Find the brand from the Slack Connect channel, the
-sender's company, or the account you looked up. Without a brand (a teammate's own question),
-use the teammate's first name: `drew: campaign card stats`.
+**Name the issue** in 2-5 words, lowercase, with no prefix: `payouts show $0` or
+`invite email missing`. The watcher puts the Slack channel in front, so the session reads
+`<channel>: <issue>`, for example `sideshift-afina: payouts show $0` or `dm: campaign card stats`.
+When you name a Session Board chat or a Jam link yourself, use that full `<channel>: <issue>` form.
 
 ## What the :eyes: approves, and what it does not
 
@@ -351,7 +350,7 @@ for a problem in the iOS or Android app (Jam records a browser only: ask for a s
 1. Find the connected domain: `mcp__Jam__listRecordingUrls`, the verified `https://app.sideshift.app/login`
    entry. A link without it records no logs.
 2. Create the link: `mcp__Jam__createRecordingLink` with that `recordingUrlId`, `name` set to the job
-   name (`<brand>: <issue>`), `jamTitle` the same, `reference` set to the job key, and `expiresAt` 7
+   name (`<channel>: <issue>`), `jamTitle` the same, `reference` set to the job key, and `expiresAt` 7
    days from now.
 3. Put its `url` in the reply to the reporter, tagged as in step 5b, in Liam's voice. For example
    "cant get it to happen on our end, can you record it here when it happens <url>". Do not explain
@@ -412,7 +411,7 @@ text, a table or column, a query that settles a case, a reply that worked), edit
   write `playbooks/<topic>.md`. Start one sooner when this run cost a lot (more than one correction, or
   an hour of looking). Put a `Use when:` paragraph first, as `facebook-oauth.md` has.
 - No customer emails, names or handles in a lesson or a playbook: later jobs for other customers
-  read them. Use the job name (`eva: facebook connect`) and ids only where an id is the example.
+  read them. Use the job name (`sideshift-eva: facebook connect`) and ids only where an id is the example.
 - Commit only that file in dotfiles and push, in three Bash calls:
   `git -C ~/dotfiles add claude/skills/slack-eyes/playbooks/<file>`, then
   `git -C ~/dotfiles commit -m "<what it teaches>" -- claude/skills/slack-eyes/playbooks/<file>`, then
@@ -428,7 +427,7 @@ Then return the result the watcher asks for:
   a code change, or you cannot prove the cause. Return it before you write code or post a
   guess; put what you found in `summary` and what is left in `question`. The watcher resumes
   this session on Opus to finish it.
-- `name`: `<brand>: <issue>`, as defined at the top.
+- `name`: the issue in 2-5 words, as defined at the top (the watcher adds `<channel>: `).
 - `summary`: two or three sentences: the cause, the PR and whether it merged, and the reply.
 - `reply`: the message the watcher posts as Liam in the job's thread (step 5), or empty when
   nothing should be posted. Every return carries the full reply still to post, also after a
