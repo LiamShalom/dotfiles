@@ -307,6 +307,14 @@ Never fill the gap with a guess in the reply.
   was `profile`, and the creator's grant Pages (`creator_social_oauth_accounts.username`, readable only through
   the read replica, not the dashboard `postgres_query`) were other Pages. Count `contract_posts` join `posts`
   for platform facebook: posts tracked = nothing to do. Reply: it tracks, nothing to connect on a profile.
+- **Never add an Instagram handle for a creator by typing it** when the campaign needs an Instagram sign-in
+  (`signInRequiredPlatforms` in `lib/campaign-join/sign-in-platforms.ts`: verified accounts, IG ad
+  authorization, or SideChat with `settings.commentToDm.platforms` incl. instagram, even when
+  `handleOAuthPlatforms` is `[]`). `submitCreatorHandleRequest` with a typed `handle` and no `oauthAccountId`
+  ignores the typed text and files her newest connected IG (kat: instagram connect loops, 12-10: typed
+  wealthwithkatiee, filed katiee_trades; cancelled with `cancelCreatorHandleRequest`, but the brand chat
+  had already got the auto "Handle Request" message). Pass `oauthAccountId` of a connected account, or the
+  creator must connect the new one first.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
 
