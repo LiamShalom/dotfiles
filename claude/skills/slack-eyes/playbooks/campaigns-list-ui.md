@@ -134,3 +134,10 @@ select-all. Run `git log origin/main` on both files first: a fix built on the ol
 
 - Cause: every queue fetch signs each video URL again (`lib/api/video-submissions/mapper.ts`, 1h GCS V4 URL), and the player took every new URL as a new video. Any background refetch (a save, a verdict, tags, the pay-on-approval 15s poll) restarted a playing video.
 - `components/video-reviews/player/use-stable-media-url.ts` now keeps the playing URL while it points at the same object and has more than 10 min left. If it comes back after #15185, check that hook first, not the logs: the logs cannot tie a refetch to one brand.
+
+## "Not posting to marketplace": card says Off Marketplace after List on Marketplace (fixed 12-11, #15639)
+
+- Check the campaign's jobs first: `select id, posting_status, expires_at, residual->>'isHidden', residual->>'inviteOnly' from jobs where program_id='<campaign id>'`. A `completed`, unexpired, non-invite-only job with `isHidden=true` is a **link-only** listing (job editor "Access: link only"); the card reads `hidden` as Off Marketplace (`lib/jobs/listing-status.ts`).
+- Before #15639 the button called `POST /api/jobs/status {action:'unarchive'}`, which is a no-op on a job that is already `completed` (`lib/api/jobs/publication.data.ts` `publishExistingJob` returns early) and never touched `isHidden`, yet the modal toasted "Marketplace job published." After #15639 the modal sends `showInFeed: true` (restore and repost) and the server clears `isHidden`.
+- The campaign's invite-only job (`inviteOnly: true`) is always hidden on purpose; `getLinkedCampaignJob` skips it.
+- Logs: search `/api/jobs/status` with a 30-min window, not the campaign id as text (that returns huge rows).
