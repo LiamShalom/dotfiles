@@ -75,6 +75,12 @@ the finish check bounced it. Prove a manager action from code or a real session 
   everything else is `open`, including handle submit and `internal/creator/social-oauth/connect/*`
   (lines 248, 262-274). Not tested in a live manager session.
 
+- **Staff in Switch Users inside a manager:** manager writes (invite/add, import, claim link, pay, requests)
+  refuse the session on purpose (`requireOwnSession`, code `talent_switched_session`, 403). Reads must not
+  use that guard: My Creators (`GET /api/internal/talent/creators`) showed "Something went wrong" for staff
+  until #15815 (live 12-11) moved it to `requireManagerAccount`; the write buttons hide there via
+  `useIsNotSwitchUsers`. Proof of a staff session at a time: `account_switch_events` by `operator_email`,
+  `session_kind = 'switch_users'`, then `logs_search_webapp` on the route for 403s in that window.
 - **Find a manager's creators on a campaign:** since #11926 (11-24) the Creators tab search matches the
   "represented by" label under the creator's name (manager name, or agency name for an agency-run
   creator). A manager's email is never sent to brands (`representedByOf` fallback `brand`), so email
