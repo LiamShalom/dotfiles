@@ -256,3 +256,10 @@ archived campaigns stop syncing (last `contract_post_metrics.last_synced_at` 05:
 200. Reddit has been a chip on step 2 since launch, with a "New" tag since #14508. Per-platform saves come from BQ
 `campaign_wizard_result` (UNNEST(SPLIT(platforms))); Reddit had 2 vs LinkedIn's 3, so visibility was not the gap. Before
 you build a readout's UI suggestion, `git log -S` the component: the fix may already be live.
+
+ads-sync freshness watch (12-11, "Meta median/p90 53, app limit hit 100%, stopped Meta reads in 38 runs"): not the hourly budget.
+Meta's code 4 / subcode 1504022 refusal is momentary. Each stop came 1-3 min into a run, and full runs followed. Before 12-06 it
+came 2-4x/day too, and those runs still read every Meta brand (`ads-sync complete` `meta.companies` 88/88). #14509 (12-06) made
+one refusal stop every Meta read for the rest of the run (app 100% for 10 min). The insights header never warned first: 0 `wait`
+throttle lines in 7 days. #15685: one refusal waits 60 s, the 3rd in 10 min stops. On the next run Meta was at median 18/p90 18.
+Count stops per run with gcloud `textPayload:"stop Meta reads"` and compare `meta.companies` in `jsonPayload.msg="ads-sync complete"`.
