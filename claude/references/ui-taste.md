@@ -273,6 +273,7 @@ way. Its copy inside our own screen is shown at that same small size, not stretc
   small component that can be dragged around and positioned in the same way that whisper flow had"
 - 11-03 same card, after it ticked steps and turned green on approval: "The video can stay constant though.
   No need for it to update". A floating guide is a fixed list of steps; state belongs on our own screen
+- 12-11 video review pencil, where the drawing tools sit while a brand draws on the paused video (A in the comment composer's icon row, B replacing the player bar, my pick, C a white tool column floating on the video's top-left): "I like C, but it be redesigned and expand on hover". Tools on the thing being marked beat tools in a bar away from it, but at rest they must be small: a compact pill (tool in use, colour, Done) that opens to the full set on hover (tap on touch), not a tall card that covers the picture. Round 2 offers C1 corner opens down / C2 top opens sideways / C3 bottom dock opens up, all dark pills.
 
 **18. A control added inside a compact surface takes that surface's size, not the form's.** A popover,
 menu or chip editor has its own scale (12–14px text, 24–32px controls). New fields inside it are one
