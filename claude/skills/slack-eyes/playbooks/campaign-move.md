@@ -84,7 +84,10 @@ stops matching.
 - Proof: `contract_social_profiles` retired on A and live on B; posts on B with `payout_line_items` on A and none on
   B (pre-aggregate line items in CTEs; per-row `exists` times out). `contract_posts.paid` is 0 even when paid.
 - Fixed in code (#15488): the paid-on-another-contract rule (`lib/payouts/paid-on-another-contract.ts`, rule c) also
-  fires when the paying contract has every account retired. A partial move (A keeps a live account) is NOT covered.
+  fires when the paying contract has every account retired; #15668 (12-11) also covers a partial move (A keeps
+  a live account): it fires when an account retired on A is live on B. Koupon owed $7,651.69 -> $5,978.70.
+  Not covered on purpose: an account retired on BOTH (profiles carry no add time, so it looks like a creator
+  disconnecting one account from two campaigns, who is paid on both).
 - Check after deploy: `owed_to_creators` byCampaign for B drops (koupon main campaign $27,137.91 -> $6,648.47).
   Its cache can predate the deploy: wait until `computedAt` is after it.
 
