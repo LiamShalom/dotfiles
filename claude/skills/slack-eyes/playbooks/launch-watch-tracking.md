@@ -186,6 +186,16 @@ real hide nodes were proof (`lQDz…` Dev Testing Liam) and `demo-cluely`. BQ `w
 `sidechat_comment_hidden` had 0 rows. The step is reachable from the builder's add-step menu AND a premade template
 (`sidechat-hide-comments` in `lib/workflows-builder/premades.ts`), so "only in the add-step menu" is wrong.
 
+X SideChat day 1 (12-11, "Tracking broken, 0% list X"): not tracking. #13375 offered X only to test brands and the
+`sidechat_youtube_x` grant (`sideChatXAvailable`, `lib/api/instagram-comment-dm/access.usecase.ts`). Replica
+`feature_grants where feature_key='sidechat_youtube_x'` had one row, a test brand. A launch readout of "0 offered" means
+check the platform's availability gate first. Liam opened X to every brand (#15662, 12-11) and moved the watch's `pr:` to it
+before `watches.mjs reopen`: a `release: merge` launch counts day 0 from the `pr:` merge. YouTube stays gated: Google has
+verified only `youtube.readonly` and `youtube.upload` for `sideshift-youtube-oauth`, not `youtube.force-ssl` (Gmail from
+api-oauth-dev-verification-reply). Without that, every creator's YouTube connect would ask for an unverified scope.
+"Dev Testing Liam" reads `isTestAccount` true in Firestore, though the PG `is_test` is false, so it cannot serve as a
+non-test control for a gate.
+
 ## "Tracking broken": DB writes with no success event
 
 Before you call capture broken, check that the writes came through the screen at all (agency client billing, 12-01):
