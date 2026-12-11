@@ -16,3 +16,9 @@ Use when: a brand says a creator's videos on Discover (the creator card or its s
 3. Copy still missing: Vercel runtime logs for that request (pass the deployment id; the `query` filter alone is ignored) show `[video-download]` / `[top-post-videos] copy failed` lines.
 
 Do not measure copy coverage from `creators.top_posts_for_card` in Postgres: it never carries `videoCopy`. Sample the `topPosts` collection group instead.
+
+## After a typed search (checked 2026-12-11)
+
+- A typed search on Discover (`POST /api/recruit/creators`, `lastDoc.phase: "semantic"`) gives each card the posts the search service matched. They carry no `videoCopy` and no `previewUrl` (0 of 60 on a "Korean" search), and the popup uses these seed posts over the profile's `topPosts` (`components/creators/profile-card/creator-profile-card.tsx` `seedPosts`). Before #15637 the stage showed each cover for 5 s and moved on, so "no videos play" after a search. Without a search the same creators play.
+- Since #15637 (live 2026-12-11) such a post shows a play button that opens the platform's own player (`InlineVideoPlayer`). Grid hover in search results still shows stills: it needs saved files from the search service.
+- Reproduce with the exact typed search in prod (type it and press Enter; `?q=` in the URL does not run it). Branch previews have no topic search (they fall back to a name search).
