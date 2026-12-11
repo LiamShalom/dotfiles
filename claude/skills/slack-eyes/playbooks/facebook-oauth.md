@@ -317,6 +317,17 @@ Never fill the gap with a guess in the reply.
   creator must connect the new one first.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
+- **Brand sends a `profile.php?id=` link as "her Page"** (mise: facebook page not attached, 12-11): run Crawlzo
+  (step 6) before anything: it was `profile`, and her grant held four other Pages. A profile can never pass a
+  campaign that requires Facebook sign-in, so ask the brand: skip Facebook for her, or she posts from a Page. On
+  "skip it", do it for them with the Customize save path: a `scripts/_*.ts` in an origin/main worktree calling
+  `updateContractForCompany({mode:'admin', userId:<company>, companyId:<company>}, contractId, {platforms:[...]})`
+  (`lib/api/contracts/update.usecase.ts`); dry run by passing a fake `updatePayment` that captures the body. It
+  drops that platform's post target, keeps the fixed fee, recomputes `expectedPostsForCycle` (63 → 42), and its
+  `releaseHeldAfterTermsEdit` made the contract `active` in the same run. Run with the `repair.md` PG flags plus
+  `PG_CONNECT_TIMEOUT_SECONDS=30 FIREBASE_ADMIN_USE_ADC=1 GOOGLE_CLOUD_PROJECT=sideshift-d84ee` and
+  `--conditions=react-server`. Tell the brand the new per-cycle post count. `owed_to_creators` stays cached
+  for a while after; prove payability from `contracts.status='active'` (Payouts lists active/expired).
 
 ## Instagram: "it keeps showing my other account" on iOS (picsart: instagram connect wrong account, 12-08)
 
