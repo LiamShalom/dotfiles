@@ -23,6 +23,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { resolveLogin } from "./agent-login-core.mjs";
 
 function fail(message, code = 1) {
@@ -154,10 +155,20 @@ try {
   if (opts.tab) {
     pages = pages.filter((t) => t.targetId === opts.tab);
   } else {
-    let context = "";
+    let ids = [process.env.CLAUDE_CODE_SESSION_ID].filter(Boolean);
     try {
-      context = readFileSync(`${homedir()}/.cache/agent-chrome/chats/${process.env.CLAUDE_CODE_SESSION_ID}`, "utf8").trim();
+      const scripts = process.env.SESSION_BOARD_SCRIPTS || join(homedir(), "session-board", "scripts");
+      const { askingSessionIds } = await import(join(scripts, "board-session.mjs"));
+      const resolved = askingSessionIds();
+      if (resolved.length) ids = resolved;
     } catch {}
+    let context = "";
+    for (const id of ids) {
+      try {
+        context = readFileSync(`${homedir()}/.cache/agent-chrome/chats/${id}`, "utf8").trim();
+        if (context) break;
+      } catch {}
+    }
     if (!context) fail("cannot tell which browser window belongs to this chat; pass --tab <targetId>");
     pages = pages.filter((t) => t.browserContextId === context);
   }

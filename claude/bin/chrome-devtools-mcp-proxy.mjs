@@ -38,10 +38,11 @@
 // through.
 //
 // Usage:  chrome-devtools-mcp-proxy.mjs <command> [args...]
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { basename } from "node:path";
 
 const [command, ...args] = process.argv.slice(2);
 let child = null; // chrome-devtools-mcp, once a call needs it
@@ -391,6 +392,26 @@ const readText = (path) => {
 	}
 };
 
+// The Antigravity chat this proxy runs under, when started inside Session Board's private agy
+// tmux server (session-board-agy). Cached because the tmux session name never changes.
+let cachedAgySessionId;
+function agySessionId() {
+	if (cachedAgySessionId !== undefined) return cachedAgySessionId;
+	const socket = process.env.TMUX?.split(",")[0];
+	if (!socket || basename(socket) !== "session-board-agy") return (cachedAgySessionId = null);
+	const candidates = process.env.SESSION_BOARD_TMUX ? [process.env.SESSION_BOARD_TMUX] : ["tmux", "/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"];
+	for (const bin of candidates) {
+		try {
+			const id = execFileSync(bin, ["display-message", "-p", "#S"], { encoding: "utf8", timeout: 2000 }).trim();
+			return (cachedAgySessionId = /^agy-[0-9a-f]{8}$/.test(id) ? id : null);
+		} catch (err) {
+			if (err && err.code === "ENOENT") continue;
+			return (cachedAgySessionId = null);
+		}
+	}
+	return (cachedAgySessionId = null);
+}
+
 // The chat's session id now. Claude Code keeps it in its registry under its pid; a recompact or /clear
 // changes it, while this process, and the id in its environment, stay.
 function sessionId() {
@@ -400,7 +421,7 @@ function sessionId() {
 	} catch {
 		// not in the registry (yet): the id this process started with
 	}
-	return process.env.CLAUDE_CODE_SESSION_ID;
+	return process.env.CLAUDE_CODE_SESSION_ID || agySessionId();
 }
 
 // Records the chat's window under the chat's session id, for hand-offs and scripts.

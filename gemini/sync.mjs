@@ -79,7 +79,8 @@ const STRIP_H2 = [/^## Codex session names and browser use\b/];
 const STRIP_H3 = [/^### Codex execution\b/, /^### In the Claude desktop app\b/];
 
 // Situational sections moved to `trigger: model_decision` so core always-on rules
-// (autonomy, verification, merging, testing) never exceed agy's 20,000-token rules budget.
+// (autonomy, verification, merging, testing, Session Board & shared agent Chrome)
+// never exceed agy's 20,000-token rules budget alongside repo AGENTS.md.
 const ON_DEMAND_H2 = [
   {
     match: /^## iOS changes:/,
@@ -92,9 +93,19 @@ const ON_DEMAND_H2 = [
     description: 'Rules for when multiple agents iterate on the same surface or share a single feature branch.',
   },
   {
-    match: /^## Browsers: one shared agent Chrome\b/,
-    file: '30-browsers.md',
-    description: 'Rules for driving the shared agent Chrome, isolated contexts, sign-in handoffs, board-browser.mjs, Session Board canvas, and showing files or UI rounds to Liam.',
+    match: /^## Working in worktrees\b/,
+    file: '30-worktrees.md',
+    description: 'Rules for working in git worktrees: symlinking .env.local, sideshift-setup, squashing commits, merging branches, and worktree cleanup.',
+  },
+  {
+    match: /^## Heavy commands and shared resources\b/,
+    file: '30-heavy-commands.md',
+    description: 'Rules for heavy commands (builds, full test suites, dev servers, Docker/Colima), resource queues, disk-guard, and cleaning up started processes.',
+  },
+  {
+    match: /^## SideShift test credentials\b/,
+    file: '30-test-credentials.md',
+    description: 'Rules for SideShift test credentials via .codex/with-test-secrets, 1Password Agent-Test vault, and Keychain.',
   },
 ];
 
@@ -176,8 +187,13 @@ function main() {
   prune('agents', agents);
 
   // Claude's connector credentials and tool approval policies do not transfer to agy.
-  // Replace the previously generated connector config without reading or copying those credentials.
-  put('mcp_config.json', '{"mcpServers":{}}\n', 0o600);
+  // Register only credential-free local MCP servers (chrome-devtools on the shared agent Chrome).
+  const mcpServers = {};
+  const chromeMcp = join(CLAUDE, 'bin', 'chrome-devtools-mcp.sh');
+  if (existsSync(chromeMcp)) {
+    mcpServers['chrome-devtools'] = { command: chromeMcp, args: [] };
+  }
+  put('mcp_config.json', JSON.stringify({ mcpServers }, null, 2) + '\n', 0o600);
 
   // Hooks: every event goes through the adapter, which runs the Claude hooks themselves.
   const adapter = (mode, timeout) => [{ type: 'command', command: `node ${join(HERE, 'claude-hook.mjs')} ${mode}`, timeout }];
@@ -185,6 +201,7 @@ function main() {
     'claude-harness': {
       SessionStart: [{ type: 'command', command: `node ${join(HERE, 'sync.mjs')}`, timeout: 20 }, ...adapter('session-start', 30)],
       PreToolUse: [{ matcher: 'run_command|write_file|write_to_file|edit_file|replace_file_content', hooks: adapter('pre-tool', 120) }],
+      PostInvocation: adapter('post-invocation', 30),
       Stop: adapter('stop', 200),
     },
   }, null, 2) + '\n');

@@ -27,11 +27,24 @@ Antigravity equivalent below.
 | "In Claude" / "In Codex" sections | Follow the Claude wording unless a step needs a Claude-only tool |
 
 The adapter at `~/dotfiles/gemini/claude-hook.mjs` runs the Claude hooks: workspace setup,
-command and file-edit checks, local checks on the final reply, and the model-based `finish-judge`
-on `Stop` (which sends you back if you stopped early, left a gap, or asked something you can settle
-yourself). It does not reuse Claude's connector credentials. Do not assume that a Claude-only hook
-or permission rule runs in Antigravity. In particular, do not mint Firebase sessions here: the
-Claude runtime guard is not loaded.
+command and file-edit checks, post-invocation preview and pane-verification reminders, local checks
+on the final reply, and the model-based `finish-judge` on `Stop` (which sends you back if you
+stopped early, left a gap, or asked something you can settle yourself). It does not reuse Claude's
+connector credentials. Do not assume that a Claude-only hook or permission rule runs in
+Antigravity. In particular, do not mint Firebase sessions here: the Claude runtime guard is not
+loaded.
+
+## Session Board: surface previews, UI, and reviewables proactively
+
+You run inside Session Board just like Claude Code. Whenever there is something visual or
+reviewable for Liam — a Vercel preview on the changed screen, a local HTML review/approval page or
+diagram, a UI design round on a canvas (`board-canvas.mjs`), a screenshot, PDF or Markdown report,
+a running iOS simulator or Android emulator, or a browser sign-in/2FA handoff — **open it directly
+in Session Board's browser pane** (`node ~/session-board/scripts/board-browser.mjs <url | file>
+"<what to look at>"` or `--simulator <device>`) in the same turn instead of leaving a bare URL or
+file path in chat. After `board-browser.mjs` opens a page, screenshot that tab (via `chrome-devtools`
+or CDP) to confirm what renders, and report only what `board-browser.mjs` printed about where it
+opened.
 
 To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`
 from the monorepo (it takes several minutes and records the review for that PR), fix every real bug

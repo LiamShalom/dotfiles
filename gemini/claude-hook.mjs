@@ -4,7 +4,7 @@
 // the Claude hooks read Claude's input (tool_name Bash, tool_input.command) and print Claude's output.
 // This turns one into the other, so the hooks themselves stay the single copy.
 //
-// Usage (hooks.json): node ~/dotfiles/gemini/claude-hook.mjs session-start|prompt|pre-tool|stop
+// Usage (hooks.json): node ~/dotfiles/gemini/claude-hook.mjs session-start|prompt|pre-tool|post-invocation|stop
 // Fails open: an adapter error never blocks agy. A pre-tool call it has nothing to say about answers
 // "ask", which is agy's normal permission flow (agy denies the call when a pre-tool hook prints {}).
 import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
@@ -24,6 +24,10 @@ export const PLAN = {
     ['node', 'open-to-pane.mjs', /(?:^|\s)open\s|\bboard-browser\b/],
   ],
   'pre-tool:Edit': [['bash', 'config-intent-check.sh'], ['bash', 'no-tiktok-oembed-liveness.sh']],
+  'post-invocation:Bash': [
+    ['bash', 'push-preview-reminder.sh', /(^|[;&|\s])git( -C \S+)? push\b/],
+    ['node', 'open-to-pane.mjs', /\bnode\s+\S*board-browser\.mjs(\s|$)/],
+  ],
   stop: [['bash', 'ask-check.sh'], ['bash', 'test-before-reply.sh'], ['bash', 'finish-judge.sh']],
 };
 
@@ -126,6 +130,38 @@ export function handle(mode, input) {
       return { decision: 'ask', overwrite: { CommandLine: toolInput.command }, ...(reason && { reason }) };
     }
     return { decision: 'ask', ...(reason && { reason }) };
+  }
+
+  if (mode === 'post-invocation') {
+    if (!input.transcriptPath || !existsSync(input.transcriptPath)) return {};
+    const lines = readFileSync(input.transcriptPath, 'utf8').split('\n').filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const start = typeof input.initialNumSteps === 'number' ? input.initialNumSteps : 0;
+    const recent = lines.filter((s, idx) => (s.step_index ?? idx) >= start);
+    const notes = [];
+    for (let i = 0; i < recent.length; i++) {
+      const s = recent[i];
+      if (s.type !== 'PLANNER_RESPONSE' || !Array.isArray(s.tool_calls) || !s.tool_calls.length) continue;
+      const results = [];
+      for (let j = i + 1; j < recent.length && recent[j].type === 'GENERIC'; j++) results.push(recent[j]);
+      for (let k = 0; k < s.tool_calls.length; k++) {
+        const tc = s.tool_calls[k];
+        const args = unwrapArgs(tc.args);
+        const tool = claudeTool({ name: tc.name, args });
+        if (!tool || tool.tool_name !== 'Bash') continue;
+        const res = results[k];
+        if (res?.status === 'ERROR') continue;
+        const cwd = args.Cwd || base.cwd;
+        const outText = String(res?.content ?? '');
+        for (const h of PLAN['post-invocation:Bash']) {
+          if (h[2] && !h[2].test(tool.tool_input.command ?? '')) continue;
+          const r = run(h, { ...base, cwd, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: tool.tool_input, tool_response: { stdout: outText, stderr: '' } });
+          if (r.json?.hookSpecificOutput?.permissionDecision === 'deny') continue;
+          notes.push(...notesOf(r.json));
+        }
+      }
+    }
+    return notes.length ? { injectSteps: notes.map(system) } : {};
   }
 
   if (mode === 'stop') {

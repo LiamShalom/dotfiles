@@ -79,13 +79,25 @@ test('partitionClaudeRules strips Codex/Claude-desktop sections and moves situat
   assert.match(alwaysOnText, /#2 Rule: keep going/);
   assert.match(alwaysOnText, /Merging PRs/);
   assert.match(alwaysOnText, /Long runs and independent review/);
+  assert.match(alwaysOnText, /shared agent Chrome/);
   assert.doesNotMatch(alwaysOnText, /Codex execution/);
   assert.doesNotMatch(alwaysOnText, /Codex session names/);
+  assert.doesNotMatch(alwaysOnText, /In the Claude desktop app/);
   assert.doesNotMatch(alwaysOnText, /iOS changes/);
-  assert.doesNotMatch(alwaysOnText, /shared agent Chrome/);
-  assert.equal(onDemand.length, 2);
-  assert.deepEqual(onDemand.map((d) => d.file), ['30-ios-changes.md', '30-browsers.md']);
-  assert.doesNotMatch(onDemand[1].body, /In the Claude desktop app/);
+  assert.equal(onDemand.length, 1);
+  assert.deepEqual(onDemand.map((d) => d.file), ['30-ios-changes.md']);
+});
+
+test('always-on rules from real CLAUDE.md stay within agy inline budget alongside AGENTS.md', () => {
+  const claudeMd = join(process.env.HOME, '.claude', 'CLAUDE.md');
+  const { alwaysOnText } = partitionClaudeRules(readFileSync(claudeMd, 'utf8'));
+  const geminiMd = readFileSync(new URL('./gemini.md', import.meta.url), 'utf8');
+  const totalAlwaysOn = Buffer.byteLength(alwaysOnText) + Buffer.byteLength(geminiMd);
+  // agy's 20,000-token rules budget (~55-58 KB total including ~21 KB sideshift-monorepo/AGENTS.md)
+  // leaves ~35 KB for plugin always-on rules.
+  assert.ok(totalAlwaysOn <= 35_000, `plugin always-on rules (${totalAlwaysOn} B) exceed 35,000 B budget`);
+  assert.match(alwaysOnText, /## Browsers: one shared agent Chrome/);
+  assert.match(alwaysOnText, /## Merging PRs/);
 });
 
 test('agyToClaudeTranscript converts agy steps to Claude JSONL entries', () => {
@@ -131,4 +143,30 @@ test('stop: runs ask-check, test-before-reply, and finish-judge with converted t
   assert.equal(judgeLines[0].message.content, 'fix it');
   // Non-NO_TOOL_CALL stops (e.g. user cancel) never trigger Stop hooks.
   assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, terminationReason: 'USER_CANCELED' }), {});
+});
+
+test('post-invocation: injects push-preview-reminder and board-browser verification notes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-post-'));
+  const path = join(dir, 'transcript.jsonl');
+  const steps = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'push and show' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [
+      { name: 'run_command', args: { CommandLine: '"git push origin feat/ui"' } },
+      { name: 'run_command', args: { CommandLine: '"node ~/session-board/scripts/board-browser.mjs https://example.vercel.app \\"check UI\\""' } },
+    ] },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'abc1234..def5678  HEAD -> feat/ui' },
+    { step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'Opened https://example.vercel.app in Session Board' },
+  ];
+  writeFileSync(path, steps.map((l) => JSON.stringify(l)).join('\n'));
+  hook('push-preview-reminder.sh', `cat >/dev/null; echo '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Build preview and open with board-browser.mjs"}}'`);
+  hook('open-to-pane.mjs', `console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:"Screenshot the pane tab before telling the operator."}}));`);
+  const res = handle('post-invocation', { conversationId: 'c1', cwd: '/Users/x/sideshift-monorepo', transcriptPath: path, initialNumSteps: 1 });
+  assert.deepEqual(res, {
+    injectSteps: [
+      { systemMessage: { systemMessage: 'Build preview and open with board-browser.mjs' } },
+      { systemMessage: { systemMessage: 'Screenshot the pane tab before telling the operator.' } },
+    ],
+  });
+  // Older steps before initialNumSteps are ignored.
+  assert.deepEqual(handle('post-invocation', { conversationId: 'c1', cwd: '/Users/x/sideshift-monorepo', transcriptPath: path, initialNumSteps: 4 }), {});
 });
