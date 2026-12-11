@@ -131,6 +131,16 @@ else
 	echo "linked   ~/.codex/AGENTS.md -> ~/.claude/CLAUDE.md"
 fi
 
+# --- Monorepo /pr-approve for Codex in any worktree ----------------------------
+# Codex worktrees have no .agents/skills (gitignored), so they cannot see repo skills.
+# A user-level link makes pr-approve visible everywhere. ~/.codex/skills, not ~/.agents/skills:
+# the latter is Claude's skills folder too, and Claude already has the project copy.
+if [ -d "$HOME/sideshift-monorepo/.claude/skills/pr-approve" ]; then
+	mkdir -p "$HOME/.codex/skills"
+	ln -sfn "$HOME/sideshift-monorepo/.claude/skills/pr-approve" "$HOME/.codex/skills/pr-approve"
+	echo "linked   ~/.codex/skills/pr-approve -> monorepo pr-approve skill"
+fi
+
 # --- Lock-free process list --------------------------------------------------
 # perf-guard and agent-reaper read processes through Session Board's procs helper (ps hangs under
 # load). Build a copy from the board's source for when the installed board is older than --long.
