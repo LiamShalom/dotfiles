@@ -7,3 +7,7 @@ export PATH="$PATH:/Users/liamshalom/.docker/bin"
 # theclawbay-shell-managed:start
 [ -f "$HOME/.config/theclawbay/env" ] && . "$HOME/.config/theclawbay/env"
 # theclawbay-shell-managed:end
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/liamshalom/.local/bin:$PATH"

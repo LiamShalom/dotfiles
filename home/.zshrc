@@ -148,3 +148,7 @@ claude() {
   fi
 }
 # <<< recompact <<<
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/liamshalom/.local/bin:$PATH"

@@ -9,3 +9,7 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 # theclawbay-shell-managed:end
 
 export PATH="$HOME/.local/bin:$PATH"
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/liamshalom/.local/bin:$PATH"
