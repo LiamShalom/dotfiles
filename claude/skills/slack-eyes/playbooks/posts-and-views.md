@@ -224,3 +224,17 @@ shows 0 posts and the creator cannot dispute (hype: restore wiped posts, 12-07):
   `{postId, companyId, hidden:true}`. Both accept Liam's staff token: `with-test-secrets node` + `~/session-board/scripts/test-signin.mjs staff`
   (`.value.stsTokenManager.accessToken`), Bearer to `https://app.sideshift.app`. Under Mac load the sign-in took ~10 min, so run it
   in the background with a long timeout.
+
+## Video download fails ("Could not resolve video URL")
+
+- The red toast "Could not resolve video URL" comes only from `app/api/download-video/route.ts`: the single-video
+  download (the post detail download icon, the download card link, the share page). It is not the bulk Download videos
+  window, which writes rows to `operation_items` (`tenant_id` = company).
+- Before PR #15683 (breathefree, 12-11) that route tried only the stored CDN link (`posts.video_url`; Instagram's
+  expires at the hex `oe=` timestamp) and a fresh Crawlzo lookup. It ignored SideShift's own copy
+  (`posts.video_copy_url`, a public `storage.googleapis.com/sideshift-d84ee.appspot.com/post-videos/<company>/<platform>/<id>.mp4`).
+  Since #15683 it tries the saved copy first, as the bulk download does. Check a copy exists with
+  `gcloud storage ls -l <gs:// path>`.
+- Live check on a preview: `agent-signin.mjs <preview>/posts`, then fetch `GET /api/download-video?postId=…&companyId=…`
+  from that tab over raw CDP (the chrome-devtools MCP did not list the tab). A 200 `video/mp4` whose length equals
+  the object's size proves the saved copy was served.
