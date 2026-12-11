@@ -64,7 +64,11 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   unpaid invoice). Clear it via `companiesDomainRepo.setAgencyBillingMutation(companyId, null, { kind: 'tx', tx })`
   inside `runInTransaction` with `PG_ALLOW_PRODUCTION=1`, `GOOGLE_SERVICE_ACCOUNT_JSON=`, `PG_CONNECT_TIMEOUT_SECONDS=30`
   (and cancel any stale `pending_setup_intent` + clear stale `pending_plan_switch*` metadata on the sub). Prove
-  recovery with the `withAgencyBillingCoordinationForCompany` probe above. Proven 2026-12-11 (sub-account upgrade).
+  recovery with the `withAgencyBillingCoordinationForCompany` probe above. If the underlying failure is Stripe 400
+  `"You cannot set payment_behavior to pending_if_incomplete when the collection method is send_invoice"` (e.g. a
+  former `free_agency_client` sub converted to paid without switching `collection_method`), update the sub to
+  `collection_method=charge_automatically` once it has a `default_payment_method` (#15762, #15786). Proven
+  2026-12-11 (sub-account upgrade).
 - **Comped agency stuck in onboarding** ("Launch client workspace" → "Choose your first client's plan" → 409
   "An existing subscription already exists for this customer. Use the switch plan flow."): its free plan sits on
   a retired agency base price, so `hasAgencyOnboardingIncludedCoverage` (`lib/api/company-misc/agency-onboarding-coverage.ts`)
