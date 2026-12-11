@@ -56,6 +56,15 @@ renewal date wrong). If a file or line no longer matches, fix this file (step 7 
   CLOUD_SQL_SERVICE_ACCOUNT_JSON= PG_ALLOW_PRODUCTION=1` (the `.env.local` ADC key file is revoked: "Invalid JWT
   Signature"). Prove it with `withAgencyBillingCoordinationForCompany(client, <growth client price>, op)` where
   `op` throws at once: it gets past the gate, and the lease is released (byname: client upgrade, 12-08).
+- **"Upgrade failed: A previous billing change has an uncertain result. Contact support to resolve it before
+  changing plans."** (`POST /api/switch-subscription` 409, code `agency_billing_mutation_pending`,
+  `lib/billing/agency-billing-coordination.ts:79`) means Firestore `users/<companyId>.agencyBillingMutation` was
+  left set after an earlier switch attempt threw mid-flight, and Stripe never applied the target price or a
+  `pending_update`. Check Stripe first (confirm `status=active`, `pending_update=null`, still on old price, no
+  unpaid invoice). Clear it via `companiesDomainRepo.setAgencyBillingMutation(companyId, null, { kind: 'tx', tx })`
+  inside `runInTransaction` with `PG_ALLOW_PRODUCTION=1`, `GOOGLE_SERVICE_ACCOUNT_JSON=`, `PG_CONNECT_TIMEOUT_SECONDS=30`
+  (and cancel any stale `pending_setup_intent` + clear stale `pending_plan_switch*` metadata on the sub). Prove
+  recovery with the `withAgencyBillingCoordinationForCompany` probe above. Proven 2026-12-11 (sub-account upgrade).
 - **Comped agency stuck in onboarding** ("Launch client workspace" → "Choose your first client's plan" → 409
   "An existing subscription already exists for this customer. Use the switch plan flow."): its free plan sits on
   a retired agency base price, so `hasAgencyOnboardingIncludedCoverage` (`lib/api/company-misc/agency-onboarding-coverage.ts`)
