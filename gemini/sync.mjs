@@ -187,11 +187,29 @@ function main() {
   prune('agents', agents);
 
   // Claude's connector credentials and tool approval policies do not transfer to agy.
-  // Register only credential-free local MCP servers (chrome-devtools on the shared agent Chrome).
+  // Register local credential-free MCP servers: chrome-devtools, sideshift-firestore, and read-replica Postgres.
   const mcpServers = {};
   const chromeMcp = join(CLAUDE, 'bin', 'chrome-devtools-mcp.sh');
   if (existsSync(chromeMcp)) {
     mcpServers['chrome-devtools'] = { command: chromeMcp, args: [] };
+  }
+  const monorepo = join(HOME, 'sideshift-monorepo');
+  const firestoreMcp = join(monorepo, 'mcp', 'sideshift-firestore', 'start.sh');
+  if (existsSync(firestoreMcp)) {
+    mcpServers['sideshift-firestore'] = { command: 'bash', args: [firestoreMcp] };
+  }
+  const readReplicaCfg = join(monorepo, 'mcp', 'cloud-sql-postgres', 'read-replica.tools.yaml');
+  if (existsSync(readReplicaCfg) && existsSync('/opt/homebrew/bin/toolbox')) {
+    mcpServers['cloud-sql-postgres-read-replica'] = {
+      command: 'bash',
+      args: ['-c', `unset GOOGLE_APPLICATION_CREDENTIALS && exec /opt/homebrew/bin/toolbox --config ${readReplicaCfg} --disable-reload --stdio`],
+      env: {
+        CLOUD_SQL_POSTGRES_PROJECT: 'sideshift-d84ee',
+        CLOUD_SQL_POSTGRES_REGION: 'us-east4',
+        CLOUD_SQL_POSTGRES_INSTANCE: 'sideshift-sql-east4-ro',
+        CLOUD_SQL_POSTGRES_DATABASE: 'sideshift',
+      },
+    };
   }
   put('mcp_config.json', JSON.stringify({ mcpServers }, null, 2) + '\n', 0o600);
 

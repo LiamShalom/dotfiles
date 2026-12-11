@@ -135,12 +135,14 @@ test('stop: runs ask-check, test-before-reply, and finish-judge with converted t
   // When local checks pass, finish-judge receives a readable Claude-format transcript and can block.
   hook('test-before-reply.sh', `cat >/dev/null; exit 0`);
   hook('finish-judge.sh', `node -e 'const fs=require("fs"); const i=JSON.parse(fs.readFileSync(0,"utf8")); fs.writeFileSync(${JSON.stringify(join(dir, 'judge-transcript.jsonl'))}, fs.readFileSync(i.transcript_path,"utf8")); fs.writeFileSync(${JSON.stringify(join(dir, 'judge-input.json'))}, JSON.stringify(i)); console.log(JSON.stringify({decision:"block",reason:"Finish check: close the last gap"}));'`);
-  assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, fullyIdle: false, terminationReason: 'NO_TOOL_CALL' }),
+  assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }),
     { decision: 'continue', reason: 'Finish check: close the last gap' });
   const judgeIn = JSON.parse(readFileSync(join(dir, 'judge-input.json'), 'utf8'));
-  assert.deepEqual(judgeIn.background_tasks, ['running']);
+  assert.deepEqual(judgeIn.background_tasks, []);
   const judgeLines = readFileSync(join(dir, 'judge-transcript.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(judgeLines[0].message.content, 'fix it');
+  // Pausing for background tasks / timers (fullyIdle: false) skips Stop hooks so finish-judge's send-back cap stays intact for the real finish.
+  assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, fullyIdle: false, terminationReason: 'NO_TOOL_CALL' }), {});
   // Non-NO_TOOL_CALL stops (e.g. user cancel) never trigger Stop hooks.
   assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, terminationReason: 'USER_CANCELED' }), {});
 });

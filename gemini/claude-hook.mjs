@@ -166,6 +166,7 @@ export function handle(mode, input) {
 
   if (mode === 'stop') {
     if (input.terminationReason && input.terminationReason !== 'NO_TOOL_CALL') return {};
+    if (input.fullyIdle === false) return {};
     if (!input.transcriptPath || !existsSync(input.transcriptPath)) return {};
     const lines = readFileSync(input.transcriptPath, 'utf8').split('\n').filter(Boolean)
       .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);

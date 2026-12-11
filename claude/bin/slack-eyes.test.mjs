@@ -1389,3 +1389,66 @@ test('session names are "<channel>: <issue>"', () => {
   assert.equal(issueOf('eyes: skip cycle button missing'), 'skip cycle button missing')
   assert.equal(jobName(null, 'skip cycle button missing'), 'eyes: skip cycle button missing')
 })
+
+import { rmSync as rmDir } from 'node:fs'
+import { join as pathJoin } from 'node:path'
+import { configuredRunner, runnerOf, isAgyId, agyBoardArgs, parseAgyTmuxSessions } from './slack-eyes.mjs'
+
+test('configuredRunner reads slackTriage.runner from Session Board config and defaults to claude', () => {
+  const dir = mkdtempSync(pathJoin(tmpdir(), 'sb-cfg-'))
+  const file = pathJoin(dir, 'config.json')
+  assert.equal(configuredRunner(file), 'claude')
+  writeFile(file, JSON.stringify({ slackTriage: { runner: 'agy' } }))
+  assert.equal(configuredRunner(file), 'agy')
+  writeFile(file, JSON.stringify({ slackTriage: { runner: 'claude' } }))
+  assert.equal(configuredRunner(file), 'claude')
+  writeFile(file, '{ broken')
+  assert.equal(configuredRunner(file), 'claude')
+  rmDir(dir, { recursive: true, force: true })
+})
+
+test('agy jobs skip Sonnet-to-Opus escalation and still get cause_unproven proof retry', () => {
+  assert.equal(isAgyId('agy-1a2b3c4d'), true)
+  assert.equal(isAgyId('842add33'), false)
+  assert.equal(runnerOf({ runner: 'agy' }), 'agy')
+  assert.equal(runnerOf({ boardId: 'agy-1a2b3c4d' }), 'agy')
+  assert.equal(runnerOf({ boardId: '842add33' }), 'claude')
+  const schema = JSON.parse(resultSchema('gemini-4-neon-high', 'agy'))
+  assert.deepEqual(schema.properties.status.enum, ['done', 'needs_liam', 'needs_reporter'])
+  assert.equal(wantsOpus('gemini-4-neon-high', { status: 'needs_opus' }, 'agy'), false)
+  assert.equal(wantsOpus('gemini-4-neon-high', { status: 'needs_liam', hold_reason: 'cause_unproven' }, 'agy'), false)
+  assert.equal(wantsProof('gemini-4-neon-high', { status: 'needs_liam', hold_reason: 'cause_unproven' }, 'agy'), true)
+  const hit = { key: 'C1:1.0', channel: 'C1', ts: '1.0', threadTs: '1.0', text: 'broken', author: REPORTER, kind: 'eyes' }
+  assert.ok(!prompt(hit, 'https://example.com', true, '', 'agy').includes('starts on Sonnet'))
+  assert.ok(prompt(hit, 'https://example.com', true, '', 'claude').includes('starts on Sonnet'))
+})
+
+test('agyBoardArgs builds tmux args for Session Board and parseAgyTmuxSessions reads them back', () => {
+  const args = agyBoardArgs('agy-deadbeef', 'acme: broken page', { text: 'check this', resumeId: 'conv-123', sessionId: 'sess-1' })
+  assert.ok(args.includes('new-session'))
+  assert.ok(args.includes('agy-deadbeef'))
+  assert.ok(args.includes('CLAUDE_CODE_SESSION_ID=sess-1'))
+  assert.ok(args.includes('--resume'))
+  assert.ok(args.includes('conv-123'))
+  assert.ok(args.includes('-i'))
+  assert.ok(args.includes('check this'))
+  assert.ok(args.includes('@sb_name'))
+  const long = agyBoardArgs('agy-deadbeef', 'acme', { promptFile: '/tmp/p.txt', resumeId: null, sessionId: 'sess-1' })
+  assert.ok(long.includes('/tmp/p.txt'))
+  assert.ok(!long.includes('check this'))
+  assert.ok(long.join(' ').length < 2000)
+  const now = 1_700_000_100_000
+  const parsed = parseAgyTmuxSessions(`agy-deadbeef\x1f1234\x1f${Math.floor((now - 1000) / 1000)}\x1facme: broken\nother\x1f9\x1f1\x1fignore\nagy-00112233\x1f5678\x1f${Math.floor((now - 10_000) / 1000)}\x1fidle chat\n`, now)
+  assert.equal(parsed.length, 2)
+  assert.equal(parsed[0].id, 'agy-deadbeef')
+  assert.equal(parsed[0].status, 'busy')
+  assert.equal(parsed[1].id, 'agy-00112233')
+  assert.equal(parsed[1].status, 'idle')
+})
+
+test('--headless preserves gemini-4-neon-high on agy jobs', () => {
+  const j = { hit: { key: 'C1:1.0', text: 'broken' }, sessionId: 'sess-1', boardId: 'agy-1a2b3c4d', runner: 'agy', status: 'on_board', name: 'acme: broken' }
+  const plan = lowerPlan(j, { id: 'agy-1a2b3c4d', pid: 123, status: 'idle', sessionId: 'agy-1a2b3c4d' })
+  assert.equal(plan.fields.model, 'gemini-4-neon-high')
+  assert.equal(plan.remove, 'agy-1a2b3c4d')
+})

@@ -7,9 +7,9 @@
 # Setup: ~/dotfiles/claude/slack/README.md
 set -euo pipefail
 
-# Only the methods needed to send as Liam; anything else (admin calls) is refused.
+# Only the methods needed to read threads/channels and send as Liam; admin calls are refused.
 case "${1:-}" in
-  chat.postMessage|chat.scheduleMessage|chat.update|chat.delete|reactions.add|reactions.remove|conversations.open|conversations.create|conversations.invite|conversations.kick|users.lookupByEmail|auth.test|files.delete|upload) ;;
+  chat.postMessage|chat.scheduleMessage|chat.update|chat.delete|reactions.add|reactions.remove|conversations.open|conversations.create|conversations.invite|conversations.kick|conversations.replies|conversations.history|conversations.info|users.info|users.lookupByEmail|auth.test|files.delete|upload) ;;
   *) echo "slack-as-liam: method '${1:-}' is not allowed" >&2; exit 2 ;;
 esac
 
