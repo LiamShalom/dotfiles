@@ -61,7 +61,7 @@ export function finishArgs(steps, since) {
 }
 
 /** Every process below `root` as [pid, command], read from `ps`. */
-export function descendants(root, table = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })) {
+export function descendants(root, table = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })) {
   const children = new Map()
   for (const line of table.split('\n')) {
     const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
@@ -104,7 +104,7 @@ async function main() {
   // started them (their parent becomes launchd), so every descendant seen is remembered with its
   // command and stopped only if that pid still runs the same command.
   const seen = new Map()
-  const remember = () => { for (const [pid, command] of descendants(child.pid)) seen.set(pid, command) }
+  const remember = () => { try { for (const [pid, command] of descendants(child.pid)) seen.set(pid, command) } catch {} }
   const stillSame = (pid) => { try { return execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() === seen.get(pid) } catch { return false } }
   const stop = async () => {
     remember()
@@ -119,6 +119,9 @@ async function main() {
   }
   const report = (result) => { process.stdout.write(JSON.stringify({ conversation_id: conversationId, ...result })); process.exit(0) }
 
+  // A crash here must not leave agy running on its own.
+  process.on('uncaughtException', (error) => { try { process.kill(-child.pid, 'SIGKILL') } catch {}; console.error(error); process.exit(1) })
+  process.on('unhandledRejection', (error) => { try { process.kill(-child.pid, 'SIGKILL') } catch {}; console.error(error); process.exit(1) })
   let finishedAt = null
   let finish = null
   let lastChange = started
