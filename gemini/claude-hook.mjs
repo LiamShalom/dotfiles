@@ -18,7 +18,11 @@ const HOOKS = process.env.CLAUDE_HOOKS_DIR ?? join(homedir(), '.claude', 'hooks'
 // The Claude hooks each agy event runs, in the order Claude Code runs them (~/.claude/settings.json).
 export const PLAN = {
   'session-start': [['bash', 'worktree-env-local.sh'], ['bash', 'session-start-off-main.sh']],
-  'pre-tool:Bash': [['bash', 'bash-gate.sh']],
+  'pre-tool:Bash': [
+    ['bash', 'bash-gate.sh'],
+    ['bash', 'prod-change-none-check.sh', /\bgh pr (create|edit)\b/],
+    ['node', 'open-to-pane.mjs', /(?:^|\s)open\s|\bboard-browser\b/],
+  ],
   'pre-tool:Edit': [['bash', 'config-intent-check.sh'], ['bash', 'no-tiktok-oembed-liveness.sh']],
   stop: [['bash', 'ask-check.sh'], ['bash', 'test-before-reply.sh'], ['bash', 'finish-judge.sh']],
 };
@@ -107,6 +111,7 @@ export function handle(mode, input) {
     let toolInput = tool.tool_input;
     const reasons = [];
     for (const h of steps) {
+      if (h[2] && tool.tool_name === 'Bash' && !h[2].test(toolInput.command ?? '')) continue;
       const cwd = tool.tool_name === 'Bash' ? input.toolCall?.args?.Cwd || base.cwd : base.cwd;
       const r = run(h, { ...base, cwd, hook_event_name: 'PreToolUse', tool_name: tool.tool_name, tool_input: toolInput });
       const o = r.json?.hookSpecificOutput ?? {};
