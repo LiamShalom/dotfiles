@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 const reviewed = {
   '--trust-finish-gate': { eventName: 'stop', command: 'node "$HOME/.codex/hooks/finish-gate.mjs"', what: 'finish gate' },
   '--trust-phone-review': { eventName: 'userPromptSubmit', command: 'bash "$HOME/.claude/hooks/phone-build-reviewed.sh"', what: 'iPhone build review hook' },
+  '--trust-review-merge-gate': { eventName: 'preToolUse', command: 'bash "$HOME/.claude/hooks/review-merge-gate.sh" --codex', what: 'review-before-merge gate' },
 };
 const codexHome = realpathSync(resolve(process.env.CODEX_HOME || join(homedir(), '.codex')));
 const desktopBinary = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';

@@ -9,7 +9,8 @@
 # Why: Liam 2026-11-08, "Its just supposed to be a code review that looks for bugs and gaps in the
 # feature and then fixes before merging".
 #
-# Usage (settings): bash ~/.claude/hooks/review-merge-gate.sh
+# Usage (settings): bash ~/.claude/hooks/review-merge-gate.sh [--codex]
+# --codex: Codex has no /code-review, so a refusal points it at agy-code-review.mjs.
 input=$(cat)
 case "$input" in
 	*[Mm]erge*) ;;
@@ -35,7 +36,8 @@ in_monorepo() {
 	elif [[ $cmd =~ cd[[:space:]]+([^[:space:]\;\&\|]+) ]]; then
 		[[ ${BASH_REMATCH[1]} == *sideshift-monorepo* ]]
 	else
-		[[ $cwd == *sideshift-monorepo* ]]
+		# Codex worktrees (~/.codex/worktrees/<name>) do not carry the repo name in their path.
+		[[ $cwd == *sideshift-monorepo* ]] || [[ $(git -C "$cwd" remote get-url origin 2>/dev/null) == *sideshift-monorepo* ]]
 	fi
 }
 
@@ -82,8 +84,8 @@ if [ -n "$args" ] && in_monorepo; then
 	if [ "$merges" = 1 ] && [[ $pr =~ ^[0-9]+$ ]] && [ -e "$HOME/.cache/claude-code-review/pr-$pr" ]; then
 		exit 0
 	fi
-	if [[ $session == agy-* ]]; then
-		deny "No code review of this PR is on record. In Antigravity, run: node ~/dotfiles/gemini/agy-code-review.mjs <pr> (a headless Claude /code-review high; it records the review). Then fix every real bug it finds, check the diff against what was asked, push, let CI finish, and run gh-approve <pr> --merge again."
+	if [[ $session == agy-* ]] || [ "${1:-}" = "--codex" ]; then
+		deny "No code review of this PR is on record. Run: node ~/dotfiles/gemini/agy-code-review.mjs <pr> (a headless Claude /code-review high; it records the review). Then fix every real bug it finds, check the diff against what was asked, push, let CI finish, and run gh-approve <pr> --merge again."
 	fi
 	deny "This session has not run /code-review yet. Before merging: $review"
 fi

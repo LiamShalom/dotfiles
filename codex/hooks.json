@@ -1,5 +1,5 @@
 {
-  "description": "Queue heavy jobs, release reviewed iPhone builds, and check completion evidence before Codex stops.",
+  "description": "Queue heavy jobs, refuse unreviewed monorepo merges, release reviewed iPhone builds, and check completion evidence before Codex stops.",
   "hooks": {
     "PreToolUse": [
       {
@@ -15,6 +15,12 @@
             "command": "bash \"$HOME/.claude/hooks/real-account-signin-gate.sh\"",
             "timeout": 20,
             "statusMessage": "Checking for a real-customer sign-in"
+          },
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/review-merge-gate.sh\" --codex",
+            "timeout": 10,
+            "statusMessage": "Checking for a code review before merge"
           }
         ]
       }
