@@ -992,6 +992,7 @@ const toBoardAgy = (name, { text, ...opts }) => {
     writeFileSync(promptFile, text)
   }
   const run = runTmux(agyBoardArgs(id, name, { ...opts, promptFile }), 30_000)
+  if ((run.error || run.status !== 0) && promptFile) try { unlinkSync(promptFile) } catch {}
   if (run.error) throw run.error
   if (run.status !== 0) throw new Error(`tmux new-session exited ${run.status}: ${(run.stderr || run.stdout || '').trim().slice(0, 300)}`)
   return id

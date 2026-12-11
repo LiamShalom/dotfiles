@@ -31,14 +31,21 @@ export function readSteps(file) {
   })
 }
 
-/** A new conversation, started at or after `since`, whose first message contains `marker`. */
-export function findConversation(brain, marker, since) {
+/**
+ * A new conversation, started at or after `since`, whose first message contains the whole
+ * prompt. The watcher's prompts share long fixed openings, so a prefix can match another job's
+ * run; the claim file stops two wrappers with the same prompt from taking one conversation.
+ */
+export function findConversation(brain, prompt, since, owner = String(process.pid)) {
   let dirs = []
   try { dirs = readdirSync(brain) } catch { return null }
   for (const id of dirs) {
     try { if (statSync(join(brain, id)).birthtimeMs < since - 5_000) continue } catch { continue }
     const first = readSteps(transcriptOf(brain, id))[0]
-    if (first && String(first.content ?? '').includes(marker)) return id
+    if (!first || !String(first.content ?? '').includes(prompt)) continue
+    const claim = join(brain, id, '.agy-run-claim')
+    try { writeFileSync(claim, owner, { flag: 'wx' }); return id } catch {}
+    try { if (readFileSync(claim, 'utf8') === owner) return id } catch {}
   }
   return null
 }
@@ -53,15 +60,15 @@ export function finishArgs(steps, since) {
   return null
 }
 
-/** Every process below `root`, read from `ps`. */
-export function descendants(root, table = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })) {
+/** Every process below `root` as [pid, command], read from `ps`. */
+export function descendants(root, table = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })) {
   const children = new Map()
   for (const line of table.split('\n')) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number)
-    if (pid && ppid) children.set(ppid, [...(children.get(ppid) ?? []), pid])
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
+    if (m) children.set(Number(m[2]), [...(children.get(Number(m[2])) ?? []), [Number(m[1]), m[3]]])
   }
   const out = []
-  const walk = (pid) => { for (const c of children.get(pid) ?? []) { out.push(c); walk(c) } }
+  const walk = (pid) => { for (const c of children.get(pid) ?? []) { out.push(c); walk(c[0]) } }
   walk(root)
   return out
 }
@@ -82,7 +89,7 @@ async function main() {
   const { timeoutMs, idleMs, idFile, command } = parseArgs(process.argv.slice(2))
   const [bin, ...args] = command
   const promptAt = args.indexOf('-p')
-  const marker = promptAt >= 0 ? String(args[promptAt + 1] ?? '').slice(0, 200) : ''
+  const marker = promptAt >= 0 ? String(args[promptAt + 1] ?? '') : ''
   const resumeAt = args.indexOf('--resume')
   const started = Date.now()
   let conversationId = resumeAt >= 0 ? args[resumeAt + 1] : null
@@ -93,14 +100,22 @@ async function main() {
   child.stdout.on('data', (chunk) => { stdout += chunk })
   const exited = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })))
 
+  // agy starts background tasks in process groups of their own, and some outlive the shell that
+  // started them (their parent becomes launchd), so every descendant seen is remembered with its
+  // command and stopped only if that pid still runs the same command.
+  const seen = new Map()
+  const remember = () => { for (const [pid, command] of descendants(child.pid)) seen.set(pid, command) }
+  const stillSame = (pid) => { try { return execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() === seen.get(pid) } catch { return false } }
   const stop = async () => {
-    // agy starts background tasks in process groups of their own, and they outlive it, so
-    // their pids are read before agy is stopped.
-    const tree = descendants(child.pid)
+    remember()
     try { process.kill(-child.pid, 'SIGTERM') } catch {}
-    for (const pid of tree) try { process.kill(pid, 'SIGTERM') } catch {}
-    const done = await Promise.race([exited, new Promise((r) => setTimeout(() => r(null), 10_000))])
-    if (!done) try { process.kill(-child.pid, 'SIGKILL') } catch {}
+    for (const pid of seen.keys()) if (stillSame(pid)) try { process.kill(pid, 'SIGTERM') } catch {}
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))])
+    try { process.kill(-child.pid, 'SIGKILL') } catch {}
+    for (const pid of seen.keys()) if (stillSame(pid)) {
+      try { process.kill(-pid, 'SIGKILL') } catch {}
+      try { process.kill(pid, 'SIGKILL') } catch {}
+    }
   }
   const report = (result) => { process.stdout.write(JSON.stringify({ conversation_id: conversationId, ...result })); process.exit(0) }
 
@@ -117,6 +132,7 @@ async function main() {
       process.exit(done.code ?? 1)
     }
     const now = Date.now()
+    remember()
     if (!conversationId && marker) {
       conversationId = findConversation(BRAIN, marker, started)
       if (conversationId && idFile) writeFileSync(idFile, conversationId)
