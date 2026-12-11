@@ -263,3 +263,9 @@ came 2-4x/day too, and those runs still read every Meta brand (`ads-sync complet
 one refusal stop every Meta read for the rest of the run (app 100% for 10 min). The insights header never warned first: 0 `wait`
 throttle lines in 7 days. #15685: one refusal waits 60 s, the 3rd in 10 min stops. On the next run Meta was at median 18/p90 18.
 Count stops per run with gcloud `textPayload:"stop Meta reads"` and compare `meta.companies` in `jsonPayload.msg="ads-sync complete"`.
+
+Google Ads credit card day 14 (12-11, "single-offer Get started got 0 clicks"): the readout's window mixed two card forms.
+Split `ads_new_advertiser_offer_*` by day and by offers per company-day (`ARRAY_AGG(DISTINCT provider)`): the single-offer card
+(off-site link) ran alone 11-27..12-09, ~25 companies, 0 clicks; from 12-09 (#15026) every company got the combined card (opens
+Settings in-app), 6 of 54 clicked on 12-11. #15657 made the single card open Settings too. The merge hook calls a changed click
+target large UI, so it needs Liam's OK. The prod "Vercel" commit status can stay pending after Ready: `npx vercel inspect <target_url>`.
