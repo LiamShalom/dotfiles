@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { splitRules, agyTools } from './sync.mjs';
+import { splitRules, partitionClaudeRules, agyTools } from './sync.mjs';
 
 // The adapter reads CLAUDE_HOOKS_DIR at import, so point it at stand-in hooks first.
 const hooks = mkdtempSync(join(tmpdir(), 'agy-hooks-'));
 process.env.CLAUDE_HOOKS_DIR = hooks;
 const hook = (name, script) => { writeFileSync(join(hooks, name), script); chmodSync(join(hooks, name), 0o755); };
-const { handle, claudeTool } = await import('./claude-hook.mjs');
+const { handle, claudeTool, agyToClaudeTranscript } = await import('./claude-hook.mjs');
 
 test('splitRules keeps every byte under the cap and loses nothing', () => {
   const text = ['# Top', ...Array.from({ length: 30 }, (_, i) => `## Section ${i}\n${'word '.repeat(300)}`)].join('\n');
@@ -65,12 +65,53 @@ const agyTranscript = [
   { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Fixed and tested.' },
 ];
 
-test('stop: a Claude block becomes agy continue, with Claude stop input', () => {
+test('partitionClaudeRules strips Codex/Claude-desktop sections and moves situational ones on-demand', () => {
+  const sample = [
+    '# Claude Code — Global Config',
+    '## #2 Rule: keep going until it\'s done\nKeep going.',
+    '## Long runs and independent review\nUse skeptical-verifier.\n### Codex execution\nCodex only.',
+    '## iOS changes: simulator for UI rounds, my phone for the final check\nUse ios-phone-push.',
+    '## Browsers: one shared agent Chrome\nUse agent Chrome.\n### In the Claude desktop app\nDesktop only.',
+    '## Codex session names and browser use\nCodex browser only.',
+    '## Merging PRs\nMerge safe PRs.',
+  ].join('\n\n');
+  const { alwaysOnText, onDemand } = partitionClaudeRules(sample);
+  assert.match(alwaysOnText, /#2 Rule: keep going/);
+  assert.match(alwaysOnText, /Merging PRs/);
+  assert.match(alwaysOnText, /Long runs and independent review/);
+  assert.doesNotMatch(alwaysOnText, /Codex execution/);
+  assert.doesNotMatch(alwaysOnText, /Codex session names/);
+  assert.doesNotMatch(alwaysOnText, /iOS changes/);
+  assert.doesNotMatch(alwaysOnText, /shared agent Chrome/);
+  assert.equal(onDemand.length, 2);
+  assert.deepEqual(onDemand.map((d) => d.file), ['30-ios-changes.md', '30-browsers.md']);
+  assert.doesNotMatch(onDemand[1].body, /In the Claude desktop app/);
+});
+
+test('agyToClaudeTranscript converts agy steps to Claude JSONL entries', () => {
+  const converted = agyToClaudeTranscript([
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nfix it\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'run_command', args: { CommandLine: '"npm test"' } }] },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'Command exited with code 0.' },
+    { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Fixed and tested.' },
+  ]);
+  assert.equal(converted[0].type, 'user');
+  assert.equal(converted[0].message.content, 'fix it');
+  assert.equal(converted[1].type, 'assistant');
+  assert.deepEqual(converted[1].message.content[0], { type: 'tool_use', name: 'Bash', input: { command: 'npm test' } });
+  assert.equal(converted[2].type, 'user');
+  assert.deepEqual(converted[2].message.content[0], { type: 'tool_result', content: 'Command exited with code 0.', is_error: false });
+  assert.equal(converted[3].type, 'assistant');
+  assert.deepEqual(converted[3].message.content[0], { type: 'text', text: 'Fixed and tested.' });
+});
+
+test('stop: runs ask-check, test-before-reply, and finish-judge with converted transcript', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-t-'));
   const path = join(dir, 'transcript_full.jsonl');
   writeFileSync(path, agyTranscript.map((l) => JSON.stringify(l)).join('\n'));
   hook('ask-check.sh', `cat > ${join(dir, 'stop-input.json')}; exit 0`);
   hook('test-before-reply.sh', `cat >/dev/null; echo '{"decision":"block","reason":"run the tests"}'`);
+  hook('finish-judge.sh', `cat >/dev/null; exit 0`);
   hook('ask-check.sh', `cat > ${join(dir, 'stop-input.json')}; echo '{"hookSpecificOutput":{"additionalContext":"Shorten the reply."}}'`);
   assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path }), { decision: 'continue', reason: 'Shorten the reply.' });
   hook('ask-check.sh', `cat > ${join(dir, 'stop-input.json')}; exit 0`);
@@ -78,4 +119,16 @@ test('stop: a Claude block becomes agy continue, with Claude stop input', () => 
   const seen = JSON.parse(readFileSync(join(dir, 'stop-input.json'), 'utf8'));
   assert.equal(seen.last_assistant_message, 'Fixed and tested.');
   assert.equal(seen.stop_hook_active, false);
+
+  // When local checks pass, finish-judge receives a readable Claude-format transcript and can block.
+  hook('test-before-reply.sh', `cat >/dev/null; exit 0`);
+  hook('finish-judge.sh', `node -e 'const fs=require("fs"); const i=JSON.parse(fs.readFileSync(0,"utf8")); fs.writeFileSync(${JSON.stringify(join(dir, 'judge-transcript.jsonl'))}, fs.readFileSync(i.transcript_path,"utf8")); fs.writeFileSync(${JSON.stringify(join(dir, 'judge-input.json'))}, JSON.stringify(i)); console.log(JSON.stringify({decision:"block",reason:"Finish check: close the last gap"}));'`);
+  assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, fullyIdle: false, terminationReason: 'NO_TOOL_CALL' }),
+    { decision: 'continue', reason: 'Finish check: close the last gap' });
+  const judgeIn = JSON.parse(readFileSync(join(dir, 'judge-input.json'), 'utf8'));
+  assert.deepEqual(judgeIn.background_tasks, ['running']);
+  const judgeLines = readFileSync(join(dir, 'judge-transcript.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(judgeLines[0].message.content, 'fix it');
+  // Non-NO_TOOL_CALL stops (e.g. user cancel) never trigger Stop hooks.
+  assert.deepEqual(handle('stop', { conversationId: 'c1', transcriptPath: path, terminationReason: 'USER_CANCELED' }), {});
 });

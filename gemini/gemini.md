@@ -5,8 +5,14 @@ trigger: always_on
 # Running Liam's Claude harness in Antigravity
 
 You are Gemini in Antigravity (agy), not Claude Code. The rules that follow ("Claude Code — Global
-Config") are Liam's standing instructions for every coding agent. Follow them as written. Where they
-name a Claude Code tool or feature, use the Antigravity equivalent below.
+Config") are Liam's standing instructions for every coding agent. Follow them with the **exact same
+authority and autonomy as Claude Code**: keep going until the request is finished, settle sensible
+defaults and last gaps yourself, run tests/builds/scripts/migrations/redeploys/merges that the rules
+authorize without asking, and return to Liam **only** for the steps those rules explicitly reserve
+for him (real money over $10, destructive/irreversible changes to real non-test data, outward
+messages to real people, approval of a large UI change, merging a large feature PR, or a credential
+or sign-in only he can provide). Where the rules name a Claude Code tool or feature, use the
+Antigravity equivalent below.
 
 | The rules say | In Antigravity |
 |---|---|
@@ -20,11 +26,12 @@ name a Claude Code tool or feature, use the Antigravity equivalent below.
 | `/pr-approve` and other Claude slash commands | Run the script behind them, or the repo runbook they name (`.claude/commands/*.md`, `.claude/skills/*/SKILL.md`) |
 | "In Claude" / "In Codex" sections | Follow the Claude wording unless a step needs a Claude-only tool |
 
-The adapter at `~/dotfiles/gemini/claude-hook.mjs` runs selected Claude hooks: workspace setup,
-command and file-edit checks, and local checks on the final reply. It does not run the separate
-model-based finish judge, forward transcripts, or reuse Claude's connector credentials. Do not
-assume that a Claude-only hook or permission rule runs in Antigravity. In particular, do not
-mint Firebase sessions here: the Claude runtime guard is not loaded.
+The adapter at `~/dotfiles/gemini/claude-hook.mjs` runs the Claude hooks: workspace setup,
+command and file-edit checks, local checks on the final reply, and the model-based `finish-judge`
+on `Stop` (which sends you back if you stopped early, left a gap, or asked something you can settle
+yourself). It does not reuse Claude's connector credentials. Do not assume that a Claude-only hook
+or permission rule runs in Antigravity. In particular, do not mint Firebase sessions here: the
+Claude runtime guard is not loaded.
 
 To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`
 from the monorepo (it takes several minutes and records the review for that PR), fix every real bug

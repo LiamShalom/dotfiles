@@ -7,10 +7,11 @@
 // Usage (hooks.json): node ~/dotfiles/gemini/claude-hook.mjs session-start|prompt|pre-tool|stop
 // Fails open: an adapter error never blocks agy. A pre-tool call it has nothing to say about answers
 // "ask", which is agy's normal permission flow (agy denies the call when a pre-tool hook prints {}).
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 
 const HOOKS = process.env.CLAUDE_HOOKS_DIR ?? join(homedir(), '.claude', 'hooks');
 
@@ -19,7 +20,7 @@ export const PLAN = {
   'session-start': [['bash', 'worktree-env-local.sh'], ['bash', 'session-start-off-main.sh']],
   'pre-tool:Bash': [['bash', 'bash-gate.sh']],
   'pre-tool:Edit': [['bash', 'config-intent-check.sh'], ['bash', 'no-tiktok-oembed-liveness.sh']],
-  stop: [['bash', 'ask-check.sh'], ['bash', 'test-before-reply.sh']],
+  stop: [['bash', 'ask-check.sh'], ['bash', 'test-before-reply.sh'], ['bash', 'finish-judge.sh']],
 };
 
 // agy tool call -> Claude tool name and input, for the tools a Claude hook checks.
@@ -43,6 +44,48 @@ function run([bin, file], input) {
   let json = null;
   try { json = res.stdout?.trim() ? JSON.parse(res.stdout) : null; } catch {}
   return { code: res.status, stderr: String(res.stderr ?? '').trim(), json };
+}
+
+// Unwraps JSON-encoded string arg values that agy writes into transcript.jsonl (e.g. "\"ls\"").
+function unwrapArgs(args) {
+  if (!args || typeof args !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (typeof v === 'string' && ((v.startsWith('"') && v.endsWith('"')) || v.startsWith('{') || v.startsWith('['))) {
+      try { out[k] = JSON.parse(v); continue; } catch {}
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+// Translates agy transcript.jsonl entries into Claude Code's JSONL transcript format so
+// finish-judge.mjs can evaluate agy turns without duplicating the judge.
+export function agyToClaudeTranscript(steps) {
+  const out = [];
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (s.type === 'USER_INPUT' && s.source === 'USER_EXPLICIT') {
+      const raw = String(s.content ?? '');
+      const m = raw.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
+      const text = (m ? m[1] : raw.replace(/<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>/g, '')).trim();
+      if (text) out.push({ type: 'user', uuid: String(s.step_index ?? i), message: { role: 'user', content: text } });
+    } else if (s.type === 'PLANNER_RESPONSE') {
+      const content = [];
+      if (s.content) content.push({ type: 'text', text: String(s.content) });
+      for (const tc of s.tool_calls ?? []) {
+        const args = unwrapArgs(tc.args);
+        const mapped = claudeTool({ name: tc.name, args });
+        content.push(mapped
+          ? { type: 'tool_use', name: mapped.tool_name, input: mapped.tool_input }
+          : { type: 'tool_use', name: tc.name ?? 'tool', input: args });
+      }
+      if (content.length) out.push({ type: 'assistant', message: { role: 'assistant', content } });
+    } else if (s.type === 'GENERIC') {
+      out.push({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: String(s.content ?? ''), is_error: s.status === 'ERROR' }] } });
+    }
+  }
+  return out;
 }
 
 // Claude's notes for the model: additionalContext, systemMessage, and a block's reason.
@@ -81,17 +124,31 @@ export function handle(mode, input) {
   }
 
   if (mode === 'stop') {
+    if (input.terminationReason && input.terminationReason !== 'NO_TOOL_CALL') return {};
     if (!input.transcriptPath || !existsSync(input.transcriptPath)) return {};
     const lines = readFileSync(input.transcriptPath, 'utf8').split('\n').filter(Boolean)
       .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     const last = [...lines].reverse().find((s) => s.type === 'PLANNER_RESPONSE' && s.content);
-    const stopInput = { hook_event_name: 'Stop', stop_hook_active: Boolean(input.continuationActive), last_assistant_message: String(last?.content ?? '') };
-    for (const h of PLAN.stop) {
-      const r = run(h, stopInput);
-      const context = notesOf(r.json).join('\n');
-      if (r.json?.decision === 'block' || r.code === 2 || context) return { decision: 'continue', reason: r.json?.reason || context || r.stderr };
+    const tmpTranscript = join(tmpdir(), `agy-claude-transcript-${randomUUID()}.jsonl`);
+    writeFileSync(tmpTranscript, agyToClaudeTranscript(lines).map((e) => JSON.stringify(e)).join('\n') + '\n');
+    try {
+      const stopInput = {
+        ...base,
+        transcript_path: tmpTranscript,
+        hook_event_name: 'Stop',
+        stop_hook_active: Boolean(input.continuationActive),
+        last_assistant_message: String(last?.content ?? ''),
+        background_tasks: input.fullyIdle === false ? ['running'] : [],
+      };
+      for (const h of PLAN.stop) {
+        const r = run(h, stopInput);
+        const context = notesOf(r.json).join('\n');
+        if (r.json?.decision === 'block' || r.code === 2 || context) return { decision: 'continue', reason: r.json?.reason || context || r.stderr };
+      }
+      return {};
+    } finally {
+      rmSync(tmpTranscript, { force: true });
     }
-    return {};
   }
   return {};
 }
