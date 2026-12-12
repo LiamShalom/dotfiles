@@ -311,3 +311,12 @@ chosen events need no Adjust Server Callbacks setup: `lib/commerce/adjust/links.
 on every click URL automatically (server callbacks are optional for subscriptions and revenue). Unreported Adjust stores (`firstCallbackAt` null)
 already show `Setup required` (`components/commerce/store-status.ts`), and `runAdjustStalenessCheck` (`lib/api/commerce/adjust/staleness.usecase.ts`)
 flags stores with >=50 taps and 0 callbacks in 7 days as `Needs attention`.
+
+Ads connect fewer clicks (#14415, 12-12, "0 of 9 X connects verified, all 7 closed as no_accounts"): two real defects. First, #14415
+dropped `force_login=true` from `app/api/x/ads/init/route.ts`, so retries after `no_accounts` re-authorized the browser's existing X
+session in 8-15 s. Second, all 7 real verified Snapchat rows in `ad_connections` had `verified_at` NULL (vs 854/854 across the other
+7 providers), causing the watch's `verified_at is not null` check to under-count Snapchat. #15977 forces X login via `xShouldForceLogin`
+(`lib/ads/providers/x/connect/store.ts`) after any `NO_ACCOUNT_REASONS` or `cancelled` outcome (keeping 1-click on first try and after
+`connected`) and stamps/clears `verifiedAt` across all four Snapchat write paths (`snapchat-connections.usecase.ts`,
+`snapchat-assets.usecase.ts`, `AdConnectionGrantPatch`). Also note: `refreshSnapchatDiscovery` does not yet reconcile an in-flight token
+refresh via `readSettledSnapchatConnection`, so its first `compareAndSwapConnection` after an expired access token refreshes can miss.
