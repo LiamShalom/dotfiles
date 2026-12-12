@@ -269,3 +269,10 @@ Split `ads_new_advertiser_offer_*` by day and by offers per company-day (`ARRAY_
 (off-site link) ran alone 11-27..12-09, ~25 companies, 0 clicks; from 12-09 (#15026) every company got the combined card (opens
 Settings in-app), 6 of 54 clicked on 12-11. #15657 made the single card open Settings too. The merge hook calls a changed click
 target large UI, so it needs Liam's OK. The prod "Vercel" commit status can stay pending after Ready: `npx vercel inspect <target_url>`.
+
+Request ad access modal day 3 (#15029, 12-12, "3 of 56 companies sent, 5%"): joining the 56 Day-3 `ad_access_request_opened`
+(`section = 'accounts'`) companies from BQ `events_prod` against Postgres `contracts`/`contract_social_profiles`/`ad_creator_authorizations`
+proved 45 of 56 had 0 eligible candidates (44 had 0 campaigns and 0 contracts, opening from `ConnectedAdsCard` on `/analytics`).
+#15934 waits for the first Accounts page to settle and logs `candidates`/`creators` (or `load_failed: true`), filters the watch
+target to `candidates > 0` with `last_sent >= first_open`, and filters the Postgres context query with `requested_by_user_id <> creator_id`.
+Live prod verification for test accounts reads `sideshift-d84ee.product_analytics.events` (not `events_raw`).
