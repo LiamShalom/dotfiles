@@ -226,6 +226,15 @@ shows 0 posts and the creator cannot dispute (hype: restore wiped posts, 12-07):
   `{postId, companyId, hidden:true}`. Both accept Liam's staff token: `with-test-secrets node` + `~/session-board/scripts/test-signin.mjs staff`
   (`.value.stsTokenManager.accessToken`), Bearer to `https://app.sideshift.app`. Under Mac load the sign-in took ~10 min, so run it
   in the background with a long timeout.
+- Remove a converted ghost and wipe all its posts from analytics (eromify: removed creator still tracked, 12-12): pre-#12614
+  `keepAnalytics` removals also left `status = 'active'`, `is_ghost_handle = true`, `converted_from_creator` set, `expire_reason` null,
+  `pause_new_posts = false`. In Analytics -> Top Creators they render under the creator's name as non-clickable rows (`top-creators-table.tsx:777`,
+  `c.id.startsWith('ghost-')`); on the campaign page they live in Ghost tracking (`ghost-search-query.ts` matches `contractor_name` even though
+  the row renders only handle chips and `Unattributed`). Brand self-serve path: campaign -> Creators tab -> Ghost tracking -> search their name ->
+  `⋮` -> "Remove tracking record" (`DELETE /api/programs/ghost-handles/delete`). For large post counts (1,700+ posts / 6,000+ daily stats,
+  which can exceed Vercel's 90s timeout), call `deleteGhostHandle` (`lib/api/campaigns/creators-handles/ghost-handles-delete.usecase.ts`) from
+  a `sideshift-setup` worktree script with `PG_ALLOW_PRODUCTION=1` and both Cloud SQL connection names (`repair.md`); it cancels `contractsv2`
+  and wipes Firestore + PG (`contract_posts.removed_reason = 'contract_wipe'`).
 
 ## Video download fails ("Could not resolve video URL")
 
