@@ -30,8 +30,8 @@ verification". Brands never see the ID country; the creator sees it on `/verify-
 - **Accepted ID types and no global override:** `resolveVerifiedCountry` (`lib/kyc/identity-evidence.ts`) only accepts
   `id_card`, `drivers`, `residence_permit`, or `passport` issued by the address country + live selfie. For `GB`, the
   live Sumsub document picker (screenshot 2026-12-12) only lists ID card, Passport, Driving licence, and Provisional
-  driving licence — no UK eVisa / share code option (the 11 GB `residence_permit` rows on replica all verified by
-  2026-11-02). Proof of address / rental contracts do not qualify, and there is no global manual verified-country
+  driving licence — Whop confirmed 2026-12-12 they do not support UK eVisas / share codes (the 11 GB `residence_permit`
+  rows on replica all verified by 2026-11-02). Proof of address / rental contracts do not qualify, and there is no global manual verified-country
   override (only per-campaign `residence-exception`). Also check `country` on the Whop `idpf_*`: `prefill` defaults it
   from `users.country`, so an expat who types a UK address without changing the dropdown gets their signup country.
 
