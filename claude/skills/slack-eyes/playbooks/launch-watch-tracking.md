@@ -276,3 +276,12 @@ proved 45 of 56 had 0 eligible candidates (44 had 0 campaigns and 0 contracts, o
 #15934 waits for the first Accounts page to settle and logs `candidates`/`creators` (or `load_failed: true`), filters the watch
 target to `candidates > 0` with `last_sent >= first_open`, and filters the Postgres context query with `requested_by_user_id <> creator_id`.
 Live prod verification for test accounts reads `sideshift-d84ee.product_analytics.events` (not `events_raw`).
+
+All-campaigns fit tabs day 3 (#15036, 12-12, "make Great fit the first tab shown instead of Newest"): Great fit was already the
+default (`applicants.view` defaults to `'great'` in `components/applicants/applicants-view.tsx`). Splitting `applicant_review_ui_exposed`
+by first `view` and whether `person_id` visited before launch showed 141 of 183 new users (77%; 141 of 144 without a pre-Nov-24 visit
+or prior `All` click) landed on `great`, while 233 of 559 returning users (41.7%) landed on `newest` because pre-#15036
+`pinStoredViewToNewest` had written `'newest'` into `filters:applicants.view:v1:<companyId>` and #15036 never bumped the storage version
+(returning `great` starters opened from a fit tab at 39.6%, returning `newest` starters at 7.3%; overall only 322 of 742 exposed opened
+from any All-campaigns tab). #15938 bumps `APPLICANTS_VIEW_STORAGE_VERSION` to `2` (`lib/applicants/tier-view-state.ts`). Note:
+`events_prod.company_id` is a top-level column, not inside `properties`.
