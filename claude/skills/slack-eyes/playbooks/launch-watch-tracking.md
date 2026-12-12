@@ -186,6 +186,14 @@ merge, `evidence::text ilike '%hide%'` also matches post captions ("hide their a
 real hide nodes were proof (`lQDz…` Dev Testing Liam) and `demo-cluely`. BQ `workflow_hide_comment_switched_on` and
 `sidechat_comment_hidden` had 0 rows. The step is reachable from the builder's add-step menu AND a premade template
 (`sidechat-hide-comments` in `lib/workflows-builder/premades.ts`), so "only in the add-step menu" is wrong.
+Day 7 (12-12, "0 of 485 exposed companies hid a comment"): still real 0 and no bug. Saving an active `sidechat-hide-comments`
+workflow on prod (`Dev Testing Liam`) landed `workflow_hide_comment_switched_on` (`platform=server`) in BQ `product_analytics.events`
+within 1 s; all 27 companies with `workflow_builder_saved`/`workflow_list_switched` had 0 `sideChatHideComment` entries in Firestore,
+and `sideshift_ai_workflow_draft_versions` had 0. All 19 `workflow_builder_check_failed`/`save_failed` events were on DM (`sidechat_*`)
+or non-hide workflows (not the 2 replay flags). Exposure/discovery gap: 417 of 485 `workflow_list_viewed` companies had 0 workflows,
+only 61 clicked New Workflow and 13 saved any workflow (2 picked `sidechat-hide-comments`, both had 0 campaigns in Postgres), while
+303 companies configured SideChat on the campaign wizard (`workflow_sidechat_saved`) where hiding comments is not surfaced (nor in
+`WORKFLOW_TIPS` / Ideas tab). `instagram-comment-dm` Cloud Run job is up to date (deployed 12-12).
 
 X SideChat day 1 (12-11, "Tracking broken, 0% list X"): not tracking. #13375 offered X only to test brands and the
 `sidechat_youtube_x` grant (`sideChatXAvailable`, `lib/api/instagram-comment-dm/access.usecase.ts`). Replica
