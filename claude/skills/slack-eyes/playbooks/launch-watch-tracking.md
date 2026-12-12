@@ -270,6 +270,15 @@ Split `ads_new_advertiser_offer_*` by day and by offers per company-day (`ARRAY_
 Settings in-app), 6 of 54 clicked on 12-11. #15657 made the single card open Settings too. The merge hook calls a changed click
 target large UI, so it needs Liam's OK. The prod "Vercel" commit status can stay pending after Ready: `npx vercel inspect <target_url>`.
 
+Creator referral links day 1 (12-12, "0 applicants_referred_by_filtered, check /api/applicants/referrers in Vercel logs"):
+route and tracking both worked. `field_telemetry.pg_analytics_queries` (`query_name = 'jobs:applicants-referrers'`; quote `` `rows` ``
+in BigQuery) and `field_telemetry.webapp_request_logs` answer full-window route health and row counts without Vercel's 24h log cap:
+7,147 filter-list calls, 0 errors, 161 of 686 exposed real brands got nonzero rows (23.5%). Note `field_telemetry` (US) and
+`product_analytics` are in different BigQuery locations so they cannot be joined in one query. Live prod test on Dev Testing Liam
+confirmed `applicants_referred_by_filtered` lands in `product_analytics.events`. #15939 adds `applicants_referred_by_section_shown`
+(verified live in `product_analytics.events`), updates the watch context query, and fixes `scripts/lib/launch-runner.mjs` so classic
+`sql` blocks in launch watches substitute `{{day0}}` and `{{until}}`.
+
 Request ad access modal day 3 (#15029, 12-12, "3 of 56 companies sent, 5%"): joining the 56 Day-3 `ad_access_request_opened`
 (`section = 'accounts'`) companies from BQ `events_prod` against Postgres `contracts`/`contract_social_profiles`/`ad_creator_authorizations`
 proved 45 of 56 had 0 eligible candidates (44 had 0 campaigns and 0 contracts, opening from `ConnectedAdsCard` on `/analytics`).
