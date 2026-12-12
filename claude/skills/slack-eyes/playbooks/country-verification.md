@@ -28,10 +28,12 @@ verification". Brands never see the ID country; the creator sees it on `/verify-
   `toCreatorCountryCheck`) drop `legalName`, while contracted/payout hover cards (`components/creators/creator-kyc-hover.tsx`)
   do show `Verified name` (`legalName`), so do not claim legal name is hidden everywhere.
 - **Accepted ID types and no global override:** `resolveVerifiedCountry` (`lib/kyc/identity-evidence.ts`) only accepts
-  `id_card`, `drivers`, `residence_permit`, or `passport` issued by the address country + live selfie (proven on replica
-  2026-12-12 for `GB`: `drivers`, `passport`, `id_card`, and `residence_permit` all verify `GB`). Proof of address /
-  rental contracts do not qualify, and there is no global manual verified-country override (only per-campaign
-  `residence-exception`).
+  `id_card`, `drivers`, `residence_permit`, or `passport` issued by the address country + live selfie. For `GB`, the
+  live Sumsub document picker (screenshot 2026-12-12) only lists ID card, Passport, Driving licence, and Provisional
+  driving licence — no UK eVisa / share code option (the 11 GB `residence_permit` rows on replica all verified by
+  2026-11-02). Proof of address / rental contracts do not qualify, and there is no global manual verified-country
+  override (only per-campaign `residence-exception`). Also check `country` on the Whop `idpf_*`: `prefill` defaults it
+  from `users.country`, so an expat who types a UK address without changing the dropdown gets their signup country.
 
 ## Checks
 
