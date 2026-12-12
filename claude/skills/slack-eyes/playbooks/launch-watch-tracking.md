@@ -320,3 +320,13 @@ session in 8-15 s. Second, all 7 real verified Snapchat rows in `ad_connections`
 `connected`) and stamps/clears `verifiedAt` across all four Snapchat write paths (`snapchat-connections.usecase.ts`,
 `snapchat-assets.usecase.ts`, `AdConnectionGrantPatch`). Also note: `refreshSnapchatDiscovery` does not yet reconcile an in-flight token
 refresh via `readSettledSnapchatConnection`, so its first `compareAndSwapConnection` after an expired access token refreshes can miss.
+
+Brand v4 sidebar day 14 (#11504, 12-12, "21.4% vs 25%, move Posts and Attribution out of Business into Manage"): no defect and wrong
+premise. The watch target omitted `Creators` (`/analytics?tab=creators`, 16,554 picks), which was an Analytics page tab right before
+#11504 (`e0cd19cb41a~1:components/nav-main.tsx` line 368); counting all 7 promoted tabs gives 28.2% (69,219/245,655). Two days after
+launch, #12650 intentionally hid `Disputes` unless a pending dispute needs response (dropping Disputes from 160/day to ~35/day). Even on
+the 6-tab list, share rose from 20.8% (week 1) to 22.0% (week 2; 24.4% Dec 11, 23.3% Dec 12). Compare Analytics tab opens before vs after
+by summing `analytics_page_viewed` + `analytics_tab_selected` (`analytics/page.tsx` fires `pageViewed` on mount and `tabSelected` on tab
+switches): `Posts` grew +12% brands (1,601->1,792; direct entries +64%) and `Attribution` +79% brands (488->874; opens +96%) in Business,
+while `Payouts` below them got 9,116 picks and `Ads` in Manage got 4,588 (same as `Posts` 4,536). Viewport height (<750px vs >=900px) had
+no drop in Posts/Attribution share (2.05% vs 2.11%, 0.72% vs 0.81%).
