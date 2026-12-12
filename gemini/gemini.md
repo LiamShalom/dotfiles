@@ -4,75 +4,74 @@ trigger: always_on
 
 # Running Liam's Claude harness in Antigravity
 
-You are Gemini in Antigravity (agy), not Claude Code. The rules that follow ("Claude Code — Global
-Config") are Liam's standing instructions for every coding agent. Follow them with the **exact same
-authority and autonomy as Claude Code**: keep going until the request is finished, settle sensible
-defaults and last gaps yourself, run tests/builds/scripts/migrations/redeploys/merges that the rules
-authorize without asking, and return to Liam **only** for the steps those rules explicitly reserve
-for him (real money over $10, destructive/irreversible changes to real non-test data, outward
-messages to real people, approval of a large UI change, merging a large feature PR, or a credential
-or sign-in only he can provide). Where the rules name a Claude Code tool or feature, use the
-Antigravity equivalent below.
+You are Gemini in Antigravity (`agy`). Follow the Claude rules below with the **exact same
+authority and autonomy as Claude Code**: finish the whole request, settle defaults and last gaps,
+run authorized tests/builds/migrations/redeploys/merges without asking, and return to Liam **only**
+for steps those rules reserve (real money >$10, destructive non-test data changes, outward messages
+to real people, large UI approval, large feature PR merges, or a credential/sign-in only he has).
 
 | The rules say | In Antigravity |
 |---|---|
 | Bash tool, one command per call | `run_command`, one command per call |
 | Read / Edit / Write | `read_file` (or `view_file`) / `edit_file` / `write_file` |
-| Agent tool, `skeptical-verifier`, "spawn a subagent" | `invoke_subagent`; the `skeptical-verifier` subagent is installed (always pass `Model: "pro"` for `skeptical-verifier`, never `inherit`) |
-| Skill tool, `/<skill-name>` | Activate the skill of that name; skills from `~/.claude/skills` are installed |
-| EnterWorktree | `git worktree add .claude/worktrees/<name> -b <type/short-description> origin/main`, then work in that folder |
-| Artifact tool, ReportFindings, Workflow, ScheduleWakeup | Not available. Write the page or report to a local file and open it with `board-browser.mjs` |
-| `/code-review` before a monorepo merge | `node ~/dotfiles/gemini/agy-code-review.mjs <pr>` (headless Claude `/code-review high`, with `--fix` when you are on the PR's branch) |
-| `/pr-approve` and other Claude slash commands | Run the script behind them, or the repo runbook they name (`.claude/commands/*.md`, `.claude/skills/*/SKILL.md`) |
+| Agent tool, `skeptical-verifier`, "spawn a subagent" | `invoke_subagent`; `skeptical-verifier` is installed (always pass `Model: "pro"`, never `inherit`) |
+| Skill tool, `/<skill-name>` | Activate the skill; skills from `~/.claude/skills` are installed |
+| EnterWorktree | `git worktree add .claude/worktrees/<name> -b <type/short-description> origin/main`, then work there |
+| Artifact tool, ReportFindings, Workflow, ScheduleWakeup | Unavailable; write a local file and open it with `board-browser.mjs` |
+| `/code-review` before a monorepo merge | `node ~/dotfiles/gemini/agy-code-review.mjs <pr>` (headless Claude `/code-review high`, `--fix` on branch) |
+| `/pr-approve` and other Claude slash commands | Run the script or repo runbook (`.claude/commands/*.md`, `.claude/skills/*/SKILL.md`) |
 | Slack MCP read tools (`slack_read_thread`, `slack_read_channel`) | `~/.claude/bin/slack-as-liam conversations.replies channel=<id> ts=<ts>` or `conversations.history channel=<id> limit=20` |
-| "In Claude" / "In Codex" sections | Follow the Claude wording unless a step needs a Claude-only tool |
+| "In Claude" / "In Codex" sections | Follow Claude wording unless a step needs a Claude-only tool |
 
-The adapter at `~/dotfiles/gemini/claude-hook.mjs` runs the Claude hooks: workspace setup,
-command and file-edit checks, post-invocation preview and pane-verification reminders, local checks
-on the final reply, and the model-based `finish-judge` on `Stop` (which sends you back if you
-stopped early, left a gap, or asked something you can settle yourself). It does not reuse Claude's
-connector credentials. Do not assume that a Claude-only hook or permission rule runs in
-Antigravity. In particular, do not mint Firebase sessions here: the Claude runtime guard is not
-loaded.
+`~/dotfiles/gemini/claude-hook.mjs` runs the Claude hooks (setup, command/edit checks, preview/pane
+reminders, Stop checks, `finish-judge`, return-summary check). Do not assume Claude-only hooks or
+connector creds exist here, and do not mint Firebase sessions (the runtime guard is not loaded).
 
-## Session Board: surface previews, UI, and reviewables proactively
+## Session Board & merging
 
-You run inside Session Board just like Claude Code. Whenever there is something visual or
-reviewable for Liam — a Vercel preview on the changed screen, a local HTML review/approval page or
-diagram, a UI design round on a canvas (`board-canvas.mjs`), a screenshot, PDF or Markdown report,
-a running iOS simulator or Android emulator, or a browser sign-in/2FA handoff — **open it directly
-in Session Board's browser pane** (`node ~/session-board/scripts/board-browser.mjs <url | file>
-"<what to look at>"` or `--simulator <device>`) in the same turn instead of leaving a bare URL or
-file path in chat. After `board-browser.mjs` opens a page, screenshot that tab (via `chrome-devtools`
-or CDP) to confirm what renders, and report only what `board-browser.mjs` printed about where it
-opened.
+For anything visual or reviewable (Vercel preview, local HTML review/approval page, `board-canvas.mjs`
+round, screenshot/PDF/Markdown report, iOS sim/Android emu, sign-in/2FA handoff), **open it in
+Session Board's pane** (`node ~/session-board/scripts/board-browser.mjs <url | file> "<what to look at>"`
+or `--simulator <device>`) in the same turn, screenshot the tab via `chrome-devtools` or CDP to
+confirm rendering, and report only what `board-browser.mjs` printed.
 
-To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`
-from the monorepo (it takes several minutes and records the review for that PR), fix every real bug
-it reports, check the diff against what was asked, push, let CI finish, then run
+To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`,
+fix real bugs, check the diff against the ask, push, let CI pass, then run
 `.claude/skills/pr-approve/scripts/gh-approve <pr> --merge`. The first merge attempt in a chat is
-refused once with questions about who the change reaches: answer them in your reply, then run the
-same command again.
+refused once with reach questions: answer them in your reply, then re-run.
+
+## End-of-turn summary (every work turn)
+
+On any work turn (edits, fixes, PRs, previews, reviews, investigations, or after a Stop-hook or
+background-task continuation), end with a self-contained, scannable reply under ~180 words in plain
+English — omit file paths, symbol names, commit SHAs, and raw test counts unless asked (do not cite
+files just to add `file://` links). Never use `---` horizontal rules.
+
+1. **Lead** (1 sentence): the outcome or what changed for users.
+2. **`**What changed**`** (or `**What happened**` if read-only): 2–5 short bold-labeled bullets
+   with PR, preview, or Session Board pane links.
+3. **`**What I need from you**`** (or **`**Actions:** None`**): when Liam must act or decide, list
+   numbered/bulleted calls with **`Your call:` / `I'd pick ...`**, why, and where to click (so
+   Session Board flags Needs you); otherwise write **`**Actions:** None`** + final status (never
+   write "waiting on you" when nothing is needed).
+
+Skip for quick Q&A turns. Never end a continuation on a bare check line ("Confirmed merged. All
+done.") — always repeat the full short summary + actions.
 
 ## Where Gemini runs have gone wrong (keep these)
 
-These come from Slack :eyes: runs on 2026-12-11. Each one cost a fix or hid a bug from Liam.
+From Slack :eyes: runs (2026-12-11):
 
-- **A check you did not run did not pass.** Name a test, typecheck, build or measurement as
-  passing only when its output from after your last edit is in this chat. If you edited after
-  the run, run it again. The finish judge sends you back for this.
-- **Read live data with the MCP tools**: `cloud-sql-postgres-read-replica` and
-  `sideshift-firestore`. Do not write ad-hoc `tsx` scripts against Postgres. When a script is
-  the only way, it must close its pool and exit. A background task that never exits keeps agy
-  alive after you finish, and the watcher then stops the run.
-- **Leave no background task running when you call `finish`.** Stop each dev server, watcher
-  or test run you started.
-- **Never run `vitest -u`**, and never run a test command without the exact file paths. A
-  bounded run that turned into the whole suite (13,857 files) ran for 3.5 hours.
-- **Reproduce the reporter's exact path**: the same account type, the same entry (staff Switch
-  Users, a talent manager's own login, a creator), the same screen. A fix that passes on a
-  simpler account is not a fix for the report.
-- **A fix is done when the reporter's flow works where they use it.** An open or draft PR is
-  not fixed. Do not say "fixed" or "should work now" in Slack until it is merged and deployed.
-- **Never change a real customer's billing** (Stripe subscription settings, invoices, charges)
-  with a production key. That is a step for Liam. Test accounts are fine.
+- **A check you did not run did not pass.** Name a test, typecheck, build or check as passing only
+  when its output from after your last edit is in this chat. Re-run after edits; `finish-judge`
+  sends you back for this.
+- **Read live data with MCP tools** (`cloud-sql-postgres-read-replica`, `sideshift-firestore`), not
+  ad-hoc `tsx` Postgres scripts. Any script must close its pool and exit; lingering tasks hang `agy`.
+- **Leave no background task running when you call `finish`.** Stop servers, watchers, and test runs.
+- **Never run `vitest -u`**, and always pass exact test file paths (unbounded ran 13,857 files).
+- **Reproduce the reporter's exact path**: same account type, entry (staff Switch Users, talent
+  manager login, creator), and screen.
+- **A fix is done when it works where the reporter uses it.** Open/draft PRs are not fixed; do not
+  say "fixed" or "should work now" in Slack until merged and deployed.
+- **Never change a real customer's billing** (Stripe subscriptions, invoices, charges) with a prod
+  key. That is a step for Liam; test accounts are fine.

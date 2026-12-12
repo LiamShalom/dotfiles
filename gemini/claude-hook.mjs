@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { checkReturnSummary } from './return-summary-check.mjs';
 
 const HOOKS = process.env.CLAUDE_HOOKS_DIR ?? join(homedir(), '.claude', 'hooks');
 
@@ -100,6 +101,15 @@ export function agyToClaudeTranscript(steps) {
 const notesOf = (j) => [j?.hookSpecificOutput?.additionalContext, j?.systemMessage].filter(Boolean);
 const system = (text) => ({ systemMessage: { systemMessage: text } });
 
+// Session Board reads agy's last reply block alone for replySummary() and askIn(), so echoing
+// only the last line after ask-check.sh would lose the lead and drop asks from Needs you.
+export function adaptAskCheckForAgy(text) {
+  return String(text ?? '').replace(
+    /repeat the last line of your message(?:\s*\([^)]*\))?\s*word for word and nothing else/gi,
+    'repeat your concise summary + actions (Lead, What changed, What I need from you / Actions: None) cleanly — never a bare single line',
+  );
+}
+
 export function handle(mode, input) {
   const base = { session_id: `agy-${input.conversationId ?? 'unknown'}`, cwd: input.cwd, transcript_path: input.transcriptPath };
 
@@ -184,9 +194,12 @@ export function handle(mode, input) {
       };
       for (const h of PLAN.stop) {
         const r = run(h, stopInput);
-        const context = notesOf(r.json).join('\n');
+        let context = notesOf(r.json).join('\n');
+        if (h[1] === 'ask-check.sh' && context) context = adaptAskCheckForAgy(context);
         if (r.json?.decision === 'block' || r.code === 2 || context) return { decision: 'continue', reason: r.json?.reason || context || r.stderr };
       }
+      const summaryReason = checkReturnSummary(lines, stopInput.last_assistant_message);
+      if (summaryReason) return { decision: 'continue', reason: summaryReason };
       return {};
     } finally {
       rmSync(tmpTranscript, { force: true });
