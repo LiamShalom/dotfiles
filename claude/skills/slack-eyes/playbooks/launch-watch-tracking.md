@@ -294,3 +294,12 @@ or prior `All` click) landed on `great`, while 233 of 559 returning users (41.7%
 (returning `great` starters opened from a fit tab at 39.6%, returning `newest` starters at 7.3%; overall only 322 of 742 exposed opened
 from any All-campaigns tab). #15938 bumps `APPLICANTS_VIEW_STORAGE_VERSION` to `2` (`lib/applicants/tier-view-state.ts`). Note:
 `events_prod.company_id` is a top-level column, not inside `properties`.
+
+Adjust integration day 3 (#13379, 12-12, "tell a connected Adjust store when no callback arrived within a few hours, with callback setup steps"):
+no defect and wrong premise. Query `commerce_tracking_links` and `commerce_pixel_events` for the connected Adjust stores before blaming callback
+setup: all 3 real connected stores across 2 companies had 0 tracking links and 0 clicks (one company had 0 active contracts and 0 posts despite
+wiring SideChat to its Adjust store; the other kept its bio and manual links on its website store with no SideChat workflow). Adjust installs and
+chosen events need no Adjust Server Callbacks setup: `lib/commerce/adjust/links.ts` puts signed `install_callback` and `event_callback_<token>`
+on every click URL automatically (server callbacks are optional for subscriptions and revenue). Unreported Adjust stores (`firstCallbackAt` null)
+already show `Setup required` (`components/commerce/store-status.ts`), and `runAdjustStalenessCheck` (`lib/api/commerce/adjust/staleness.usecase.ts`)
+flags stores with >=50 taps and 0 callbacks in 7 days as `Needs attention`.
