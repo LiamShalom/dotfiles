@@ -139,6 +139,15 @@ logs showed `[connectors] advertisement failed … TimeoutError` on 8 of 8 turns
 starts that deadline after the build. A callback is fine when other connectors connect through the same route
 (Slack, Notion did). Vercel logs return ExceedsBillingLimitError past about 1 day, so read old turns from that table.
 A prompt-only "offer the connector" rule was ignored by the model. Use a deterministic appended line.
+Day 14 (12-12, "0 of 2 HubSpot, 0 of 15 Gmail"): `controllerMs` values are cumulative from controller start, so check
+`connectors - tools` (about 81 ms on 12-12; #14516 holds, 0 `[connectors]` errors in `field_telemetry.webapp_request_logs`).
+Unconsumed starts stay in Firestore `sidekickConnectorFlows` (`consumeConnectorFlow` deletes on callback): all 18 Google
+starts (15 Gmail, 2 Calendar, 1 Drive) never reached `/callback`, even for users who connected Slack/Notion in the same minute.
+Root cause on `sideshift-d84ee` (`Google Auth Platform → Audience` & `Data Access`): the project hit its lifetime 100/100
+unverified OAuth user cap, and `gmail.modify` (restricted), `drive.readonly` (restricted), and `calendar.events` (sensitive;
+only `calendar.events.owned` is verified) are unverified, so Google hard-blocks every new external user. HubSpot `/start`
+opens HubSpot's OAuth Bridge cleanly (app still unverified: asks installers to type "I accept the risk"); 0 of 8,055
+non-test Sidekick user messages across 1,792 companies since launch mentioned HubSpot or CRM, and 0 `sideshift_ai_connector_requests` asked for it.
 
 Before you trust a fix that re-runs a sweep, check that the stuck rows can be rebuilt. For workflow
 summaries: each has a `workflow_engine_runs` row with `outcome = 'fired'`.
