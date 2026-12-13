@@ -109,6 +109,16 @@ show "ending", but its members opened `/analytics` only (`posthog_person_activit
 `users/<companyId>/members`). The `/analytics` Ads table (`SharedAdsSpendDrillDown`) shows no permission; only `/ads`
 (`AdsSpendDrillDown`) and the post page do. The exposure event had no company: #13350 adds `company_id`. A `ghost-…`
 contractor id passes the ask's "on SideShift" check. PostHog `execute-sql` over events timed out here; per-person reads worked.
+Day 14 (12-13, "0 asks; ask button hidden when creator not on SideShift"): premise false — joining `ad_permission_events` (`kind='alerted'`)
+to `ad_launches` with `launchCreatorId`/`launchJoins` (`lib/analytics/pg/paid-traffic-query.ts`) proved 11 of 11 alerted permissions (40 launches)
+had real non-ghost SideShift `creatorId`s, and globally only 1 of 2,628 live `tiktok_post` launches lacked one. Real causes: (1) `sendPermissionAlert`
+(`lib/ads/permissions/alerts.ts`) wrote bells only to `users/<companyId>/notifications`, while `GET /api/notifications` reads `users/<auth.userId>/notifications`
+and 0 of 1,346 `$pageview`s across the 5 alerted companies were by the company owner uid (0 of 15 bells read, 0 `/ads?permission=ending` visits);
+(2) `SpendDrillDownTable` (`components/ads/overview/spend-drilldown.tsx`) kept campaigns/ad groups collapsed even on `/ads?permission=ending` while a
+mount `useEffect` fired `ad_permission_status_viewed` over hidden launches; (3) the 68 vs 20 revoked `ad_identity_bindings` were 0 `tiktok_post` / 0
+`lengthened_at` (all pre-launch account-level bindings caught in Dec 1/3 reconcile sweeps). #16032 fans out bells via `getCompanyTeamMemberIds`
+(`lib/company-team-emails.ts`, keeping `getCompanyTeamEmails` intact for `users-read-ratchet`), switches active company on multi-company bell clicks,
+auto-expands `/ads?permission=ending`, and tracks `ad_permission_status_viewed` only when an ad row renders.
 
 Apply completion dip (one-invite-flow day 7, 12-03, "0.60 to 0.46 on Nov 29-30"): completions were flat; starts rose. Split
 `gig_apply_started`/`_completed` by `job_id` (completed has no `source`): five listings had thousands of starts, 0 completions. Their
