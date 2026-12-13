@@ -395,12 +395,24 @@ archive_changes() {
   local wt="$1" br="$2" dest
   dest="$ARCHIVE_DIR/$(date '+%Y%m%d-%H%M%S')-$(basename "$wt")"
   mkdir -p "$dest" || return 1
-  printf 'worktree %s\nbranch %s\nhead %s\n' "$wt" "$br" "$(git -C "$wt" rev-parse HEAD)" > "$dest/INFO" || return 1
-  git -C "$wt" status --porcelain > "$dest/status.txt" || return 1
-  git -C "$wt" diff HEAD --binary > "$dest/changes.patch" || return 1
-  git -C "$wt" ls-files --others --exclude-standard -z \
-    | tar -czf "$dest/untracked.tar.gz" -C "$wt" --null -T - || return 1
+  if ! printf 'worktree %s\nbranch %s\nhead %s\n' "$wt" "$br" "$(git -C "$wt" rev-parse HEAD)" > "$dest/INFO" ||
+     ! git -C "$wt" status --porcelain > "$dest/status.txt" ||
+     ! git -C "$wt" diff HEAD --binary > "$dest/changes.patch" ||
+     ! git -C "$wt" ls-files --others --exclude-standard -z \
+         | tar -czf "$dest/untracked.tar.gz" -C "$wt" --null -T -; then
+    rm -rf "$dest"
+    return 1
+  fi
   printf '%s' "$dest"
+}
+
+# Print the lock reason and return 0 if the worktree is locked, else return 1.
+worktree_lock_reason() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  [ -f "$gd/locked" ] || return 1
+  tr '\n' ' ' < "$gd/locked" 2>/dev/null | sed 's/[[:space:]]*$//'
+  return 0
 }
 
 # A fresh lsof scan (under a second). No output at all means lsof failed: treat as busy.
@@ -449,7 +461,7 @@ PY
 # Code reports "Workspace not trusted ... could not be resolved on disk"), so a worktree a
 # recent chat works in keeps its checkout and loses only node_modules and .next.
 removal_gate() {
-  local wt="$1" label="$2" chat
+  local wt="$1" label="$2" chat lock_reason
   chat=$(chat_in "$wt")
   if [ -n "$chat" ] && [ ! -e "$wt/node_modules" ] && [ ! -e "$wt/.next" ]; then
     return 1
@@ -458,11 +470,25 @@ removal_gate() {
     log "  KEEP (process live inside): $wt [$label]"
     return 1
   fi
-  [ -n "$chat" ] || return 0
-  log "  KEEP (chat \"$chat\" works here), dropping node_modules and .next: $wt [$label]"
-  run rm -rf "$wt/node_modules" "$wt/.next"
-  DEHYDRATED=$((DEHYDRATED + 1))
-  return 1
+  if [ -n "$chat" ]; then
+    log "  KEEP (chat \"$chat\" works here), dropping node_modules and .next: $wt [$label]"
+    run rm -rf "$wt/node_modules" "$wt/.next"
+    DEHYDRATED=$((DEHYDRATED + 1))
+    return 1
+  fi
+  # Locked worktrees refuse `git worktree remove --force`. An "initializing" lock
+  # is left behind when `git worktree add` died mid-checkout; once idle and not
+  # busy, unlock it so removal succeeds instead of archiving it every 15 min.
+  if lock_reason=$(worktree_lock_reason "$wt"); then
+    if [ "$lock_reason" = "initializing" ]; then
+      log "  unlocking stale initializing worktree: $wt [$label]"
+      run git worktree unlock "$wt"
+    else
+      log "  KEEP (worktree locked: ${lock_reason:-locked}): $wt [$label]"
+      return 1
+    fi
+  fi
+  return 0
 }
 
 REMOVED=0
@@ -503,6 +529,7 @@ while IFS=$'\t' read -r wt br state pr_sha; do
   removal_gate "$wt" "$br" || { SKIPPED=$((SKIPPED + 1)); continue; }
 
   force=""
+  dest=""
   if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then
     if [ "$DRY_RUN" = "1" ]; then
       log "  DRY-RUN would archive uncommitted changes: $wt [$br]"
@@ -527,6 +554,7 @@ while IFS=$'\t' read -r wt br state pr_sha; do
       REMOVED=$((REMOVED + 1))
       git branch -D "$br" >/dev/null 2>&1 || log "  note: kept local branch $br"
     else
+      [ -n "$dest" ] && rm -rf "$dest"
       log "  WARN: git refused to remove $wt — left in place"
     fi
   fi
@@ -625,6 +653,7 @@ while IFS=$'\t' read -r wt br head state; do
   fi
 
   force=""
+  dest=""
   if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then
     if [ "$DRY_RUN" = "1" ]; then
       log "  DRY-RUN would archive uncommitted changes: $wt"
@@ -646,6 +675,7 @@ while IFS=$'\t' read -r wt br head state; do
   elif git worktree remove $force "$wt" >/dev/null 2>&1; then
     REMOVED=$((REMOVED + 1))
   else
+    [ -n "$dest" ] && rm -rf "$dest"
     log "  WARN: git refused to remove $wt — left in place"
   fi
 done < "$HEAD_STATE"
@@ -688,6 +718,7 @@ if [ "$MODE" = "idle" ]; then
     fi
 
     force=""
+    dest=""
     if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then
       if [ "$DRY_RUN" = "1" ]; then
         log "  DRY-RUN would archive uncommitted changes: $wt"
@@ -707,6 +738,7 @@ if [ "$MODE" = "idle" ]; then
     elif git worktree remove $force "$wt" >/dev/null 2>&1; then
       RETIRED=$((RETIRED + 1))
     else
+      [ -n "$dest" ] && rm -rf "$dest"
       log "  WARN: git refused to remove $wt — left in place"
     fi
   done <<< "$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}')"
