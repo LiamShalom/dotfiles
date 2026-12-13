@@ -940,6 +940,15 @@ test('a "none" scope (outside party with no company) passes replies with no acco
   assert.equal(autoSavable(['none']), null)
 })
 
+test('an "all" scope (shared support channel opened by Liam) allows any account, and only Liam saves it', () => {
+  const support = { ...leaked, accounts: { channel: ['all'], used: [J2, '5dVaH8c7gty7nhDoxczU'] } }
+  assert.deepEqual(accountProblems(support, 'C0CJHAFKX47', ['all'], true, null), [])
+  assert.deepEqual(replyPlan(support, 'C0CJHAFKX47', { saved: ['all'], foreign: null }, true), { text: support.reply, images: [] })
+  assert.equal(accountProblems(support, 'C0CJHAFKX47', null, true).length, 1, 'a run cannot claim "all" itself')
+  assert.equal(accountProblems(support, 'C0CJHAFKX47', [J2], true, NO_TWINS).length, 1, 'saved company scope still beats an "all" claim')
+  assert.equal(autoSavable(['all']), null)
+})
+
 test('a reply in a channel with no account named is refused', () => {
   assert.equal(accountProblems({ ...leaked, accounts: { channel: [], used: [] } }, 'C0NEW', null).length, 1)
   assert.equal(accountProblems({ ...leaked, accounts: undefined }, 'C0NEW', null).length, 1)

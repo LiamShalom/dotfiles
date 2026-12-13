@@ -1298,8 +1298,8 @@ export function foreignHits(text, foreign) {
   if (OTHER_ACCOUNT.test(norm)) hits.push('"other account" / "managed account" wording')
   return hits
 }
-// Scope values that are not company ids: "internal" (a team channel) and "none" (an outside party with no SideShift company).
-export const SPECIAL_SCOPES = ['internal', 'none']
+// Scope values that are not company ids: "internal" (a team channel), "none" (an outside party with no SideShift company), and "all" (a shared support channel Liam opened to any account).
+export const SPECIAL_SCOPES = ['internal', 'none', 'all']
 const listOf = (value) => (Array.isArray(value) ? value : []).filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim())
 // A run may save only one account as a new channel's scope. "internal" or several accounts are set
 // with `--accounts`, and "internal" never for a channel shared with another company.
@@ -1319,8 +1319,11 @@ export function accountProblems(out, channel, saved, shared = true, foreign = nu
   if (saved === undefined) return ['the channel scope file cannot be read, so the reply cannot be checked: tell Liam']
   // "none": the channel's outside party has no SideShift company (a solo talent manager). Its replies state no account data.
   if (saved?.includes('none')) return listOf(out?.accounts?.used).map((id) => `the reply states data from account ${id}, but this channel has no SideShift company: drop it`)
+  // "all": a shared support channel Liam opened to any account (`slack-eyes.mjs --accounts <channel> all`).
+  if (saved?.includes('all')) return []
   const scope = saved ?? listOf(out?.accounts?.channel)
   if (scope.includes('none')) return ['"none" is not a saved scope for this channel: Liam sets it with `slack-eyes.mjs --accounts <channel> none`']
+  if (scope.includes('all')) return ['"all" is not a saved scope for this channel: Liam sets it with `slack-eyes.mjs --accounts <channel> all`']
   if (saved && !saved.includes('internal') && !foreign) return ['this channel\'s scope has no lookup of same-named accounts, so the reply cannot be checked: tell Liam']
   const named = scope.includes('internal') ? [] : foreignHits(out.reply, foreign)
   if (named.length) return named.map((hit) => `the reply names ${hit}, which is not this channel's account`)
@@ -1339,6 +1342,7 @@ export const accountsNote = (channel) => {
   if (String(channel).startsWith('D')) return ''
   const { saved = null } = scopeFor(channel)
   if (saved?.includes('internal')) return '\n\nAccount scope: a SideShift team channel (no other company in it). Any account\'s data may be read and stated here; return `accounts.channel` ["internal"].'
+  if (saved?.includes('all')) return '\n\nAccount scope: this shared support channel is open to all SideShift accounts (saved scope "all"). Read and state whichever account the thread is about; return `accounts.channel` ["all"].'
   if (saved?.includes('none')) return '\n\nAccount scope: this channel\'s outside party has no SideShift company account (for example a solo talent manager). State only their own data (their user, the creators they manage), no company account\'s data; return `accounts.channel` ["none"] and `accounts.used` [].'
   return saved
     ? `\n\nAccount scope: this channel belongs to SideShift company account(s) ${saved.join(', ')}. Read and state only their data. Same-named accounts (another agency's, SideShift's managed one) are other customers: never post their campaigns, settings or creators here.`
@@ -2875,7 +2879,7 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
     : args.has('--posted') ? postedFromCli(...argv.slice(argv.indexOf('--posted') + 1, argv.indexOf('--posted') + 4))
     : args.has('--list') ? Promise.resolve(listJobs())
     : args.has('--file') ? downloadFile(argv[argv.indexOf('--file') + 1], argv[argv.indexOf('--file') + 2])
-    // `--accounts <channel> [id ...]`: print or set the channel's account scope (ids, or "internal").
+    // `--accounts <channel> [id ...]`: print or set the channel's account scope (ids, "internal", "none" or "all").
     : args.has('--accounts') ? (async () => {
       const rest = argv.slice(argv.indexOf('--accounts') + 1)
       // `--reporter`: a company that has a contract with this job's reporter is proven too. The reporter is the
@@ -2886,8 +2890,8 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
       if (byReporter) rest.splice(at, 1)
       const [channel, ...raw] = rest
       const ids = [...new Set(raw.flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean))]
-      if (!/^[CG][A-Z0-9]{6,}$/.test(channel ?? '')) throw new Error('usage: --accounts <channel id C…/G…> [companyId ... | internal | none]')
-      if (ids.some((id) => !/^(internal|none|[A-Za-z0-9_-]{8,64})$/.test(id))) throw new Error('an account id is letters, digits, _ or - (8 to 64), "internal" or "none"')
+      if (!/^[CG][A-Z0-9]{6,}$/.test(channel ?? '')) throw new Error('usage: --accounts <channel id C…/G…> [companyId ... | internal | none | all]')
+      if (ids.some((id) => !/^(internal|none|all|[A-Za-z0-9_-]{8,64})$/.test(id))) throw new Error('an account id is letters, digits, _ or - (8 to 64), "internal", "none" or "all"')
       for (const special of SPECIAL_SCOPES) if (ids.includes(special) && ids.length > 1) throw new Error(`"${special}" stands alone`)
       if (ids.includes('internal') && await extShared(channel)) throw new Error(`${channel} is shared with another company (or Slack did not say), so it cannot be "internal"`)
       // A first, single-account scope may be saved by anyone, and an agent may widen a saved scope at its own
@@ -2931,7 +2935,7 @@ if (process.argv[1]?.endsWith('slack-eyes.mjs')) {
         if (!unprovenWiden) log('accounts_widened', { channel, added, shared, reporter })
       }
       if (ids.length && (unprovenWiden || (!widens && (current.saved || current.error || !autoSavable(ids))))) {
-        const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
+        const refuse = () => new Error(`replacing or narrowing ${channel}'s scope, or "internal"/"none"/"all", is Liam's call: he runs this in his own terminal and confirms a dialog. Widening it (keep every saved id, add company ids) needs no one`)
         if (process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDECODE || !process.stdin.isTTY) throw refuse()
         // The values reach AppleScript as an argument, never as script source.
         const asked = spawnSync('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'display dialog (item 1 of argv) buttons {"Cancel", "Allow"} default button "Cancel" with title "slack-eyes account scope" with icon caution', '-e', 'end run', '--', `Change the Slack channel ${channel} account scope\n\nfrom: ${(scopeFor(channel).saved ?? ['(none)']).join(', ')}\nto: ${ids.join(', ')}\n\nAn automated process may have started this request. Allow only if you ran it yourself.`], { encoding: 'utf8', timeout: 120_000, env: { PATH: '/usr/bin:/bin', HOME } })

@@ -96,6 +96,8 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
         exit 2
       fi
       saved=$(jq -r --arg c "$channel" '.[$c].accounts // [] | join(",")' "$scope_file" 2>/dev/null || true)
+      # "all" (Liam's `slack-eyes.mjs --accounts <channel> all`): a shared support channel opened to any account.
+      if [ "$saved" != all ]; then
       if [ -z "${ACCOUNTS:-}" ]; then
         echo "slack-as-liam: name the SideShift company accounts whose data this text states: ACCOUNTS=<companyId,...> (ACCOUNTS=none if it states none).${saved:+ This channel belongs to: $saved.} Find a channel's account by team membership, never by brand name: same-named accounts are other customers." >&2
         exit 2
@@ -122,8 +124,8 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
       if [ "$ACCOUNTS" != none ] && [ "$saved" != internal ]; then
         if [ -z "$saved" ]; then
           one="${ACCOUNTS// /}"
-          if [ -z "$one" ] || [ "$one" = internal ] || [ "${one#*,}" != "$one" ] || ! [[ "$one" =~ ^[A-Za-z0-9_-]{8,}$ ]]; then
-            echo "slack-as-liam: this channel has no saved account scope. A post saves one company id (proven by team membership) as its scope; \"internal\" or several accounts are Liam's to set." >&2
+          if [ -z "$one" ] || [ "$one" = internal ] || [ "$one" = none ] || [ "$one" = all ] || [ "${one#*,}" != "$one" ] || ! [[ "$one" =~ ^[A-Za-z0-9_-]{8,}$ ]]; then
+            echo "slack-as-liam: this channel has no saved account scope. A post saves one company id (proven by team membership) as its scope; \"internal\", \"none\", \"all\" or several accounts are Liam's to set." >&2
             exit 2
           fi
           foreign=$(node "$HOME/.claude/bin/account-foreign-terms.mjs" "$one" 2>/dev/null || true)
@@ -175,6 +177,7 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
           echo "slack-as-liam: this text names another account with the same brand name (${hits#; }). This channel belongs to ${saved:-its own account}; drop the other account's campaigns, settings and creators." >&2
           exit 2
         fi
+      fi
       fi
     fi
   fi
