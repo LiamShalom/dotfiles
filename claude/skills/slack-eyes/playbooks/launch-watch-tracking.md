@@ -339,3 +339,15 @@ by summing `analytics_page_viewed` + `analytics_tab_selected` (`analytics/page.t
 switches): `Posts` grew +12% brands (1,601->1,792; direct entries +64%) and `Attribution` +79% brands (488->874; opens +96%) in Business,
 while `Payouts` below them got 9,116 picks and `Ads` in Manage got 4,588 (same as `Posts` 4,536). Viewport height (<750px vs >=900px) had
 no drop in Posts/Attribution share (2.05% vs 2.11%, 0.72% vs 0.81%).
+
+Link in bio QR codes day 3 (#14573, 12-13, "replays show stalled downloads; put QR on creator list or campaign page"): no defect and
+false-positive Vision replays. `QRCodeSVG` in `components/links/link-share-actions.tsx` renders synchronously with no loading state;
+live prod downloads on `Dev Testing Liam` (`00PEViipK1JGQ3Vhjnj9` / `f86SfH1Br1HMxeAjlOC2`) fired instantly and landed
+`bio_link_dialog_viewed` + `bio_link_qr_downloaded` (`side` brand/creator, `png`/`svg`) in `product_analytics.events`. All 20 sessions
+sent to PostHog Vision (`GET /api/projects/633691/vision/requests/?reference=2026-12-06-bio-link-qr-launch`) were passive `side=creator`
+contract-modal opens (18 `ineligible`, 2 `succeeded`); decompressing the `blob_v2` `cv: 2024-10` latin1-gzip rrweb snapshots for both
+sessions proved neither clicked any QR button — both clicked contract tabs and `makeCtaButton` (`Check posts` / `Checking...` spinner in
+`contract-detail-modal.tsx:1578`), which masked-text Vision misread as a stalled QR download. Low brand reach (6 of 139 bio-link brands
+visiting `/campaigns/:id`, while 1,263 brands visited `/analytics?tab=creators` where default All-campaigns has no `Link in bio` row item)
+is a discovery/UI placement call, not a bug. `3,752` non-bot `link_events` bio views is normal steady-state (~900–1,400/day since Nov 24);
+only 74 of 1,051 active bio-link companies have a connected store (2 bio-link orders in the last 30 days).
