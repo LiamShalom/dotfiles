@@ -58,9 +58,12 @@ export function isAgentMachine(row) {
 export const SHOWN_FILE = process.env.BOARD_PRIORITY_SHOWN || join(homedir(), '.cache', 'session-board', 'shown-devices.json')
 const NONE_SHOWN = { ios: [], android: [] }
 
-export function readShown(file = SHOWN_FILE) {
+// `alive`: whether the board that wrote the list still runs, so a board that crashed or was
+// force-quit does not leave its last device lifted until it starts again.
+export function readShown(file = SHOWN_FILE, alive = pidAlive) {
   try {
     const value = JSON.parse(readFileSync(file, 'utf8'))
+    if (!Number.isInteger(value?.pid) || value.pid <= 1 || !alive(value.pid)) return NONE_SHOWN
     const ios = Array.isArray(value?.ios) ? value.ios.filter((id) => /^[0-9A-F-]{36}$/i.test(id)).map((id) => id.toUpperCase()) : []
     const android = Array.isArray(value?.android) ? value.android.filter((d) => d && typeof d.serial === 'string').map((d) => ({ serial: d.serial, avd: typeof d.avd === 'string' ? d.avd : '' })) : []
     return { ios, android }
@@ -77,6 +80,15 @@ export function isShownMachine(row, shown = NONE_SHOWN) {
   const port = /(?:^| )-port (\d+)(?: |$)/.exec(row.args)?.[1]
   const avd = /(?:^| )-avd (\S+)/.exec(row.args)?.[1]
   return shown.android.some((d) => (port && d.serial === `emulator-${port}`) || (avd && d.avd === avd))
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
 }
 
 const onScreen = (row, chain, shown) => isShownMachine(row, shown) || chain.some((up) => isShownMachine(up, shown))
@@ -198,8 +210,10 @@ export function toDemote(rows, pinned = new Set(), shown = NONE_SHOWN) {
     if (isAgentMachine(row) || chain.some(isAgentMachine)) return true
     if (chain.some((up) => isSession(up) || isAgentService(up)) || isAgentService(row)) return false
     // Detached: every process above it is another heavy tool (the emulator above its qemu). Rows
-    // of other users and launchd itself are not listed, so a chain ends there.
-    return isHeavy(row) && chain.every(isHeavy)
+    // of other users and launchd itself are not listed, so a chain ends there. What such a tool
+    // starts goes with it (the emulator's netsimd under its qemu), so one lifted while it was on
+    // screen goes back too.
+    return [row, ...chain].some((tool, i) => isHeavy(tool) && chain.slice(i).every(isHeavy))
   })
 }
 
@@ -359,6 +373,38 @@ function clampedOrRunningDaemon(rows) {
   return rows.find((row) => isSession(row) && / daemon run( |$)/.test(row.args))
 }
 
+// The wait between passes: `every` ms, or until the board's list changes. A change seen during a
+// pass (after it read the list) is kept, so the next pass starts at once instead of after `every`.
+export function shownWaiter(every, settleMs = 100) {
+  let pending = false
+  let wake = null
+  return {
+    changed() {
+      pending = true
+      wake?.()
+    },
+    passStarts() {
+      pending = false
+    },
+    wait() {
+      return new Promise((resolve) => {
+        const timer = setTimeout(done, pending ? 0 : every)
+        // The board writes under another name, then renames: let it land.
+        wake = () => {
+          clearTimeout(timer)
+          wake = null
+          setTimeout(resolve, settleMs)
+        }
+        if (pending) wake()
+        function done() {
+          wake = null
+          resolve()
+        }
+      })
+    },
+  }
+}
+
 let clampFixedAt = 0
 
 // Processes already moved, by pid: the flag used and their arguments (to tell a reused pid apart).
@@ -422,26 +468,19 @@ if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {
     log('start')
     // A pass every 5 s, and one at once when Session Board puts another device on screen, so the
     // one you look at is lifted (and the one you left goes back to the band) without the wait.
-    let wake = null
+    const waiter = shownWaiter(EVERY_MS)
     try {
       mkdirSync(dirname(SHOWN_FILE), { recursive: true })
       watch(dirname(SHOWN_FILE), (_event, file) => {
-        if (file === basename(SHOWN_FILE)) wake?.()
+        if (file === basename(SHOWN_FILE)) waiter.changed()
       }).on('error', () => undefined)
     } catch (error) {
       log(`cannot watch ${SHOWN_FILE}: ${error.message}`)
     }
     for (;;) {
+      waiter.passStarts()
       await pass().catch((error) => log(`pass failed: ${error.message}`))
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, EVERY_MS)
-        wake = () => {
-          clearTimeout(timer)
-          wake = null
-          // The board writes under another name, then renames: let it land.
-          setTimeout(resolve, 100)
-        }
-      })
+      await waiter.wait()
     }
   }
 }

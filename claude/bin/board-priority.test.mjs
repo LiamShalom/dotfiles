@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { clampedDaemon, isShownMachine, readShown, toDemote, toNice, toPromote, unclampDaemon } from './board-priority.mjs'
+import { clampedDaemon, isShownMachine, readShown, shownWaiter, toDemote, toNice, toPromote, unclampDaemon } from './board-priority.mjs'
 
 const slotArgs = 'lockf -s -t 0 /tmp/agent-heavy-501/slot.2 /bin/sh -c : > "$1"; exec "$@" sh /tmp/agent-heavy-501/started.1 /tmp/agent-heavy-501/queued.1 npm run build:packages'
 const rows = [
@@ -180,6 +180,46 @@ test("the board's list reads tolerantly: a missing or broken file lifts nothing,
   assert.deepEqual(readShown(join(dir, 'missing.json')), { ios: [], android: [] })
   writeFileSync(join(dir, 'broken.json'), '{"ios": [')
   assert.deepEqual(readShown(join(dir, 'broken.json')), { ios: [], android: [] })
-  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ ios: ['d42e0636-ec8a-4572-b39c-4f6c47219d8d', '../x'], android: [{ serial: 'emulator-5602', avd: 'a' }, { avd: 'no serial' }] }))
+  const list = { ios: ['d42e0636-ec8a-4572-b39c-4f6c47219d8d', '../x'], android: [{ serial: 'emulator-5602', avd: 'a' }, { avd: 'no serial' }] }
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ pid: process.pid, ...list }))
   assert.deepEqual(readShown(join(dir, 'ok.json')), { ios: ['D42E0636-EC8A-4572-B39C-4F6C47219D8D'], android: [{ serial: 'emulator-5602', avd: 'a' }] })
+  // A board that crashed (its pid gone), or a list that names no board, lifts nothing.
+  assert.deepEqual(readShown(join(dir, 'ok.json'), () => false), { ios: [], android: [] })
+  writeFileSync(join(dir, 'nopid.json'), JSON.stringify(list))
+  assert.deepEqual(readShown(join(dir, 'nopid.json')), { ios: [], android: [] })
+})
+
+test("what a detached emulator starts goes back to the band with it once it leaves the screen", () => {
+  const emu = [
+    { pid: 300, ppid: 1, name: 'qemu-system-aarch64-headless', args: '/x/qemu-system-aarch64-headless -avd a -port 5602' },
+    { pid: 301, ppid: 300, name: 'netsimd', args: '/x/netsimd' },
+    // The same child under an emulator started from a session's shell stays with the session's nice.
+    { pid: 310, ppid: 20, name: 'qemu-system-aarch64-headless', args: '/x/qemu-system-aarch64-headless -avd b -port 5604' },
+    { pid: 311, ppid: 310, name: 'netsimd', args: '/x/netsimd' },
+    ...rows,
+  ]
+  assert.deepEqual(pids(toDemote(emu)), [300, 301])
+  assert.deepEqual(pids(toPromote(emu, new Set(), { ios: [], android: [{ serial: 'emulator-5602', avd: '' }] })), [13, 14, 15, 300, 301])
+})
+
+test('a change of the list during a pass starts the next pass at once, not after the 5 s wait', async () => {
+  const waiter = shownWaiter(5000, 10)
+  let started = Date.now()
+  // Seen while a pass runs (after it read the list).
+  waiter.passStarts()
+  waiter.changed()
+  await waiter.wait()
+  assert.ok(Date.now() - started < 500, `waited ${Date.now() - started} ms`)
+  // Seen while waiting.
+  waiter.passStarts()
+  started = Date.now()
+  setTimeout(() => waiter.changed(), 50)
+  await waiter.wait()
+  assert.ok(Date.now() - started < 500, `waited ${Date.now() - started} ms`)
+  // Nothing changed: the full wait.
+  const quiet = shownWaiter(300, 10)
+  quiet.passStarts()
+  started = Date.now()
+  await quiet.wait()
+  assert.ok(Date.now() - started >= 290, `waited ${Date.now() - started} ms`)
 })
