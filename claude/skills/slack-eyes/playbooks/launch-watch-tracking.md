@@ -99,6 +99,17 @@ the readout's fix was already live. On prod as the Don test brand (no app), Pay 
 What counts "App install" and the row "Add your iOS app to count installs from creator links. · Add app"
 (`[data-results-pay-setup=app-install]`) before Publish (`AppResultPrompt` in ad-performance-section.tsx; sources load once an
 install rule exists, `wantsResultsSources`). Check a readout's recommendation on prod before you build it. Clear the test draft after.
+Day 14 (12-14, "0 of 22 app-brand campaigns, 8 connected an app; let brands publish with install rule pending"): real 0 on non-test
+Postgres campaigns (`is_app_brand` in `campaign-wizard.tsx` checks `appOptions.length > 0`, not `companies.business_type = 'App'`, so
+21 of 22 campaigns came from app stores with `credentials_ciphertext IS NULL`; globally only 6 of 70 connected non-test `app` stores across
+3 companies had App Store Connect keys, 0 of 52 added since #12776 merged, and 0 SDK-proved; 63 of 70 `results_pay_rule_added` users only
+triggered the default UGC Commission only install rule). Two real bugs broke the 8 brands that connected an app from `results_pay`:
+(1) `BrandResultsQuery` (`ad-performance-section.tsx`) lacked `refetchOnWindowFocus: 'always'` on `storesQuery` and `resultsPaySourcesQuery`
+(global `app/providers.tsx` sets `refetchOnWindowFocus: false` and `staleTime: 3 min`), and never bound the newly added app onto unbound
+install rules, so returning to the wizard stayed stuck on `Add app` until restart; (2) `resultsPaySetupUrl` (`results-pay-origin.ts`),
+`StoreIntegrationsTab`, and `BrandCommercePanel` (`AddAppForm.onCreated`) opened the iOS SDK `tracking` tab instead of `installs`
+(`AppStoreInstallsPanel`). #16083 fixes both (plus `ResultsPayCountingStatus` and `CampaignWizard` `brandAppIds` cache sync). Dropping the
+publish gate reverses approved spec Decision 4 (`docs/features/2026-11-28-pay-per-install/spec.md`), so it stays Liam's product call.
 
 Ad permission tracker (#12587, day 3, 12-03: "0 brands saw an ending status"): the status logic was right; the brands never
 reached it. Checks: `ad_permission_events` kind `alerted` joined to `ad_identity_bindings` (per-post ends in
