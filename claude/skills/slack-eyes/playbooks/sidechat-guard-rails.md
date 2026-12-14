@@ -1,8 +1,8 @@
 # SideChat guard rails (Instagram restrictions, unwanted DMs)
 
 Use when: a creator's Instagram account got restricted ("You can't interact with certain accounts", "We added a
-restriction to your account") after SideChat DMs, a commenter replied angrily to a SideChat DM, or a teammate asks
-for "guard rails" so SideChat stops messaging people who did not ask.
+restriction to your account") after SideChat DMs, a commenter replied angrily to a SideChat DM, a SideChat button tap
+does not send the link, or a teammate asks for "guard rails" so SideChat stops messaging people who did not ask.
 
 ## Facts (checked 2026-11-25, #12242)
 
@@ -134,3 +134,11 @@ for "guard rails" so SideChat stops messaging people who did not ask.
 - "The post has not been read yet" from Post has hashtag on a SideChat run = no `posts` row for the keys `storedPostKeys` makes (the Graph media id, plus the shortcode from insight captures on the poller path). Since #15193 it is a transient Unknown: the If is held and checked again 3 times, 10 min apart, before Couldn't decide.
 - Since #15247 (2026-12-09): two 2534025 answers in a row on one campaign hold that account's opening DMs there for 30 min (rate-limit hold `refusing:<platform>:<account>:<campaign>`); held runs show `reason_code='account_refusing'` in `workflow_engine_run_summaries` and wait, never drop, until Meta's 7-day window. Back-to-back 2534025 pairs are a real signal: 322 pairs in 38,631 answers on mostly-sent consents in 7 days, chance gives ~14. Refused DMs log `comment_dm_meta_refused` with Meta's message, but Vercel kept only 10 info lines of the webhook request that refused one, so that line may not be findable there.
 - One account refused 100% (2534025) with a reporter's "it didn't trigger": first match the reporter's test comment with a Graph read of the post's comments (their stated time can be off by an hour or more); it may have arrived and be waiting on `account_refusing`. Then prove it account-side with the creator's own token (Liam OK'd this for such cases, 12-11): decrypt with `CREATOR_SOCIAL_OAUTH_TOKEN_ENCRYPTION_KEY` from Secret Manager (`gcloud secrets versions access latest`), token row from `creator_social_oauth_grant_tokens` (pattern: `scripts/test-instagram-audience-insights.ts`, PG via the ADC recipe). `GET /me`, `/{id}/subscribed_apps`, `/me/conversations` all fine while a hand-sent private reply on a fresh comment still answers 2534025 = Meta refuses the account itself; ask the creator to check Instagram's Account status. Never print the token.
+
+## Button tap on the opening DM never sends the link (2026-12-14, #16134)
+
+- Screenshot shows the opening DM's button tapped one or more days after it was sent ("Send me the link" repeated, creator writes "Press the button", no reply).
+- Before #16134: `sc_wait_main` (`Wait for reply`) closed after 23 h (`No reply before the wait ended`), marking its timer `done`. `resumeSideChatReplies` (`lib/api/instagram-comment-dm/workflow-start.usecase.ts`) checked `pendingTimers` only, so any button tap after 23 h was dropped as `sidechat_tap_unanswered { reason: 'no_open_wait' }` even though tapping a postback button opens a fresh 24 h Meta window and `events.data.ts` keeps messages for 7 days (`COMMENT_DM_CONVERSATION_WINDOW_MS`).
+- Since #16134: when a workflow tap (`cdm:<deliveryId>:<nodeId>`) finds no open wait (or arrives past `expiresAtMs`), `resumeSideChatReplies` reads `claimedOrDoneTimers` and, within 7 days of delivery creation for an unanswered wait on an active workflow and non-opted-out recipient, calls `resumeEndedReplyWait` (`lib/workflows/engine/engine.ts`). A create-only claim timer `<deliveryId>:<waitNodeId>:late:reply` ensures the Replied path sends once; logs `sidechat_late_tap_answered` (ids only), and duplicate/expected drops log at info (`late_tap_taken`, `wait_answered`, `opted_out`, `outside_store_window`).
+- Note on `onFalse` follow-up DMs: a brand workflow with an unprompted `Send DM` on `sc_wait_main.onFalse` fails with `no_new_reply` (Meta forbids unprompted DMs outside an active 24 h reply window) and does not block a later button tap from taking `onTrue`.
+- Check prod logs: `vercel logs --cwd /tmp --project sideshift-web --environment production --query "sidechat_tap_unanswered" --since 6h` or `"sidechat_late_tap_answered"`. Check run timers: `workflow_engine_timers` for `id LIKE '<deliveryId>:%'` and `workflow_engine_runs` for `run_id`.
