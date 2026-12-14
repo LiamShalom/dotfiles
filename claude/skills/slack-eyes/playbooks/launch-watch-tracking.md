@@ -234,6 +234,15 @@ verified only `youtube.readonly` and `youtube.upload` for `sideshift-youtube-oau
 api-oauth-dev-verification-reply). Without that, every creator's YouTube connect would ask for an unverified scope.
 "Dev Testing Liam" reads `isTestAccount` true in Firestore, though the PG `is_test` is false, so it cannot serve as a
 non-test control for a gate.
+Day 3 (12-14, "3 of 52 offered X, widen the sideChatX flag"): no defect and false premise. `sideChatX` is already on for every
+brand with SideChat since #15662 (`app/api/feature-flags/route.ts:78`; PG `features`: `campaign_comment_dm` and `workflows_beta`
+both `default_enabled=true`, 0 deny rows), `X_ACTIVITY_WEBHOOK_ID` is set in Vercel prod, and `instagram-comment-dm` is current
+(`1482a2fc11`, 12-12). `CommentDmSettings` (`components/campaigns/wizard/comment-dm-settings.tsx:229-230`) only lists X when the
+campaign's Requirements (`campaignPlatforms`) include `twitter`: 0 of 21 saved campaigns in `sidechat_platform_offered`, 0 of 24
+new campaigns from those 52 companies, and only 2 of 161 global non-test campaigns created in the 3-day window included `twitter`;
+the 3 companies offered X were `campaign_id=null` drafts with 0 campaigns in PG, and 0 of 70 active X-campaign companies opened
+SideChat setup. Also note: 116 of 174 `workflow_sidechat_saved` events had `workflow_id=null` (ordinary campaign saves with
+SideChat off).
 
 ## "Tracking broken": DB writes with no success event
 
