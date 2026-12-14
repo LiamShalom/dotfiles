@@ -33,6 +33,8 @@ const CALL_TIMEOUT_MS = 10_000
 // Younger processes are left alone: most agent commands end within seconds, and changing each one
 // would start a process for nothing. Long work is caught on the next pass.
 const MIN_AGE_S = 5
+// taskpolicy calls run this many at a time.
+const PARALLEL = 8
 const LOG = join(homedir(), '.claude', 'logs', 'board-priority.log')
 const LOG_MAX = 1024 * 1024
 
@@ -424,18 +426,23 @@ async function pass() {
   const changed = []
   const promoted = []
   const niced = []
-  const plan = [
-    ...toDemote(rows, pinned, shown).map((row) => [row, '-b', changed]),
-    ...toNice(rows, pinned, shown).map((row) => [row, 'nice', niced]),
-    ...toPromote(rows, pinned, shown).map((row) => [row, '-B', promoted]),
-  ]
   const ancestors = ancestorsIn(rows)
   const shownTree = new Set(rows.filter((row) => onScreen(row, ancestors(row), shown)).map((row) => row.pid))
-  for (const [row, flag, list] of plan) {
+  const lifts = (row) => shownTree.has(row.pid)
+  // The device you just put on screen first: a pass after a simulator boots demotes ~100 of its
+  // processes, and the lift used to wait behind them (12-14: seconds on a loaded Mac).
+  const plan = [
+    ...toPromote(rows, pinned, shown).filter(lifts).map((row) => [row, '-B', promoted]),
+    ...toDemote(rows, pinned, shown).map((row) => [row, '-b', changed]),
+    ...toNice(rows, pinned, shown).map((row) => [row, 'nice', niced]),
+    ...toPromote(rows, pinned, shown).filter((row) => !lifts(row)).map((row) => [row, '-B', promoted]),
+  ].filter(([row, flag]) => {
     // The device you just put on screen changes at once, however young its processes are.
-    if (row.ageS < MIN_AGE_S && !(flag === '-B' && shownTree.has(row.pid))) continue
+    if (row.ageS < MIN_AGE_S && !(flag === '-B' && lifts(row))) return false
     // Keyed with the flag: a job demoted before it took a heavy slot must still be promoted.
-    if (moved.get(row.pid) === `${flag} ${row.args}`) continue
+    return moved.get(row.pid) !== `${flag} ${row.args}`
+  })
+  const apply = async ([row, flag, list]) => {
     // Another user's process (the list holds every user's) is refused with "not permitted": it is
     // remembered, so it is not tried every pass. Any other failure (a timeout on a loaded Mac, a
     // process that ended) is tried again next pass.
@@ -447,9 +454,10 @@ async function pass() {
             (error) => (/not permitted/i.test(String(error?.stderr ?? '')) ? 'refused' : 'failed'),
           )
     if (result !== 'failed') moved.set(row.pid, `${flag} ${row.args}`)
-    if (result !== 'ok') continue
-    list.push(row.name)
+    if (result === 'ok') list.push(row.name)
   }
+  // A few at a time, in plan order: one after another, ~100 calls took seconds on a loaded Mac.
+  for (let i = 0; i < plan.length; i += PARALLEL) await Promise.all(plan.slice(i, i + PARALLEL).map(apply))
   const summary = (names) => {
     const counts = new Map()
     for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
@@ -471,8 +479,10 @@ if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {
     const waiter = shownWaiter(EVERY_MS)
     try {
       mkdirSync(dirname(SHOWN_FILE), { recursive: true })
+      // Any change in the folder: the board writes <file>.<pid>.tmp and renames it, and macOS may
+      // report that rename under the temporary name only.
       watch(dirname(SHOWN_FILE), (_event, file) => {
-        if (file === basename(SHOWN_FILE)) waiter.changed()
+        if (!file || String(file).startsWith(basename(SHOWN_FILE))) waiter.changed()
       }).on('error', () => undefined)
     } catch (error) {
       log(`cannot watch ${SHOWN_FILE}: ${error.message}`)
