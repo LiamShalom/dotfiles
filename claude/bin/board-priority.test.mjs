@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clampedDaemon, toDemote, toNice, toPromote, unclampDaemon } from './board-priority.mjs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { clampedDaemon, isShownMachine, readShown, toDemote, toNice, toPromote, unclampDaemon } from './board-priority.mjs'
 
 const slotArgs = 'lockf -s -t 0 /tmp/agent-heavy-501/slot.2 /bin/sh -c : > "$1"; exec "$@" sh /tmp/agent-heavy-501/started.1 /tmp/agent-heavy-501/queued.1 npm run build:packages'
 const rows = [
@@ -145,4 +148,38 @@ test('a heavy-queue waiter and a package runner starting tests are never niced, 
   ]
   assert.deepEqual(pids(toNice(waiting)), [140, 150, 160])
   assert.deepEqual(pids(toDemote(waiting)), [])
+})
+
+test("the device on screen in Session Board's pane runs at normal priority with everything under it; the others stay in the band", () => {
+  const SHOWN = 'D42E0636-EC8A-4572-B39C-4F6C47219D8D'
+  const OTHER = 'D68C18A1-1AF1-49B3-8009-FFBB4898655D'
+  const devices = [
+    ...rows,
+    { pid: 200, ppid: 1, name: 'launchd_sim', args: `/Library/Developer/CoreSimulator/launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/${SHOWN}/data/var/run/launchd_bootstrap.plist` },
+    { pid: 201, ppid: 200, name: 'SpringBoard', args: 'SpringBoard' },
+    { pid: 202, ppid: 200, name: 'SideShift', args: '/x/SideShift.app/SideShift' },
+    { pid: 210, ppid: 1, name: 'launchd_sim', args: `/Library/Developer/CoreSimulator/launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/${OTHER}/data/var/run/launchd_bootstrap.plist` },
+    { pid: 211, ppid: 210, name: 'SpringBoard', args: 'SpringBoard' },
+    { pid: 220, ppid: 1, name: 'qemu-system-aarch64-headless', args: '/x/qemu-system-aarch64-headless -avd session-board-test -port 5602 -no-window' },
+    { pid: 230, ppid: 1, name: 'qemu-system-aarch64-headless', args: '/x/qemu-system-aarch64-headless -avd Pixel_9 -no-window' },
+    { pid: 240, ppid: 1, name: 'qemu-system-aarch64-headless', args: '/x/qemu-system-aarch64-headless -avd other -port 5604' },
+  ]
+  // Nothing on screen: every device is in the band.
+  assert.deepEqual(pids(toDemote(devices)), [200, 201, 202, 210, 211, 220, 230, 240])
+  // An iOS simulator and an emulator on screen (an emulator by its port, one started without -port by its AVD).
+  const shown = { ios: [SHOWN], android: [{ serial: 'emulator-5602', avd: 'session-board-test' }, { serial: 'emulator-5554', avd: 'Pixel_9' }] }
+  assert.deepEqual(pids(toPromote(devices, new Set(), shown)), [13, 14, 15, 200, 201, 202, 220, 230])
+  assert.deepEqual(pids(toDemote(devices, new Set(), shown)), [210, 211, 240])
+  assert.deepEqual(pids(toNice(devices, new Set(), shown)), [11, 20])
+  // A port must match whole: emulator-56 is not -port 5602.
+  assert.equal(isShownMachine(devices.find((r) => r.pid === 220), { ios: [], android: [{ serial: 'emulator-56', avd: '' }] }), false)
+})
+
+test("the board's list reads tolerantly: a missing or broken file lifts nothing, and IDs compare in any case", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bp-shown-'))
+  assert.deepEqual(readShown(join(dir, 'missing.json')), { ios: [], android: [] })
+  writeFileSync(join(dir, 'broken.json'), '{"ios": [')
+  assert.deepEqual(readShown(join(dir, 'broken.json')), { ios: [], android: [] })
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ ios: ['d42e0636-ec8a-4572-b39c-4f6c47219d8d', '../x'], android: [{ serial: 'emulator-5602', avd: 'a' }, { avd: 'no serial' }] }))
+  assert.deepEqual(readShown(join(dir, 'ok.json')), { ios: ['D42E0636-EC8A-4572-B39C-4F6C47219D8D'], android: [{ serial: 'emulator-5602', avd: 'a' }] })
 })

@@ -20,9 +20,9 @@
 // Usage:  board-priority.mjs           run forever
 //         board-priority.mjs --once    one pass, print what it changed
 import { execFile, spawn } from 'node:child_process'
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, watch } from 'node:fs'
 import { getPriority, homedir, setPriority } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { pinnedSessionPids } from './pinned-sessions.mjs'
 import { listProcesses } from './proc-list.mjs'
@@ -48,6 +48,38 @@ export function isSession(row) {
 export function isAgentMachine(row) {
   return row.name === 'launchd_sim' || row.name === 'limactl' || row.name === 'com.apple.Virtualization.VirtualMachine'
 }
+
+// The simulator or emulator on screen in Session Board's pane (the board writes this file as you
+// switch). It runs at normal priority, with everything under it, while you look at it; the rest stay
+// in the band. In the band on a loaded Mac (12-14, load ~235) a simulator in the pane answered a
+// swipe after a median 7,036 ms and lost 4 swipes in 10 (60 ms at normal priority), and an emulator
+// stayed half-booted for 25 min and could not report its screen size (booted 15 s after a lift; a
+// swipe then took 92 ms).
+export const SHOWN_FILE = process.env.BOARD_PRIORITY_SHOWN || join(homedir(), '.cache', 'session-board', 'shown-devices.json')
+const NONE_SHOWN = { ios: [], android: [] }
+
+export function readShown(file = SHOWN_FILE) {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'))
+    const ios = Array.isArray(value?.ios) ? value.ios.filter((id) => /^[0-9A-F-]{36}$/i.test(id)).map((id) => id.toUpperCase()) : []
+    const android = Array.isArray(value?.android) ? value.android.filter((d) => d && typeof d.serial === 'string').map((d) => ({ serial: d.serial, avd: typeof d.avd === 'string' ? d.avd : '' })) : []
+    return { ios, android }
+  } catch {
+    return NONE_SHOWN
+  }
+}
+
+// A simulator's launchd_sim names its device folder (…/Devices/<UDID>/…); an emulator's qemu has
+// its console port (emulator-5554 is -port 5554) and its AVD in its arguments.
+export function isShownMachine(row, shown = NONE_SHOWN) {
+  if (row.name === 'launchd_sim') return shown.ios.some((udid) => row.args.toUpperCase().includes(udid))
+  if (!/^qemu-system-/.test(row.name)) return false
+  const port = /(?:^| )-port (\d+)(?: |$)/.exec(row.args)?.[1]
+  const avd = /(?:^| )-avd (\S+)/.exec(row.args)?.[1]
+  return shown.android.some((d) => (port && d.serial === `emulator-${port}`) || (avd && d.avd === avd))
+}
+
+const onScreen = (row, chain, shown) => isShownMachine(row, shown) || chain.some((up) => isShownMachine(up, shown))
 
 // Services an agent's tool calls wait on (headless agent Chrome, MCP bridges): lowered like session work.
 export function isAgentService(row) {
@@ -145,23 +177,24 @@ function inSlot(row, chain) {
   return isSlotHolder(row) || chain.some(isSlotHolder) || isRemoteJob(row) || chain.some(isRemoteJob) || isTestRun(row) || chain.some(isTestRun)
 }
 
-// Which processes to move back to normal priority. `pinned`: pids of pinned sessions.
-export function toPromote(rows, pinned = new Set()) {
+// Which processes to move back to normal priority. `pinned`: pids of pinned sessions; `shown`: the
+// device in Session Board's pane (readShown).
+export function toPromote(rows, pinned = new Set(), shown = NONE_SHOWN) {
   const ancestors = ancestorsIn(rows)
   return rows.filter((row) => {
     if (isAssetCompiler(row) || isWorktreeCheckout(row)) return true
     const chain = ancestors(row)
-    return inSlot(row, chain) || inPinned(chain, pinned)
+    return inSlot(row, chain) || inPinned(chain, pinned) || onScreen(row, chain, shown)
   })
 }
 
 // Which processes to move to the background: rows of { pid, ppid, name, args }.
-export function toDemote(rows, pinned = new Set()) {
+export function toDemote(rows, pinned = new Set(), shown = NONE_SHOWN) {
   const ancestors = ancestorsIn(rows)
   return rows.filter((row) => {
     if (isSession(row) || isAssetCompiler(row) || isWorktreeCheckout(row)) return false
     const chain = ancestors(row)
-    if (inSlot(row, chain) || inPinned(chain, pinned)) return false
+    if (inSlot(row, chain) || inPinned(chain, pinned) || onScreen(row, chain, shown)) return false
     if (isAgentMachine(row) || chain.some(isAgentMachine)) return true
     if (chain.some((up) => isSession(up) || isAgentService(up)) || isAgentService(row)) return false
     // Detached: every process above it is another heavy tool (the emulator above its qemu). Rows
@@ -181,12 +214,12 @@ export function startsExemptWork(row) {
 // Which processes get the lower CPU priority (SESSION_NICE): every other process a session starts,
 // and the agent services. Work of a session pinned later keeps the nice it already has; its new
 // commands start at normal priority.
-export function toNice(rows, pinned = new Set()) {
+export function toNice(rows, pinned = new Set(), shown = NONE_SHOWN) {
   const ancestors = ancestorsIn(rows)
   return rows.filter((row) => {
     if (isSession(row) || isAssetCompiler(row) || isWorktreeCheckout(row)) return false
     const chain = ancestors(row)
-    if (inSlot(row, chain) || inPinned(chain, pinned)) return false
+    if (inSlot(row, chain) || inPinned(chain, pinned) || onScreen(row, chain, shown)) return false
     if (startsExemptWork(row) || chain.some(startsExemptWork)) return false
     if (isAgentMachine(row) || chain.some(isAgentMachine)) return false
     return isAgentService(row) || chain.some((up) => isSession(up) || isAgentService(up))
@@ -334,6 +367,7 @@ const moved = new Map()
 async function pass() {
   const rows = await withDaemonPri(await processes())
   const pinned = pinnedSessionPids()
+  const shown = readShown()
   const clamped = clampedDaemon(rows)
   if (clamped && Date.now() - clampFixedAt > 600_000) {
     clampFixedAt = Date.now()
@@ -345,12 +379,15 @@ async function pass() {
   const promoted = []
   const niced = []
   const plan = [
-    ...toDemote(rows, pinned).map((row) => [row, '-b', changed]),
-    ...toNice(rows, pinned).map((row) => [row, 'nice', niced]),
-    ...toPromote(rows, pinned).map((row) => [row, '-B', promoted]),
+    ...toDemote(rows, pinned, shown).map((row) => [row, '-b', changed]),
+    ...toNice(rows, pinned, shown).map((row) => [row, 'nice', niced]),
+    ...toPromote(rows, pinned, shown).map((row) => [row, '-B', promoted]),
   ]
+  const ancestors = ancestorsIn(rows)
+  const shownTree = new Set(rows.filter((row) => onScreen(row, ancestors(row), shown)).map((row) => row.pid))
   for (const [row, flag, list] of plan) {
-    if (row.ageS < MIN_AGE_S) continue
+    // The device you just put on screen changes at once, however young its processes are.
+    if (row.ageS < MIN_AGE_S && !(flag === '-B' && shownTree.has(row.pid))) continue
     // Keyed with the flag: a job demoted before it took a heavy slot must still be promoted.
     if (moved.get(row.pid) === `${flag} ${row.args}`) continue
     // Another user's process (the list holds every user's) is refused with "not permitted": it is
@@ -383,9 +420,28 @@ if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {
     console.log((await pass()).join('\n') || 'nothing to change')
   } else {
     log('start')
+    // A pass every 5 s, and one at once when Session Board puts another device on screen, so the
+    // one you look at is lifted (and the one you left goes back to the band) without the wait.
+    let wake = null
+    try {
+      mkdirSync(dirname(SHOWN_FILE), { recursive: true })
+      watch(dirname(SHOWN_FILE), (_event, file) => {
+        if (file === basename(SHOWN_FILE)) wake?.()
+      }).on('error', () => undefined)
+    } catch (error) {
+      log(`cannot watch ${SHOWN_FILE}: ${error.message}`)
+    }
     for (;;) {
       await pass().catch((error) => log(`pass failed: ${error.message}`))
-      await new Promise((resolve) => setTimeout(resolve, EVERY_MS))
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, EVERY_MS)
+        wake = () => {
+          clearTimeout(timer)
+          wake = null
+          // The board writes under another name, then renames: let it land.
+          setTimeout(resolve, 100)
+        }
+      })
     }
   }
 }
