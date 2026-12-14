@@ -232,6 +232,13 @@ stop, so I can approve it at a glance. Pick the surface by size:
   rebuilt page. Open the Vercel preview itself, signed in as the party who sees it
   (`agent-signin.mjs`), on the changed screen, so I click through the real thing.
 
+**Show me a feature on an account that has data for it.** An empty test account shows me an
+empty state, not the feature. Before you open anything, query production for an account where
+the feature has real rows (a brand that uses it, my own company), and open that one. If no
+account has data yet (an unshipped feature), make real-shaped rows first: seed the test brand
+through the feature's own writers, or run its backfill for one company. Say which account you
+opened and why it has data. Only show an empty state when the empty state is what changed.
+
 Open either one in Session Board's browser pane: `node ~/session-board/scripts/board-browser.mjs
 <file.html | preview-url> "<what changed, what to look at>"`. Your own verification still runs
 on the real preview. For an iOS change, use the simulator in the pane while we iterate and my
