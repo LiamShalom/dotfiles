@@ -178,3 +178,11 @@ cron renders and DMs; check the job's `status='done'` and `notified_at`.
 - Pay never used it: `requirements.maxPosts` caps paid uploads per cycle (`cycle-calculator.ts`, $0 lines past the cap);
   `postFrequency` only feeds pro rata and the cycle's met/partial status. A monthly schedule (`paymentSchedule: -1`)
   makes the cap per calendar month.
+- Post-based campaigns (`paymentStructure.paymentBasis === 'posts'`, `postsByPlatform: {}`) used to keep an older
+  `requirements.postFrequency` after `expectedPostsForCycle` changed, causing Section 3 (cycle) and Section 4.1
+  ("Posting cadence") / sign screen / job listing / wizard Requirements to disagree. Since PR #16111 (`shownPostTarget`
+  in `lib/payments/content-terms.ts`), all display, contract, and wizard readers prefer `postsByPlatform` total then
+  `expectedPostsForCycle` ahead of `requirements.postFrequency` (while `buildEditUpdatePayload` keeps the stored
+  `postFrequency` on untouched edits so brief-only saves do not emit a phantom diff). Note: editing `postsByPlatform` or
+  `postFrequency` on Requirements is a `terms` change (`lib/campaign-change-summary.ts`), so saving it regenerates and
+  flags every executed active AND signed-pending contract (`isContractExecuted` in `regenerate.usecase.ts`) for re-sign.
