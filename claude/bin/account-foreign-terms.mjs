@@ -14,20 +14,42 @@ export const normalize = (text) => String(text ?? '').toLowerCase().replace(/[^a
 // Short or generic names would match ordinary words.
 const MIN_TERM = 8
 
-function serviceAccount() {
+function envValue(env, key) {
+  const line = env.split('\n').find((l) => l.startsWith(`${key}=`))
+  if (!line) return ''
+  let value = line.slice(key.length + 1).trim()
+  while (value.length >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith('"') && value.endsWith('"') && !value.startsWith('"{')))) {
+    value = value.slice(1, -1)
+  }
+  return value
+}
+
+function appOptions(admin) {
   const env = readFileSync(join(HOME, '.config/sideshift/env.local'), 'utf8')
-  const line = env.split('\n').find((l) => l.startsWith('GOOGLE_SERVICE_ACCOUNT_JSON='))
-  if (!line) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON missing from ~/.config/sideshift/env.local')
-  let value = line.slice('GOOGLE_SERVICE_ACCOUNT_JSON='.length).trim()
-  if ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith('"') && value.endsWith('"') && !value.startsWith('"{'))) value = value.slice(1, -1)
-  return JSON.parse(value)
+  const projectId = envValue(env, 'GOOGLE_PROJECT_ID') || 'sideshift-d84ee'
+  const useAdc = ['1', 'true'].includes(envValue(env, 'FIREBASE_ADMIN_USE_ADC').toLowerCase())
+  if (!useAdc) {
+    const rawJson = envValue(env, 'GOOGLE_SERVICE_ACCOUNT_JSON')
+    if (rawJson) {
+      try {
+        const sa = JSON.parse(rawJson)
+        return { credential: admin.credential.cert(sa), projectId: sa.project_id || projectId }
+      } catch {}
+    }
+  }
+  delete process.env.GOOGLE_APPLICATION_CREDENTIALS
+  return { credential: admin.credential.applicationDefault(), projectId }
+}
+
+function openFirestore(name) {
+  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
+  const admin = require('firebase-admin')
+  const app = admin.apps.find((a) => a?.name === name) ?? admin.initializeApp(appOptions(admin), name)
+  return { app, db: app.firestore() }
 }
 
 export async function foreignTerms(companyId) {
-  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
-  const admin = require('firebase-admin')
-  const app = admin.apps.find((a) => a?.name === 'foreign-terms') ?? admin.initializeApp({ credential: admin.credential.cert(serviceAccount()) }, 'foreign-terms')
-  const db = app.firestore()
+  const { app, db } = openFirestore('foreign-terms')
   const own = await db.doc(`users/${companyId}`).get()
   const name = own.get('name')
   if (!own.exists) throw new Error(`users/${companyId} does not exist`)
@@ -84,10 +106,7 @@ export async function foreignTerms(companyId) {
 // Team-member emails each company shares with the saved scope's companies, SideShift staff left out (they sit on
 // many teams). A channel scope may be widened without Liam only to companies that share a member.
 export async function sharedMembers(saved, added) {
-  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
-  const admin = require('firebase-admin')
-  const app = admin.apps.find((a) => a?.name === 'shared-members') ?? admin.initializeApp({ credential: admin.credential.cert(serviceAccount()) }, 'shared-members')
-  const db = app.firestore()
+  const { app, db } = openFirestore('shared-members')
   const emailsOf = async (id) => new Set((await db.collection(`users/${id}/members`).select('email').get()).docs
     .map((d) => String(d.get('email') ?? '').trim().toLowerCase()).filter((e) => e.includes('@') && !e.endsWith('@sideshift.app')))
   const known = new Set()
@@ -103,10 +122,7 @@ export async function sharedMembers(saved, added) {
 // author of a message in the channel, never taken from an agent: in a creators' channel the reporter is a creator,
 // never on a brand's team, so a brand they have a contract with is theirs to ask about.
 export async function creatorContracts(email, added) {
-  const require = createRequire(join(HOME, 'sideshift-monorepo/package.json'))
-  const admin = require('firebase-admin')
-  const app = admin.apps.find((a) => a?.name === 'creator-contracts') ?? admin.initializeApp({ credential: admin.credential.cert(serviceAccount()) }, 'creator-contracts')
-  const db = app.firestore()
+  const { app, db } = openFirestore('creator-contracts')
   const wanted = String(email ?? '').trim()
   const users = new Set()
   if (wanted.includes('@')) for (const e of new Set([wanted, wanted.toLowerCase()])) for (const d of (await db.collection('users').where('email', '==', e).select().get()).docs) users.add(d.id)
