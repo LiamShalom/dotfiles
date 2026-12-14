@@ -20,6 +20,13 @@ rsync -a \
 	--exclude '.workspace/' \
 	--exclude '/skills/synced/' \
 	--exclude '/skills/agent-login/' \
+	--exclude '/skills/slack-eyes/' \
+	--exclude '/csm-eyes/' --exclude '/handoffs/' \
+	--exclude '/bin/slack-eyes*' \
+	--exclude '/bin/csm-eyes.mjs' \
+	--exclude '/bin/mail-watch.mjs' \
+	--exclude '/bin/studio-watch.mjs' \
+	--exclude '/bin/agy-run.mjs' \
 	--exclude '/bin/slack-as-liam' \
 	--exclude '/bin/agent-mail.mjs' \
 	--exclude '/bin/agent-sms*.mjs' \
@@ -71,11 +78,11 @@ sed -i '' \
 	"$OUT/claude/hooks/test-before-reply.sh"
 
 mkdir -p "$OUT/launchd"
+# Only the jobs the README lists; the rest (Slack, mail, Mac Studio, Android port) are Liam's.
 for f in "$SRC"/launchd/*.plist; do
 	case "$(basename "$f")" in
-	com.sideshift.android-port.nightly.plist | com.sideshift.learning.weekly.plist) continue ;;
+	com.sideshift.agent-reaper.plist | com.sideshift.maintenance.*.plist | com.sideshift.mcp-cloudsql.plist | com.sideshift.mcp-firestore.plist) cp "$f" "$OUT/launchd/" ;;
 	esac
-	cp "$f" "$OUT/launchd/"
 done
 
 mkdir -p "$OUT/migrate" "$OUT/claude/learning"
@@ -117,6 +124,7 @@ jq '
 	    .hasCompletedOnboarding, .oauthAccount, .userID, .apiKeyHelper,
 	    .modelPicker, .disabledMcpjsonServers)
 	| .env.BRAINSTORM_OPEN_CMD = "__HOME__/.claude/bin/open-in-pane.sh"
+	| (.. | strings) |= gsub("/Users/liamshalom/"; "__HOME__/")
 	| .hooks.PreToolUse |= map(select(any(.hooks[]; .command | test("slack-send-gate")) | not))
 ' "$LIVE_SETTINGS" >"$OUT/claude/settings.json"
 
