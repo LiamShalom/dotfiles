@@ -307,6 +307,12 @@ Never fill the gap with a guess in the reply.
   was `profile`, and the creator's grant Pages (`creator_social_oauth_accounts.username`, readable only through
   the read replica, not the dashboard `postgres_query`) were other Pages. Count `contract_posts` join `posts`
   for platform facebook: posts tracked = nothing to do. Reply: it tracks, nothing to connect on a profile.
+- **"I connected FB 3 times and Connect stays stuck" on a Page saved by Graph Page ID** (sideshift-support: fb connect stuck, 12-14):
+  check `contract_social_profiles.handle` / `facebook_id` against BOTH `creator_social_oauth_accounts.username` (public ID)
+  and `provider_subject_id` (Graph Page ID). Before PR #16075 (merged 12-14), `planCampaignAccountBinding` and
+  `identityRefreshData.listUnlinkedHandleAccounts` matched only `handle === username`, leaving 204 live contracts
+  unbound (`oauth_grant_id` null) and `accountOwesSignIn() === true`; Android Chrome duplicate OAuth callbacks also
+  cleared `get-ready-host` sessionStorage before refresh. Now fixed in PR #16075 and all 204 contracts bound.
 - **Never add an Instagram handle for a creator by typing it** when the campaign needs an Instagram sign-in
   (`signInRequiredPlatforms` in `lib/campaign-join/sign-in-platforms.ts`: verified accounts, IG ad
   authorization, or SideChat with `settings.commentToDm.platforms` incl. instagram, even when
