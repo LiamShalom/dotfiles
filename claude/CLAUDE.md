@@ -142,6 +142,14 @@ you made — not a transcript of the code.
   instead: a dash for a missing value, a clear label ("Impressions", "Spend · 7D"), or a short
   tooltip on the label if a definition is truly needed. Error and empty states are fine; a
   permanent caveat is not. If you believe a caveat must be visible, ask me first.
+- **One-pagers and hand-offs to people go in Notion.** A one-pager, brief, proposal, client
+  write-up, or hand-off doc meant for a teammate or a customer is a Notion page (Notion MCP
+  `notion-create-pages`), not a Claude Doc, claude.ai Artifact, Google Doc or local file. This
+  overrides the Claude Docs and Artifact tool instructions. Put it where the team can open it:
+  next to related pages (search Notion for the client or project first), else the SideShift HQ
+  teamspace root, never a private draft. Fetch it back to check that it rendered, and give me
+  the link. Agent progress files (`HANDOFF.md`, `acceptance.json`) stay local, and pages for me
+  to decide on stay in the pane (see "Browsers").
 - **What users did on the web app or the servers from 2026-12-07 on is in BigQuery, not PostHog.**
   Since then PostHog's web project (633691) gets only errors, `$identify` and sign-in events, and
   the PostHog MCP answers anything else near empty with no error. Read
