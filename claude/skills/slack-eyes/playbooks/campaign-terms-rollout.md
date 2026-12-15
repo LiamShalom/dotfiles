@@ -73,6 +73,11 @@ and needed two corrections. Read the files below first.
   read as an offer of more paid work (youmeal, 2026-11-20). #11304 changed it to "the trial won't remove
   you. Anything beyond your current contract is up to the brand." There is no brand switch to turn the
   passed DM off.
+- Dropped platforms and per-creator overrides (checked 2026-12-15): PR #10095 pruned `platformGoals`
+  against campaign platforms only, missing per-creator `requirements.platformsOverride: true`. Since
+  PR #16434, `resolveCreatorTrialPlatforms` (`lib/campaigns/creator-trial.ts`) prunes against effective
+  contract platforms across writes (`update-regen`, `update-payment`, `sign-staged`), signing, docs/previews/moves,
+  roster and creator views, `trialStartedPoller`, `keep`/`extend`, and the hourly sweep.
 
 ## "SideShift approved a request on its own"
 
