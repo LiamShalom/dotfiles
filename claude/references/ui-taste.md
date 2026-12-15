@@ -98,6 +98,7 @@ the other platform's app (iOS to web), is for content and structure, not a new v
 **4. Visual over tabular. Charts and analytics must look good.** A plain list of numbers where
 Meta and TikTok have charts reads as "awful". Bars fill the width with small gaps; heatmap
 numbers sit inside the squares; platform colours match the platform.
+- 12-14 View check on the brand post page, round 1: picked B (status under the view count, "usually X" on the page's own figures), then of the shared 8-hour reads chart I had drawn as hand-built diverging bars (blue up, a tall red bar down for a take-back, labels floating): "B, this looks horribnle, UI wise". A finer grain of a chart the page already has is that same chart (the Analytics `PerformanceChart` area) behind a Daily / 8 hours switch, never a new chart style beside it.
 - 10-20 "This youtube analytics is awful: It should be visual like meta and tiktok"
 - 10-01 "The chart looks comletely awful… ensure it uses the same colors as the platforms are."
 - 10-02 "the bars should be as wide as the timeline allows… with only small gaps inbetween"
