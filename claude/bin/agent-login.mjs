@@ -154,6 +154,12 @@ try {
   let pages = targetInfos.filter((t) => t.type === "page");
   if (opts.tab) {
     pages = pages.filter((t) => t.targetId === opts.tab);
+    // Chrome can answer Target.getTargets with an empty list (seen 2026-12-14 after a browser
+    // restart) while /json/list still has the tab; attaching by id works either way.
+    if (!pages.length) {
+      const listed = await (await fetch(`${base}/json/list`)).json();
+      pages = listed.filter((t) => t.id === opts.tab && t.type === "page").map((t) => ({ targetId: t.id, type: t.type, url: t.url }));
+    }
   } else {
     let ids = [process.env.CLAUDE_CODE_SESSION_ID].filter(Boolean);
     try {
