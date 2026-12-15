@@ -360,6 +360,18 @@ session in 8-15 s. Second, all 7 real verified Snapchat rows in `ad_connections`
 `connected`) and stamps/clears `verifiedAt` across all four Snapchat write paths (`snapchat-connections.usecase.ts`,
 `snapchat-assets.usecase.ts`, `AdConnectionGrantPatch`). Also note: `refreshSnapchatDiscovery` does not yet reconcile an in-flight token
 refresh via `readSettledSnapchatConnection`, so its first `compareAndSwapConnection` after an expired access token refreshes can miss.
+Follow-up (12-15, "7/96 verified, 24/96 on picker, wave of 54 new single-user workspaces"): zero picker defects in #14415. Three causes:
+(1) 27 of 98 rows (28%) were test accounts (`is_test=true`, `Enterprise QA (test)`, `lQDz...`) because the watch did not filter them;
+(2) #15592 (merged Dec 10 23:02Z) opened all 5 platforms from 13 beta brands to every brand, bringing 59 rows from unsubscribed zero-campaign
+signups (`billing_status IS NULL AND active_subscription_id IS NULL`, 1/59 verified = 1.7%, matching TikTok 1/29 = 3.4% for that cohort;
+non-test subscribed/paid brands rose 4/13 = 30.8% -> 5/12 = 41.7%); (3) real bug in `lib/api/ads/snapchat-oauth.usecase.ts` (`:103`, `:147`)
+and `lib/ads/utils.ts` (`PLATFORM_SIGN_IN_PENDING.snapchat`): Snapchat created pre-OAuth rows as `status = 'pending_asset_share'` instead of
+`'pending_auth'` (12/19 Snapchat rows had no token vs 0/1,418 across all other providers), leaking abandoned consent rows into
+`/api/ads/connections` and Brand Home `homeAdAccountTasks` (`lib/brand-home/ad-attention.ts:54`) and inflating `on_picker` by 11 rows.
+#16932 switches pre-OAuth Snapchat rows to `pending_auth`, hides pre-OAuth/no-token Snapchat rows in `isListedConnection`, and updates the
+watch SQL (excluding test accounts, scoping SQL 1 to subscribed brands with null-safe `is distinct from` and `jsonb_typeof`, counting
+tokened Google/X `pending_auth` and Reddit `pending_asset_share` rows under `on_picker`); all 12 legacy no-token Snapchat rows were
+repaired to `pending_auth` via `compareAndSwapConnection` (`2026-12-15-repair-snapchat-pending-auth.json`, 0 left).
 
 Brand v4 sidebar day 14 (#11504, 12-12, "21.4% vs 25%, move Posts and Attribution out of Business into Manage"): no defect and wrong
 premise. The watch target omitted `Creators` (`/analytics?tab=creators`, 16,554 picks), which was an Analytics page tab right before
