@@ -60,6 +60,7 @@
         "stars:write",
         "team:read",
         "team.preferences:read",
+        "todos:read",
         "usergroups:read",
         "usergroups:write",
         "users.profile:read",
