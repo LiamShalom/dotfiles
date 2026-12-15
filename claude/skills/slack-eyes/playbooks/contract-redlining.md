@@ -47,3 +47,19 @@ page buttons "Review their changes / Share contract / Decline invite".
 - App Store state (read-only) from the Mac Studio: ES256 JWT with `~/testflight/secrets` there, run over
   `ssh -i ~/.config/sideshift-pool/macbook_ed25519 -o UserKnownHostsFile=~/.config/sideshift-pool/known_hosts`
   with `PATH=/opt/homebrew/bin:$PATH` (12-09: 2.31 WAITING_FOR_REVIEW, build 654).
+
+## Redlines on a campaign invite link "not showing up" (checked 2026-12-15)
+
+- A signed-out creator or talent manager opening `/campaign-invite/link/<token>` can click **Propose changes**
+  (`InviteContractEditor` in `app/(public)/campaign-invite/link/[token]/client-page.tsx`) and mark up the contract
+  before having an account. Edits stay only in browser `sessionStorage` (`invite_agreement_draft` in
+  `components/campaign-invite/invite-agreement-draft.ts`).
+- Clicking **Send** while signed out saves the draft to `sessionStorage` and opens `InviteAuthDialog`
+  ("Create an account to send your changes"). Closing the dialog clears the draft; nothing reaches SideShift until
+  they finish signing up or logging in (and for a manager, picking/adding the influencer via `ContractLinkPicker`),
+  which creates the contract and redirects to `/contracts/<contractId>/propose` with `initialCarried`, where they
+  must click **Send** to call `submitProposal`.
+- Checks: Firebase Auth `getUserByEmail` + Postgres `persons`, `agreement_guest_links`, `agreement_states`, and
+  `agreement_versions` (`version_number > 1`); Firestore `programInvites` `usedCount` for the campaign's links;
+  `GET /api/programs/invite/<token>` (`contractEditable`) and `.../agreement` (`negotiable`). If the email has no
+  account and `usedCount` is 0, no proposal was ever sent.
