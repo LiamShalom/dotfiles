@@ -183,6 +183,28 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
   fi
 fi
 
+# A post that an outside party can read describes only what works in production now (Liam 12-15:
+# Kate at BigMotion was answered about Sidekick behaviour that was still an open PR). The PR of the
+# branch this session works on, and any PR the text names, must be merged and deployed.
+# UNRELEASED_OK=1 only when the text says nothing about what those PRs change.
+if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -n "${scoped:-}" ] && [ -z "${team_channel:-}" ] && [ "$1" != upload ] && [ "${UNRELEASED_OK:-}" != 1 ]; then
+  body=""; for arg in "$@"; do case "$arg" in text=*) body="${arg#text=}" ;; esac; done
+  if [ -n "$body" ]; then
+    helper="$HOME/.claude/bin/unreleased-prs.mjs"
+    from_branch=$(node "$helper" --cwd "$PWD" 2>/dev/null || true)
+    from_text=$(node "$helper" --text "$body" 2>/dev/null || true)
+    if ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$from_branch" || ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$from_text"; then
+      echo "slack-as-liam: could not check whether the work behind this post is live ($helper failed), so it is not sent. Try again; if it keeps failing, tell Liam." >&2
+      exit 2
+    fi
+    found=$(jq -rs 'add | unique_by(.repo, .number) | .[] | "\(.repo)#\(.number) (\(.why))"' <<<"$from_branch$from_text")
+    if [ -n "$found" ]; then
+      echo "slack-as-liam: this post goes to a channel an outside party can read, and this work is not live in production: $(printf '%s' "$found" | paste -sd ';' - | sed 's/;/; /g'). Describe only what works for them now: no fix or feature from these PRs as done, added, available or coming, and no PR names. Give today's workaround instead. Rerun with UNRELEASED_OK=1 only when the text says nothing about what these PRs change; after a merge, wait for node scripts/prod-live.mjs <pr> --wait to print live." >&2
+      exit 2
+    fi
+  fi
+fi
+
 # An agent's thread reply stays short and tags a person once per thread (olive 11-18: six replies of
 # 300-450 characters, each tagging the reporter). LONG_OK=1 / RETAG_OK=1 when Liam asked for it.
 tag_mark=""

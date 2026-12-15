@@ -24,6 +24,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { channelKind } from './slack-channel-kind.mjs'
+import { prRefs, unreleased } from './unreleased-prs.mjs'
 
 const HOME = homedir()
 const SCRIPT = fileURLToPath(import.meta.url)
@@ -1187,6 +1188,16 @@ export const REPLY_MAX_CHARS = 280
 const untagged = (text) => String(text ?? '').replace(/^\s*<@[A-Z0-9]+(\|[^>]*)?>\s*/, '')
 export const tooLong = (text) => untagged(text).length > REPLY_MAX_CHARS
 export const tooLongPrompt = (text) => `Your reply has not been posted: it is ${untagged(text).length} characters, and Liam's replies stay under ${REPLY_MAX_CHARS} (most are one line). Rewrite \`reply\` as one or two short lines: the answer and only the number or fact the reader needs to act. No bullet lists, no recap of earlier replies, no working shown. Return the result again with the shorter reply.`
+// A reply describes only what works in production now. The PRs a result names (summary, reply,
+// question) that are not merged, or merged too recently to be deployed, send it back once
+// (Liam 12-15: a customer was told about Sidekick behaviour that was still an open PR).
+export const unreleasedPrs = (out, lookup) =>
+  unreleased(prRefs([out?.summary, out?.reply, out?.question].map((t) => String(t ?? '')).join('\n')), lookup)
+export const unreleasedPrompt = (prs) => `Your reply has not been posted. It may describe work that is not live in production:
+${prs.map((p) => `- ${p.repo}#${p.number}: ${p.why}`).join('\n')}
+
+A reply tells the reader only what works for them in production now. Do not say or imply that a change from these PRs is fixed, added, available, shipped, being added or coming soon, and do not name the PRs to an outside reader. Give the workaround that works today instead, or say it is being looked into. For a PR that merged recently, run \`node scripts/prod-live.mjs <number> --wait\` in the monorepo and describe it as live only after it prints live. Then return the result again with the rewritten \`reply\` (unchanged if it already says nothing about these PRs).`
+
 // A tag notifies: once the reporter is tagged in this thread, later replies go untagged. They are in
 // a live back-and-forth and see the thread anyway.
 export const dropRepeatTag = (thread, fromTs, text) => {
@@ -1601,6 +1612,7 @@ async function runJob(file) {
     // Checks on the result, re-run after every extra turn they cause; each extra prompt at most once.
     const sent = new Set()
     const refused = []
+    let unsentPrs = []
     let lastOut = turn.out
     while (job.turns < MAX_TURNS && !turn.raised) {
       const out = turn.out
@@ -1630,6 +1642,9 @@ async function runJob(file) {
       } else if (replyPlan(out) && tooLong(out.reply) && !sent.has('short')) {
         log('reply_too_long', { key: job.hit.key, chars: String(out.reply).length })
         sent.add('short'); next = tooLongPrompt(out.reply)
+      } else if (replyPlan(out) && !sent.has('unreleased') && (unsentPrs = unreleasedPrs(out)).length) {
+        log('reply_unreleased_refused', { key: job.hit.key, prs: unsentPrs.map((p) => `${p.repo}#${p.number}`) })
+        sent.add('unreleased'); next = unreleasedPrompt(unsentPrs)
       } else if (out?.status === 'done' && !messages && !String(out.reply ?? '').trim() && !sent.has('answer')) {
         // A first run can stop before it replies: a done with no reply goes back once, unless Liam or
         // a teammate already answered (then staying quiet is right). A follow-up may need no reply.

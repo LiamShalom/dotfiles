@@ -258,6 +258,12 @@ In a Session Board session, send it (drop the `<@USERID> ` for a status reply):
 ACCOUNTS=<channel company id | none> ~/.claude/bin/slack-as-liam chat.postMessage channel=<channel> thread_ts=<thread ts> text="<@USERID> <reply>"
 ```
 
+A reply tells the reader only what works for them in production now. A fix or feature whose PR is
+not merged and deployed (`node scripts/prod-live.mjs <pr> --wait` prints live) is never described as
+done, added, available or coming; give today's workaround instead. The watcher sends a result back
+when a PR it names is not live, and `slack-as-liam` refuses a post to an outside channel from a branch
+whose PR is not live (Liam 12-15).
+
 Check that the output has `"ok":true`. Post one final reply, not a running commentary: the only
 other post is step 4's "found it, fixing" update. When step 5a applies, its screenshots go in the
 same thread right after the reply; they are part of that reply, not another post. While your turn runs, the watcher answers new
