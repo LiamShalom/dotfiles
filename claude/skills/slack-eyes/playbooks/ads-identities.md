@@ -86,3 +86,7 @@ The live token is encrypted (`META_TOKEN_ENCRYPTION_KEY`, prod only) and `/api/a
 session, so an agent cannot call Meta as the brand.
 Fix that worked (blyss, 12-09): the brand gave that Facebook profile full control of the Page in the business manager
 that owns it, then reconnected; the same row went `verified` with 20 Pages and an Instagram.
+
+## TikTok connection in multiple Business Centers (`business_center_id` / `authorized_bc_id` null)
+
+`ensureConnectionBusinessCenter` (`lib/ads/creator-authorizations.ts:874`) calls `findTikTokBusinessCenterForAdvertiser` (`lib/ads/tiktok-business-center.ts:37`), which lists ADMIN BCs (`/bc/get/`) with a `BOUND` advertiser (`/bc/asset/admin/get/`) and throws `is available in multiple Business Centers (...)` when `matches.length > 1` and no `savedBcId` is set. Once `business_center_id` and `authorized_bc_id` are written via `adConnectionsData(ctx, companyId).updateConnection(...)` (PG-native, no Firestore mirror), `findTikTokBusinessCenterForAdvertiser(..., savedBcId)` resolves to `savedBcId` (line 65) as long as the token has ADMIN + BOUND access on that BC — no reconnect needed. Always verify live against TikTok read-only (`listBusinessCenters`, `findTikTokBusinessCenterForAdvertiser(..., targetBcId)`, `listBcTikTokAccountAssets`, `listBcAuthIdentities`) using `PG_ALLOW_PRODUCTION=1 PG_USER=liam@sideshift.app CLOUD_SQL_SERVICE_ACCOUNT_JSON= GOOGLE_APPLICATION_CREDENTIALS=~/.config/gcloud/application_default_credentials.json` before writing.
