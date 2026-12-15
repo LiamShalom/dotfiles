@@ -441,6 +441,11 @@ Every Claude session drives the same agent Chrome, so I see one agent browser in
 one per session, and it never jumps in front of what I'm working in. Each chat has its own
 window in it: its tabs never mix with another chat's.
 
+**My own browser is Dia** (the Mac's default since 2026-12; Arc before that). A step that must
+happen in my browser, not the agent Chrome or the pane (a Cloudflare bot check, a USB/HID device
+prompt, an OAuth as an account I am signed in to there), goes there: `open -a Dia <url>`, then
+tell me what to do. Never open Arc for me.
+
 - **Use the `chrome-devtools` MCP tools first.** They attach to the shared browser
   (`~/.claude/bin/agent-chrome.sh`, DevTools at `http://127.0.0.1:9222`) and open tabs in the
   background by default. Don't pass `background: false` or `bringToFront: true` unless I ask to
@@ -598,7 +603,7 @@ emulator handoffs. This section takes precedence over the shared agent Chrome to
 - Name sessions with short, simple names that capture the larger project or feature being
   built. Keep the name stable as individual edits and fixes evolve. Preserve user-chosen names.
 - Open browser tabs and perform browser computer use only in Codex's native in-app browser.
-  Do not use Arc for computer use. If the native browser cannot handle a required step, report
+  Do not use Dia or Arc for computer use. If the native browser cannot handle a required step, report
   the blocker instead of switching browsers unless the user explicitly requests another browser.
 - Check existing in-app browser tabs before opening a new one. Reuse a relevant tab and
   navigate it as needed; open another tab only when there is no suitable tab or the task needs

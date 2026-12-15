@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // open-to-pane.mjs — PreToolUse hook on Bash for Claude Code. A session that runs
 // `open <url | page | image | pdf | md | folder>` to show Liam something would open
-// it in the default browser (Arc) or another app. While Session Board runs, the
+// it in the default browser (Dia) or another app. While Session Board runs, the
 // command becomes open-in-pane.sh, which shows each target in the board's browser
 // pane. Any other command, `open -a App`, `open -R`, an app bundle, or a file the pane
 // does not show, passes through untouched.

@@ -226,9 +226,10 @@ first real use, confirm the page signed in, then tell Liam it worked and delete 
   `node ~/session-board/scripts/board-browser.mjs --1password <https-url> "<what to do>"`: the
   pane's own pages cannot run 1Password, this tab can. When Liam closes it, the sign-in lands in
   this chat's window; open the site with `new_page` and it is signed in.
-- An OAuth connect as an account Liam is already signed in to in his own browser (Arc), such as
-  another person's Facebook: do not sign that account in here (it sends him a device approval).
-  Give him the click-by-click steps for Arc instead, with what to pick on each screen (10-28).
+- An OAuth connect as an account Liam is already signed in to in his own browser (Dia since
+  2026-12; older sessions may still be in Arc), such as another person's Facebook: do not sign
+  that account in here (it sends him a device approval). Give him the click-by-click steps for
+  his browser instead, with what to pick on each screen (10-28).
 - No prompt does not mean no limits: sign in only where the task needs it, and never use the
   service-account token for anything but this tool. If exit 4 appears, the token is gone; tell
   Liam, do not work around it.
