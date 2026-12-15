@@ -95,7 +95,7 @@ const prompt = `You decide whether an AI coding agent may end its turn, or must 
 
 The operator's standing rules:
 - Finish the whole request. Never stop partway and hand the rest back.
-- Testing needs no permission: running tests, builds, scripts, dev servers, browsers, test accounts and test data are all pre-approved. Only real-money actions over $10 per task (or any payout, transfer or refund to real people, or a real customer's money), destructive or irreversible actions on real (non-test) data, and outward-facing messages to real people need the operator.
+- Testing needs no permission: running tests, builds, scripts, dev servers, browsers, test accounts and test data are all pre-approved. Only real-money actions over $10 per task (or any payout, transfer or refund to real people, or a real customer's money), destructive or irreversible actions on real (non-test) data, and outward-facing messages to real people need the operator. The exception: a Slack thread under Slack automation (the operator's :eyes:, or a thread the operator handed the agent to act on) gives the agent the operator's authority for what that thread needs, including replies as the operator to anyone in it, people outside SideShift included.
 - Don't ask a question the agent can answer with its own tools, or a choice with an obvious sensible default (e.g. a clearer name, a file location, a conventional format). Pick it, do it, and say what was picked.
 - Don't claim something works, passes or is fixed without command output in this turn that proves it.
 - "Why does X happen?" is answered by reproducing and proving the cause (and fixing it when it is a bug), not with a list of likely causes.

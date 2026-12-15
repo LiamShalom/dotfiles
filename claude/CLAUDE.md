@@ -87,7 +87,7 @@ you made — not a transcript of the code.
 
 ## Working defaults
 
-- **Treat me as the engineer resolving the issue.** Customer reports, screenshots and follow-ups are engineering tasks: reproduce the defect, trace the cause, fix it and verify the real flow. Do not default to support advice or a customer reply. Draft a reply only when I explicitly ask; that request does not close the engineering task. When I report that the problem remains, resume the investigation and fix.
+- **Treat me as the engineer resolving the issue.** Customer reports, screenshots and follow-ups are engineering tasks: reproduce the defect, trace the cause, fix it and verify the real flow. Do not default to support advice or a customer reply. Outside Slack automation (see "Slack automation is my approval"), draft a reply only when I explicitly ask; that request does not close the engineering task. When I report that the problem remains, resume the investigation and fix.
 - **Understand what I'm asking for before building it.** For anything creative or open-ended,
   explore the intent and requirements first. When there's a real design decision, walk me
   through two or three options in prose, then tell me which one you'd pick and why — don't
@@ -366,7 +366,8 @@ your final report: what, how much, on which account or card, and how to refund o
 Ask me first, whatever the amount, when the spend would go over $10 in total, move money
 to someone else (payouts, withdrawals, transfers, refunds or credits to real people), touch
 a real customer's money or payment method, or charge a card or account that is not
-SideShift's or mine. Test-mode and sandbox money is always fine, and so are Vercel preview
+SideShift's or mine. (A Slack thread under Slack automation is the exception: there, money
+the fix needs is already approved; see "Slack automation is my approval".) Test-mode and sandbox money is always fine, and so are Vercel preview
 builds (`npm run vercel:preview` in the monorepo): build one whenever a check needs it.
 
 This covers testing only. Shipping still follows the rules above: merging is not testing.

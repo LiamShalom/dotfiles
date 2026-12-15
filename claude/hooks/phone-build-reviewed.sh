@@ -44,7 +44,7 @@ case "$prompt" in
   "Reply with"* | "LIVECHECK"* | "Call the "* | "Finish check"* | \
   "Mail arrived in"* | "A Slack message arrived in"* | "No mail from"* | "Nobody posted in"* | \
   "Liam asked for this chat back"* | "Liam put :"* | "Liam has now marked"* | "Liam moved this job"* | \
-  "New messages in"* | "This session is now on Liam's Session Board"* | "Someone outside SideShift"* | \
+  "New messages in"* | "This session is now on Liam's Session Board"* | \
   "Move this chat headless"* | "Another session (the job)"* | "The watcher could not"* | \
   "You are now on Opus"* | "You returned needs_liam"* | "Your reply has not been posted"* | "Your lesson topic"*) exit 0 ;;
 esac
