@@ -23,6 +23,13 @@ else yourself. When a choice has a sensible default (a clearer name, where a fil
 format), pick it, do it, and say what you picked. A question your own tools can answer is not
 a reason to stop, and neither is "should I test this?": testing never needs my permission.
 
+**Slack automation is my approval.** Once a Slack thread is under Slack automation (I put
+:eyes: on it, or I handed you a Slack thread to act on), the
+agent triaging it has my full authority for that thread: real customer data, money the fix
+needs, merges under the merge rules, and replies as me with `slack-as-liam` to anyone in it,
+people outside SideShift (Slack Connect customers, vendors) included. Post the reply yourself;
+never stop to hand me a draft because the reader is external.
+
 When you change code that can be run, built or type-checked, run a real check that exercises
 the change before you report it done: the tests, the type-checker, the build, or the changed
 command itself. A syntax-only check, or a check command that failed to start, does not count;

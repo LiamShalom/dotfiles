@@ -44,6 +44,9 @@ Approved, for this message:
 - Change test accounts and test data, billing included.
 - Post and react as Liam (`~/.claude/bin/slack-as-liam`) in this thread (reactions: step 5c), and send other messages or
   emails that the fix needs (for example, a vendor's support form, or a teammate who must act).
+  This includes people outside SideShift: Slack Connect customers and vendors get the reply
+  from you, and the watcher resumes you when they answer. Never hold a reply for Liam because
+  the reader is external.
 
 Still held for Liam (do the work up to that step, then see step 6):
 

@@ -834,7 +834,7 @@ test('--headless: an idle board chat is removed and its conversation waits headl
   assert.equal(plan.busy, false)
   assert.equal(plan.stop, 'b1')
   assert.equal(plan.remove, 'b1')
-  assert.deepEqual(plan.fields, { sessionId: 's-new', boardId: null, formerSessions: ['s-older', 's-old'], formerBoardIds: ['b1'], loweredBoardIds: ['b1'], status: 'done', turns: 0, model: 'opus', lowered: { stopped: false }, outsideOk: true })
+  assert.deepEqual(plan.fields, { sessionId: 's-new', boardId: null, formerSessions: ['s-older', 's-old'], formerBoardIds: ['b1'], loweredBoardIds: ['b1'], status: 'done', turns: 0, model: 'opus', lowered: { stopped: false } })
 })
 
 test('--headless: a chat mid-turn is stopped and carries on headless', () => {
@@ -1127,9 +1127,9 @@ test('a posted chat can move to headless like any board job', () => {
   assert.equal(plan.name, 'spacex carousels')
 })
 
-import { ownThreadPeople, blocksHeadless, isPostedKey, raisedPrompt as raisedPosted } from './slack-eyes.mjs'
+import { ownThreadPeople, isPostedKey, raisedPrompt as raisedPosted } from './slack-eyes.mjs'
 
-test('a posted job reads vendor posts in its own thread and they block a headless run', () => {
+test('a posted job reads outside posts in its own thread, marked outside, and answers them', () => {
   const thread = [
     { ts: '1.0', user: LIAM, bot_id: 'B1', text: 'the ask' },
     { ts: '2.0', user: 'U09QLHGEZBL', user_team: 'T09QN89CY3B', text: 'eta friday' },
@@ -1137,36 +1137,29 @@ test('a posted job reads vendor posts in its own thread and they block a headles
   const posted = { hit: { kind: 'posted', channel: 'C1', threadTs: '1.0', author: LIAM } }
   const own = ownThreadPeople(posted, thread, '1.0')
   assert.equal(own.length, 1)
-  assert.equal(blocksHeadless(posted, own[0]), true)
+  assert.equal(own[0].outside, true)
+  assert.match(followUpPrompt(own, 'p', '', 'posted'), /from="outside SideShift"|you may answer it/)
   // Other kinds keep the SideShift-only read.
   assert.equal(ownThreadPeople({ hit: { kind: 'eyes', channel: 'C1', threadTs: '1.0', author: LIAM } }, thread, '1.0').length, 0)
 })
 
 test('a posted job handed back to the board gets no triage-job wording', () => {
   const messages = [{ user: 'U09QLHGEZBL', ts: '2.0', text: 'eta friday', channel: 'C1', threadTs: '1.0', outside: true }]
-  const text = raisedPosted({ outside: true, messages, permalink: 'p', key: 'posted-C1-1.0' })
+  const text = raisedPosted({ messages, permalink: 'p', key: 'posted-C1-1.0' })
   assert.equal(isPostedKey('posted-C1-1.0'), true)
   assert.doesNotMatch(text, /slack-eyes skill|Eyes triage/)
-  assert.match(raisedPosted({ outside: true, messages, permalink: 'p', key: 'C1:1.0' }), /Eyes triage/)
+  assert.match(raisedPosted({ messages, permalink: 'p', key: 'C1:1.0' }), /Eyes triage/)
   assert.doesNotMatch(followUpPrompt(messages, 'p', '', 'posted'), /skill step 4|slack-eyes skill/)
 })
 
 import { onlyThanks } from './slack-eyes.mjs'
 
-test('a vendor thanks never drops a posted chat held reply; it goes to the board hand-off', () => {
+test('a vendor thanks never drops a posted chat held reply', () => {
   const thanks = [{ user: 'U09QLHGEZBL', ts: '3.0', text: 'thanks!', outside: true, channel: 'C1', threadTs: '1.0' }]
   const held = { status: 'done', unpostedReply: 'answer A', hit: { kind: 'posted', channel: 'C1', threadTs: '1.0' } }
   assert.equal(onlyThanks(held, thanks), false)
-  assert.equal(blocksHeadless(held, thanks[0]), true)
   assert.equal(onlyThanks({ ...held, unpostedReply: null }, thanks), true)
   assert.equal(onlyThanks({ ...held, hit: { kind: 'eyes' } }, thanks), true)
-})
-
-test('--headless: after Liam moves a job to headless, an outside post resumes it instead of raising it back', () => {
-  const post = { ts: '5.000002', user: 'U0X1', text: 'thanks', outside: true }
-  assert.equal(blocksHeadless(boardJob({ boardId: null, status: 'done' }), post), true)
-  const lowered = { ...boardJob(), ...lowerPlan(boardJob(), { id: 'b1', pid: 42, status: 'idle', sessionId: 's-new' }).fields }
-  assert.equal(blocksHeadless(lowered, post), false)
 })
 
 import { archivedPlan, afterArchiveOver, AFTER_ARCHIVE_MS } from './slack-eyes.mjs'
@@ -1179,7 +1172,6 @@ test('an archived board chat keeps its thread watched headless, and is not archi
   assert.deepEqual(fields, { sessionId: 's-old', formerSessions: [], boardId: null, formerBoardIds: ['b1'], loweredBoardIds: ['b1', 'b0'], status: 'done', turns: 0, model: 'opus', lowered: { archived: true }, archivedAt: 5_000, deliveryFailures: 0 })
   assert.equal(isArchived({ ...job, ...fields }, archive), false)
   assert.match(loweredPrompt(fields.lowered), /follows the thread for a day/)
-  assert.equal(fields.outsideOk, undefined)
   // A job with an earlier board chat, archived under another session: that one no longer counts either.
   const older = boardJob({ formerBoardIds: ['b9'], seenTs: '1000.000001' })
   const both = { ...archive, ids: new Set(['b0', 'b9']) }
