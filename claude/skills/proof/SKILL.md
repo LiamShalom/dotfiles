@@ -19,6 +19,7 @@ Read the ticket/PR description and write down every promise it makes to a user. 
 - **The exclusion / negative** — what must NOT happen ("a stranger's post never appears"). A filter feature without a negative journey proves nothing.
 - **Persistence** — survive a reload, a re-login, a second device if the ticket implies it.
 - **The empty/first-run state** — what a user with no data sees, and whether its call-to-action actually leads somewhere.
+- **A state flip under an open control** — for a filter, picker or multi-select, make picks in a row with the menu open: one that empties the list, then one that refills it. Assert after each pick that the menu is still open and holds every pick. A page that renders each state as its own tree remounts the control and closes it (PR #16273).
 - **Adjacent behaviors** — blocks, permissions, roles that must keep holding through the new surface.
 
 Do NOT skip a journey because an integration test covers the same endpoint. The journey is testing the promise, not the endpoint.
