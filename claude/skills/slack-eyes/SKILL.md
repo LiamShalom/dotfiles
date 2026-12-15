@@ -216,9 +216,10 @@ What the reply says depends on the outcome:
 - **Fixed and deployed:** it is fixed, and what they do now (refresh, try again). Say
   "fixed" only after the production deploy is READY and you checked the fix there.
 - **Fix held for review:** you found it and a fix is on the way. Give no date.
-- **Held for Liam's decision (access, money, anything not a built fix):** only the proven facts.
-  Do not promise or hint at a next step ("looking into a way to…") that depends on his answer;
-  if he says no, the reply has promised the customer something that will not happen.
+- **Held for Liam's decision (`only_liam_can`, `cause_unproven`, `suspicious_request`):** post
+  nothing in the thread (leave `reply` empty in a headless run). Do not tell the customer they
+  are stuck before Liam decides; the watcher's initial "taking a look" stays the last post until
+  he answers, and the watcher suppresses any reply on these holds.
 - **Answer:** the answer, in one or two short sentences.
 - **Needs their input:** one specific question.
 - **Customer action:** what they must do.
@@ -237,7 +238,7 @@ the person who raised the issue (the author of the message Liam put :eyes: on; t
 prompt names them on its "Reporter to tag" line). After that they are in the conversation: later
 replies in the same thread go untagged. The watcher drops a repeat tag, and slack-as-liam refuses
 one. A status reply tags nobody: "found it, fixing" (step 4), "fix held for
-review", "held for Liam's decision", "still looking", and the watcher's "taking a look" and
+review", "still looking", and the watcher's "taking a look" and
 interim updates. Never tag Liam (in his self-DM there is nobody to tag), Slackbot, or a bot: a
 message with a `bot_id` or the subtype `bot_message` came from an app, so tag nobody.
 
@@ -249,7 +250,8 @@ sidechat info, 11-24, the customer got no answer).
 **In a headless run, do not post the reply yourself.** Return it in `reply` (step 7), with the tag
 first when it needs one. The watcher checks `unproven_claims` and posts it as Liam after you return;
 new thread messages that arrive first come back to you with the unposted reply to revise. This
-covers your answer, a question to the reporter (step 5b) and the facts before a hold (step 6). You
+covers your answer, a question to the reporter (step 5b) and a "fix is on the way" update for a
+`large_merge_held` PR (step 6). Leave `reply` empty for any other `needs_liam` hold. You
 still post step 4's "found it, fixing" update, reactions, and messages in other threads yourself.
 
 In a Session Board session, send it (drop the `<@USERID> ` for a status reply):
@@ -373,8 +375,10 @@ for a problem in the iOS or Android app (Jam records a browser only: ask for a s
 ## 6. When something needs Liam
 
 Liam is needed when step 4 held a merge or a repair, when you could not prove the cause, or
-when the only safe next step is his. Do everything up to that point first: write the thread
-reply (step 5; in a headless run it goes in `reply`), and have the PR ready or the repair dry-run done. Then return `needs_liam`
+when the only safe next step is his. Do everything up to that point first: have the PR ready or the repair dry-run done; leave
+`reply` empty for a decision hold (`only_liam_can`, `cause_unproven`, `suspicious_request`) so
+the customer is not told they are stuck before Liam decides, and include a short "fix is on the
+way" `reply` only for `large_merge_held`. Then return `needs_liam`
 (step 7) with the one question he must answer. Do not wait or poll for him.
 
 When the customer stays blocked until a teammate acts (a hold they set, access only they hold),

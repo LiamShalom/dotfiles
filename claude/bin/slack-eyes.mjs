@@ -84,7 +84,7 @@ export const resultSchema = (model, runner = 'claude') => JSON.stringify({
     status: { type: 'string', enum: (model === 'opus' || runner === 'agy') ? ['done', 'needs_liam', 'needs_reporter'] : ['done', 'needs_liam', 'needs_reporter', 'needs_opus'] },
     name: { type: 'string', description: 'The issue in 2-5 words, lowercase, with no channel or brand prefix: the watcher puts the Slack channel in front' },
     summary: { type: 'string' },
-    reply: { type: 'string', description: 'The message to post as Liam in the job\'s own thread: your answer, your question to the reporter, or the proven facts before a hold. Start it with the <@USERID> tag only on the first reply that gives the reporter the answer or asks them something; later replies in the thread go untagged. Keep it to one or two lines under 280 characters. Do not post it yourself: the watcher checks it and posts it after you return, so every return carries the full reply still to post. Empty when nothing should be posted (already answered, a thanks, a teammate is handling it)' },
+    reply: { type: 'string', description: 'The message to post as Liam in the job\'s own thread: your answer, your question to the reporter, or a short "fix is on the way" update for a large_merge_held PR. Start it with the <@USERID> tag only on the first reply that gives the reporter the answer or asks them something; later replies in the thread go untagged. Keep it to one or two lines under 280 characters. Do not post it yourself: the watcher checks it and posts it after you return, so every return carries the full reply still to post. Empty when nothing should be posted (already answered, a thanks, a teammate is handling it, or a needs_liam decision hold — only_liam_can, cause_unproven, suspicious_request — where nothing goes to the thread until Liam decides)' },
     reply_images: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of marked PNG screenshots (skill step 5a) to upload right after the reply, in click order. Empty when none' },
     unproven_claims: { type: 'array', items: { type: 'string' }, description: 'Each statement in `reply` that no query result, log line or code read in this session proves: an assumption, a promise for someone else, or a cause read off an error message alone. Empty only when every claim in it is proven. A reply with unproven claims is not posted' },
     accounts: {
@@ -127,7 +127,7 @@ export const resultSchema = (model, runner = 'claude') => JSON.stringify({
 // A headless run hands back its thread reply instead of posting it, so a claim it cannot prove is
 // dropped before anyone reads it. On 11-17 runs posted first and the claims check came after, so each
 // refused claim became a public "correcting two things i said" (melaxin: instagram views missing).
-export const HEADLESS_REPLY_NOTE = 'Do not post your answer, your question to the reporter or the facts before a hold in this thread yourself: put that message in `reply`. The watcher checks it and posts it as Liam after you return. You still post the short "found it, fixing" update (skill step 4), reactions, and messages in other threads yourself.'
+export const HEADLESS_REPLY_NOTE = 'Do not post your answer, your question to the reporter or a fix-on-the-way update in this thread yourself: put that message in `reply`. Leave `reply` empty on a `needs_liam` decision hold (only_liam_can, cause_unproven, suspicious_request): do not tell the reporter they are stuck before Liam decides. The watcher checks it and posts it as Liam after you return. You still post the short "found it, fixing" update (skill step 4), reactions, and messages in other threads yourself.'
 export const unpostedNote = (draft) => `Your last reply was not posted, so nobody in the thread has seen it:\n<unposted_reply>\n${String(draft).replace(/<(\/?)unposted_reply/gi, '‹$1unposted_reply')}\n</unposted_reply>`
 
 // Jobs start on Sonnet (about a third cheaper per job) and move to Opus only for the hard part.
@@ -1159,12 +1159,19 @@ export const unprovenPrompt = `You returned needs_liam with cause_unproven. Befo
 // was overloaded and the fence fails closed when its state read times out.
 // First person only: "her identity is unverified" is a state, not a guess.
 const ADMITS_GUESS = /\b(I (assume|assumed|guessed)|I'?m assuming|I did not (check|trace|verify|confirm|prove)|I didn'?t (check|trace|verify|confirm|prove)|I have not (checked|traced|verified|confirmed|proven))\b|\b(reply|part|claim|cause)\b[^.]{0,40}\b(is|stays) (unverified|not verified|unproven|not proven)\b/i
+// Decision holds (only_liam_can, cause_unproven, suspicious_request) post nothing to the thread
+// until Liam decides (12-15 coldtrace: no point telling a customer they are stuck). A built fix
+// awaiting review (large_merge_held) may still post a short "fix on the way" update.
+export const postsOnStatus = (out) => out?.status === 'done'
+  || out?.status === 'needs_reporter'
+  || (out?.status === 'needs_liam' && out?.hold_reason === 'large_merge_held')
+
 // Claims in the reply about to be posted (any status that posts one), plus a guess a done run admits
 // in its summary.
 const listedClaims = (out) => (Array.isArray(out?.unproven_claims) ? out.unproven_claims : []).filter((c) => typeof c === 'string' && c.trim())
 export const unprovenClaims = (out) => out?.status === 'done'
   ? [...listedClaims(out), ...(ADMITS_GUESS.test(out.summary ?? '') ? [`from your summary: ${out.summary}`] : [])]
-  : ['needs_reporter', 'needs_liam'].includes(out?.status) && String(out.reply ?? '').trim() ? listedClaims(out) : []
+  : postsOnStatus(out) && String(out.reply ?? '').trim() ? listedClaims(out) : []
 export const verifyPrompt = (claims) => `Your reply has not been posted. It rests on claims nothing in this session proves:
 ${claims.map((c) => `- ${c}`).join('\n')}
 
@@ -1174,7 +1181,7 @@ Prove or disprove each one now with data: a query on the read replica, a log sea
 // Returns what to post, or why not: null when there is nothing to post.
 export function replyPlan(out, channel = null, scope = channel ? scopeFor(channel) : null, shared = true) {
   const text = String(out?.reply ?? '').trim()
-  if (!text || !['done', 'needs_reporter', 'needs_liam'].includes(out?.status)) return null
+  if (!text || !postsOnStatus(out)) return null
   const claims = unprovenClaims(out)
   if (claims.length) return { text, blocked: claims }
   const accounts = channel ? accountProblems(out, channel, scope?.error ? undefined : scope?.saved ?? null, shared, scope?.foreign ?? null) : []
@@ -1714,7 +1721,16 @@ async function runJob(file) {
       read.length = 0
     }
     job = updateJob(file, (now) => ({ seenTs, ...(read.length && { threads: threadsAfterPoll(now.threads, read) }) }))
-    if (turn.out ?? lastOut) draft = String((turn.out ?? lastOut).reply ?? '').trim()
+    const outNow = turn.out ?? lastOut
+    if (outNow) {
+      const rawDraft = String(outNow.reply ?? '').trim()
+      if (outNow.status === 'needs_liam' && !postsOnStatus(outNow)) {
+        if (rawDraft) log('reply_suppressed_for_decision', { key: job.hit.key, hold_reason: outNow.hold_reason ?? null })
+        draft = ''
+      } else {
+        draft = rawDraft
+      }
+    }
     // Post the reply now that every check passed and the thread has nothing the run has not read.
     // A post that finds new messages first sends them back with the draft, like any new context.
     accountsBlocked = null

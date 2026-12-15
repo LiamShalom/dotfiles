@@ -316,13 +316,33 @@ test('nothing to post: an empty reply, or a status that posts nothing', () => {
   assert.equal(replyPlan(null), null)
 })
 
-test('a question to the reporter and a hold reply are checked too', () => {
-  for (const status of ['needs_reporter', 'needs_liam']) {
-    assert.deepEqual(unprovenClaims({ ...melaxin, status }), melaxin.unproven_claims, status)
-    assert.ok(replyPlan({ ...melaxin, status }).blocked, status)
+test('a question to the reporter and a large_merge_held update are checked too', () => {
+  for (const patch of [{ status: 'needs_reporter' }, { status: 'needs_liam', hold_reason: 'large_merge_held' }]) {
+    const label = `${patch.status}:${patch.hold_reason ?? ''}`
+    assert.deepEqual(unprovenClaims({ ...melaxin, ...patch }), melaxin.unproven_claims, label)
+    assert.ok(replyPlan({ ...melaxin, ...patch }).blocked, label)
     // A hold with no reply is not sent back for claims about a reply that does not exist.
-    assert.deepEqual(unprovenClaims({ ...melaxin, status, reply: '' }), [], status)
+    assert.deepEqual(unprovenClaims({ ...melaxin, ...patch, reply: '' }), [], label)
   }
+})
+
+test('a needs_liam decision hold never posts to the thread (12-15 coldtrace replay)', () => {
+  const coldtrace = {
+    status: 'needs_liam',
+    hold_reason: 'only_liam_can',
+    name: 'agency flat annual switch',
+    summary: 'Coldtrace is on retired agency_flat monthly; held for Liam to decide pricing.',
+    reply: 'youre on the legacy flat-rate agency plan so switching to annual isnt available from the pricing page, it just sends you back to billing settings',
+    unproven_claims: [],
+  }
+  for (const hold_reason of ['only_liam_can', 'cause_unproven', 'suspicious_request', undefined]) {
+    assert.equal(replyPlan({ ...coldtrace, hold_reason }), null, String(hold_reason))
+    assert.deepEqual(unprovenClaims({ ...coldtrace, hold_reason, unproven_claims: ['x'] }), [], String(hold_reason))
+  }
+  assert.deepEqual(
+    replyPlan({ ...coldtrace, hold_reason: 'large_merge_held', reply: 'found it, fix is on the way' }),
+    { text: 'found it, fix is on the way', images: [] },
+  )
 })
 
 test('a reply the run already posted itself is not posted twice', () => {
