@@ -418,3 +418,11 @@ tracking on production worked, and the named customer (`gcCEcwFigygIYFEUs1BwLi1q
 
 Triple Whale sales source watch (#11099, 12-15, "2 connections, 1 stale because reporting is off and sync idles"):
 no sync defect. The stale row was `lQDzvcQWJCZRZ12Ks0zpWTzv9xx1` (`Dev Testing Liam`, `companies.is_test = true`, connected 12h before #11099 merged with `reporting_enabled = false`, `attribution_settings.reporting_source = 'platforms'`, 0 Triple Whale sales rules); the sole non-test row (`PlMGSmHTJOYG9QzdbemHiKgPIJB3`, `SideShift`) synced cleanly (`last_synced_at` 1h prior, 0 errors). When `reporting_enabled` is false and no campaign or ad-launch contract names the tool (`source = 'attribution_tool'`), `syncAttributionCompany` (`lib/api/ads/attribution-tools-sync.usecase.ts:242-251`) intentionally writes `last_attempt_at` and returns `idle` without touching `last_synced_at`. #17072 updates both `2026-11-28-triple-whale-sales-source.md` and `2026-11-21-callix-sales-source.md` to `left join companies` excluding `is_test`/`%(test)%`, treat active error-free idle rows with fresh `last_attempt_at` as healthy (checking `campaigns`/`contracts` JSONB via `jsonb_path_exists`), wrap `bool_and`/stale comparisons in `coalesce(..., false)` so `NULL` timestamps never slip past `bool_and`, and add `or c.status <> 'active'` to Callix's `where` clause to match its Goal.
+
+AppsFlyer day 7 (#15009, 12-16, "3 of 4 connected stores have 0 creator links; send the brand to create links or auto-create one per
+active creator"): no defect and false premise. App-link stores (`linkKind: 'app_link'`: app, adjust, appsflyer, singular) get creator
+links made automatically on each video approval (`prepareApprovalTrackingLink`, `lib/api/commerce/tracking.usecase.ts`, when it is the
+brand's one link store; Adjust has 14 `source='approval'` links, proving the path), plus SideChat links. Replica: the 3 linkless brands had
+0 video approvals since connecting; 2 had 0 active contracts, 1 had 1 active contract with 0 submissions. The 4th had 5 SideChat links and
+13 `commerce_pixel_events` `event_type='click'` (no `event_name` column), sync clean (`provider_state->'appsflyer'->'lastSync'`).
+Auto-creating per active creator would have made 1 link. Split linkless stores by `contracts.status='active'` and approvals before building.
