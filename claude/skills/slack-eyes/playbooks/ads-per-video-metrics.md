@@ -55,3 +55,13 @@ line here no longer matches, fix this file (step 7 of the skill).
 - Say what Meta sends and what the column counts, in one line, then ask for the event's name or id in
   Meta Events Manager. Do not promise a custom-event picker until the code shows it exists for imported ads.
 - Tag the reporter once; later replies untagged.
+
+## Status filter vs row badge (2026-12-15, PR #17075)
+
+- The Ads tab "Ad status" filter (`components/analytics/AnalyticsFilterBar.tsx`) buckets each launch with
+  `launchStatusBucket` (`lib/ads/report/status-bucket.ts`): `paused_adset` / `paused_campaign` (Meta
+  `latest_effective_status` ADSET_PAUSED / CAMPAIGN_PAUSED) go to Paused even when `lifecycle_status` is `active`.
+- Before #17075 the row badge read `lifecycle_status`, so those rows said Active under Paused. Now the breakdown sends
+  `statusBucket` per launch and `badgeLifecycleStatus` (ad-delivery-rows.ts) drives the badge, sort, creative list and
+  CSV Status column. Spend in the table is for the picked date range, so a paused ad still shows earlier spend.
+- Count by state: `select lifecycle_status, latest_effective_status, count(*) from ad_launches where company_id='<id>' group by 1,2`.
