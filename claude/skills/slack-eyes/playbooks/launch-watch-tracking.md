@@ -446,3 +446,11 @@ any selection, so ticked invited/ended creators got a "nothing to move" window; 
 campaigns (replica `companies` + `contracts`). #17232 shares `hasContractToMove` (creator-row-menu.tsx) with the bar and adds
 `creator_move_sources_loaded`. On 12-16 from ~05:20Z every GitHub Actions run in the SideShiftApp org was `startup_failure`
 (githubstatus clean, `gh` lacks admin:org): check `gh run list --limit 3` on main before waiting on CI.
+
+Callix sales source (12-16, "only real connection in error, code timeout, never synced"): message "Callix took too long to respond."
+is `toolFetch`'s 30 s per-request limit (`lib/ads/attribution-tools/shared.ts`), not the run deadline ("took too long to answer").
+Cron started 04:20:22Z, error 04:21:07Z with ~225 s of budget left: the first 35-day pull asked Callix for 31 days in one
+`GET /ads?groupBy=day`. #17230 asks 7 days per call and halves a range that times out. Connections in `error` are retried every
+run (`listAttributionConnections` lists all rows), so no repair is needed after deploy. Brand keys are encrypted; agents cannot probe Callix.
+If every PR shows only `startup_failure` runs (run path `BuildFailed`, also in other org repos), the GitHub Actions page reads
+"Your account's billing is currently locked": only the org owner (`gh api "orgs/SideShiftApp/members?role=admin"`) can fix it.
