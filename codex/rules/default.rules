@@ -1,1 +1,25 @@
 prefix_rule(pattern=["gh", "pr", "view"], decision="allow")
+
+# gh-approve reads the shared reviewer token from the macOS keychain. Codex's sandbox blocks the
+# keychain (mach-lookup com.apple.SecurityServer), so inside it every approve and merge fails with
+# "no shared reviewer token found". These run outside the sandbox. ~/.claude/hooks/review-merge-gate.sh
+# still refuses a merge that has no code review on record.
+prefix_rule(
+    pattern=[[".claude/skills/pr-approve/scripts/gh-approve", "./.claude/skills/pr-approve/scripts/gh-approve", "/Users/liamshalom/sideshift-monorepo/.claude/skills/pr-approve/scripts/gh-approve"]],
+    decision="allow",
+    justification="Needs the keychain token and network to approve and merge as the shared reviewer.",
+    match=[".claude/skills/pr-approve/scripts/gh-approve 17072 --merge"],
+)
+prefix_rule(
+    pattern=[[".claude/skills/pr-approve/scripts/gh-approve", "./.claude/skills/pr-approve/scripts/gh-approve", "/Users/liamshalom/sideshift-monorepo/.claude/skills/pr-approve/scripts/gh-approve"], ["--token-only", "--setup"]],
+    decision="forbidden",
+    justification="Prints or replaces the shared reviewer token. Use gh-approve <pr> [--merge] or --status.",
+)
+
+# The review the merge gate requires from Codex: a headless Claude /code-review that records
+# ~/.cache/claude-code-review/pr-<n>. It needs network and a write outside the workspace.
+prefix_rule(
+    pattern=["node", ["/Users/liamshalom/dotfiles/gemini/agy-code-review.mjs", "~/dotfiles/gemini/agy-code-review.mjs"]],
+    decision="allow",
+    justification="Runs the code review that review-merge-gate.sh requires before a merge.",
+)

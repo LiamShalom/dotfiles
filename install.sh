@@ -98,7 +98,7 @@ LINKS=(
 	"claude/bin/android-port-nightly.sh:.claude/bin/android-port-nightly.sh"
 	"claude/agents/skeptical-verifier.md:.claude/agents/skeptical-verifier.md"
 
-	"codex/rules/default.rules:.codex/rules/default.rules"
+	"codex/rules:.codex/rules"
 	"codex/hooks.json:.codex/hooks.json"
 	"codex/hooks:.codex/hooks"
 	"codex/agents:.codex/agents"

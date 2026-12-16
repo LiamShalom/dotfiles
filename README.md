@@ -220,7 +220,7 @@ purpose and `~/.config/starship.toml` drives it.
 | `claude/hooks/` | gcloud auth refresh, usage cap, worktree `CLAUDE.md` / `.env.local` linking |
 | `claude/bin/` | worktree janitor + its guard, Chrome reaper. Linked per-file, since `~/.claude/bin` also holds a binary that isn't tracked here |
 | `codex/config.toml` | **Reference copy, token redacted, not symlinked.** MCP servers, model, provider |
-| `codex/rules/default.rules` | → `~/.codex/rules/default.rules` |
+| `codex/rules/` | → `~/.codex/rules` (a folder link: Codex skips a symlinked `.rules` file) |
 
 ## What's intentionally NOT tracked
 
