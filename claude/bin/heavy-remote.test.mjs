@@ -112,9 +112,15 @@ const local = [
   ['node scripts/reconcile-x.mjs', /repo script/],
 ];
 
-test('a variable from this shell keeps the job local; script-local ones do not', () => {
+test('a variable from this shell keeps the job local; script-local ones and $CLAUDE_JOB_DIR/... do not', () => {
   const env = { CLAUDE_JOB_DIR: '/Users/liam/.claude/jobs/abc', TMPDIR: '/var/folders/x', PWD: root };
-  assert.match(plan('echo hi > $CLAUDE_JOB_DIR/tmp/x.txt', root, env).reason, /CLAUDE_JOB_DIR/);
+  const jobOut = plan('node scripts/agent-preflight.mjs > "$CLAUDE_JOB_DIR/tmp/x.txt" 2>&1', root, env);
+  assert.equal(jobOut.ok, true);
+  assert.equal(jobOut.script, `node scripts/agent-preflight.mjs > "${remote.out}/Users/liam/.claude/jobs/abc/tmp/x.txt" 2>&1`);
+  assert.deepEqual(jobOut.outputs, ['/Users/liam/.claude/jobs/abc/tmp/x.txt']);
+  assert.equal(plan('echo hi > ${CLAUDE_JOB_DIR}/tmp/y.txt', root, env).ok, true);
+  assert.match(plan('ls $CLAUDE_JOB_DIR', root, env).reason, /CLAUDE_JOB_DIR/);
+  assert.match(plan('echo hi > $CLAUDE_JOB_DIR/tmp/x.txt', root, { CLAUDE_JOB_DIR: '/etc' }).reason, /CLAUDE_JOB_DIR/);
   assert.match(plan('npx vitest run > ${TMPDIR}/v.log', root, env).reason, /TMPDIR/);
   assert.equal(plan('for f in a b; do echo $f; done; echo $PWD; echo "rc $?"', root, env).ok, true);
 });

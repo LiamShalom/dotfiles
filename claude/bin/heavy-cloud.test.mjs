@@ -38,33 +38,35 @@ test('cloud-init installs Node, the mirror, slots and the idle power-off', () =>
 // heavy-remote's cloud gating, end to end with a stub Nebius CLI and an
 // unreachable Studio. Needs a sideshift-monorepo checkout.
 const repo = process.env.HEAVY_TEST_MONOREPO || path.join(os.homedir(), 'sideshift-monorepo');
-test('only a job the VM can take asks Nebius, and only after waiting', { skip: !fs.existsSync(path.join(repo, '.git')) && 'no monorepo checkout' }, async () => {
+test('only a job the VM can take asks Nebius, and it is not started before waiting', { skip: !fs.existsSync(path.join(repo, '.git')) && 'no monorepo checkout' }, async () => {
   const { spawnSync } = await import('node:child_process');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-gate-'));
   const calls = path.join(tmp, 'calls');
   const stub = path.join(tmp, 'nebius');
-  fs.writeFileSync(stub, `#!/bin/sh\necho "$*" >> ${calls}\necho '{"status":{"state":"STARTING"}}'\n`, { mode: 0o755 });
+  fs.writeFileSync(stub, `#!/bin/sh\necho "$*" >> ${calls}\necho '{"status":{"state":"STOPPED"}}'\n`, { mode: 0o755 });
   const conf = path.join(tmp, 'cloud');
   fs.writeFileSync(conf, `CLOUD_INSTANCE_ID=computeinstance-test\nCLOUD_IDENTITY=${tmp}/k\nCLOUD_KNOWN_HOSTS=${tmp}/kh\n`);
   const here = path.dirname(new URL(import.meta.url).pathname);
-  const run = (script, waited) => {
-    fs.rmSync(path.join(os.homedir(), '.cache', 'heavy-cloud', 'status.json'), { force: true });
+  const run = (script, waited, clearCache = true) => {
+    if (clearCache) fs.rmSync(path.join(os.homedir(), '.cache', 'heavy-cloud', 'status.json'), { force: true });
     return spawnSync(process.execPath, [path.join(here, 'heavy-remote.mjs'), '--started', path.join(tmp, 's'), '--skip', path.join(tmp, 'skip'), '--waited', String(waited), '--', '/bin/zsh', '-c', `cd ${repo} && ${script}`], {
       env: { ...process.env, HEAVY_REMOTE_HOST: '192.0.2.1', HEAVY_CLOUD_CONFIG: conf, NEBIUS_BIN: stub },
       encoding: 'utf8',
       timeout: 60_000,
     });
   };
-  const n = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').length : 0);
+  const lines = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : []);
   try {
     assert.equal(run('cd android && ./gradlew testDebugUnitTest', 600).status, 0);
-    assert.equal(n(), 0, 'a Gradle job never touches the VM');
+    assert.equal(lines().length, 0, 'a Gradle job never touches the VM');
     assert.equal(run('npx vitest run lib/x.test.ts', 5).status, 0);
-    assert.equal(n(), 0, 'not before the wait threshold');
-    assert.equal(run('npx vitest run lib/x.test.ts', 600).status, 0);
-    assert.match(fs.readFileSync(calls, 'utf8'), /compute instance get --id computeinstance-test/);
-    assert.ok(!fs.existsSync(path.join(tmp, 's')), 'nothing ran: the VM is still starting');
+    assert.equal(lines().length, 1, 'checks if VM is already running');
+    assert.ok(!lines().some((l) => /instance start/.test(l)), 'does not start a stopped VM before wait threshold');
+    assert.equal(run('npx vitest run lib/x.test.ts', 5, false).status, 0);
+    assert.equal(lines().length, 1, 'STOPPED status is cached for 60s');
+    assert.ok(!fs.existsSync(path.join(tmp, 's')), 'nothing ran: the VM is stopped');
   } finally {
+    fs.rmSync(path.join(os.homedir(), '.cache', 'heavy-cloud', 'status.json'), { force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

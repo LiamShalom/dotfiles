@@ -79,6 +79,21 @@ case "$MODE" in
 sweep)
 	janitor_all MODE=merged
 	"$HOME/.claude/bin/chrome-reaper.sh" >/dev/null 2>&1
+	# Keep the Modal snapshot fresh whenever origin/main advances >=25 commits or changes packages/lockfile,
+	# so jobs stay on the warm pool instead of falling back to slow cold npm ci + build:packages runs.
+	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ] && [ -f "$HOME/.config/sideshift/modal-overflow/state.json" ]; then
+		base_sha=$(jq -r '.base_sha // empty' "$HOME/.config/sideshift/modal-overflow/state.json" 2>/dev/null)
+		monorepo="$HOME/sideshift-monorepo"
+		if [ -n "$base_sha" ] && [ -d "$monorepo/.git" ] && git -C "$monorepo" merge-base --is-ancestor "$base_sha" origin/main 2>/dev/null; then
+			ahead=$(git -C "$monorepo" rev-list --count "${base_sha}..origin/main" 2>/dev/null || echo 0)
+			pkg_drift=$(git -C "$monorepo" diff --name-only "${base_sha}...origin/main" -- package-lock.json packages/ 2>/dev/null | head -n 1)
+			if [ "${ahead:-0}" -ge 25 ] || [ -n "$pkg_drift" ]; then
+				lockf -s -t 0 /tmp/heavy-modal-refresh.lock "$HOME/.claude/bin/heavy-modal" build-snapshot >/dev/null 2>&1
+				rc=$?
+				[ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && log "modal snapshot sweep refresh failed (rc=$rc)"
+			fi
+		fi
+	fi
 	if [ "$(free_gb)" -lt "$TRIGGER_GB" ]; then
 		log "free $(free_gb)GB < ${TRIGGER_GB}GB: running a full janitor pass"
 		janitor_all MODE=full
@@ -86,6 +101,11 @@ sweep)
 	;;
 daily)
 	sync_main_all
+	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ]; then
+		lockf -s -t 0 /tmp/heavy-modal-refresh.lock "$HOME/.claude/bin/heavy-modal" build-snapshot >/dev/null 2>&1
+		rc=$?
+		[ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && log "modal snapshot refresh failed (rc=$rc)"
+	fi
 	start=$(free_gb)
 	janitor_all MODE=full IDLE_DAYS="${IDLE_DAYS:-3}"
 	log "free ${start}GB -> $(free_gb)GB"

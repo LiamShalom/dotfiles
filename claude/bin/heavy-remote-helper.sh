@@ -62,9 +62,15 @@ START_MARK=$'\x01HEAVY-REMOTE-START'
 if [ "$(uname)" = Linux ]; then
 	LOCK=(flock -n -E 75)
 	CLONE=(cp --reflink=auto -P)
+	# ext4 has no copy-on-write reflinks; hardlinking node_modules is instant and
+	# zero-disk (postinstall scripts replace files atomically rather than in place).
+	NM_CLONE=(cp -l -P)
+	WORK_KEEP_DEFAULT=16
 else
 	LOCK=(lockf -s -t 0)
 	CLONE=(cp -c)
+	NM_CLONE=(cp -c)
+	WORK_KEEP_DEFAULT=6
 fi
 
 mem_free_pct() {
@@ -209,7 +215,7 @@ run-locked)
 		esac
 		(cd "$wd" && find . -name node_modules -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +)
 		while read -r d; do
-			[ -n "$d" ] && [ -d "$wd/$(dirname "$d")" ] && "${CLONE[@]}" -R "$R/installs/$depkey/$d" "$wd/$d"
+			[ -n "$d" ] && [ -d "$wd/$(dirname "$d")" ] && "${NM_CLONE[@]}" -R "$R/installs/$depkey/$d" "$wd/$d"
 		done <"$R/installs/$depkey/manifest"
 		(cd "$wd" && npm run -s postinstall) >"$st/postinstall.log" 2>&1 || fail "postinstall failed (see $st/postinstall.log)"
 		echo "$depkey" >"$st/deps"
@@ -328,7 +334,7 @@ collect)
 		wdir="$R/work/$k"
 		[ -d "$wdir" ] || continue
 		n=$((n + 1))
-		if { [ "$n" -gt "${WORK_KEEP:-6}" ] || [ -n "$(find "$R/state/$k" -maxdepth 0 -mtime +0 2>/dev/null)" ]; } &&
+		if { [ "$n" -gt "${WORK_KEEP:-$WORK_KEEP_DEFAULT}" ] || [ -n "$(find "$R/state/$k" -maxdepth 0 -mtime +0 2>/dev/null)" ]; } &&
 			"${LOCK[@]}" "$R/state/$k.lock" true; then
 			repo=$(git -C "$wdir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 			git -C "${repo:-$MIRROR}" worktree remove --force "$wdir" 2>/dev/null || rm -rf "$wdir"

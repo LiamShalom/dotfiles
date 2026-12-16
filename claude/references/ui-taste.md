@@ -312,6 +312,7 @@ buttons around it.
 offers two ways out (buy from us vs. use your own key/account), the one that keeps the user on
 SideShift is the full-width `ds-blue` button and the other is a small pill or secondary button.
 - 12-16 Sidekick picker usage card, full-width black "Bring your own AI" under a small "Add usage" pill (and green add buttons in the out-of-usage modals): "Its pushing to byok instyead of add usagte and shoul dbe the blue button"
+- 12-16 same round, after three text-row cards (plain status / key-value list / one icon row) and three modals (icon+sentence / radio options / key-value numbers): "These are all poor, come up with some unique design approaches". Text rows and key-value lists in different arrangements read as one idea; a new round needs different visual metaphors (a wallet tile with pips, a chain with the broken link, a gauge, a shortfall bar, a composer takeover)
 
 ## What he approved
 

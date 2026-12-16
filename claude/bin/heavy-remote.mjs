@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOST_KEY_ALIAS, cloudTarget, readConfig as readCloudConfig } from './heavy-cloud.mjs';
+import { MODAL_REMOTE_PATHS, readModalConfig } from './heavy-modal.mjs';
 
 const HOME = os.homedir();
 const HERE = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
@@ -129,6 +130,14 @@ export function planJob(argv, { cwd, root, home, remote, pool = 'slot', linux = 
   // A job's own Gradle home becomes one shared Gradle home there (Gradle locks it for concurrent builds).
   const gh = script.match(/\bGRADLE_USER_HOME=['"]?(\/[^\s'";&|<>()]+)/);
   if (gh && remote.gradle) caches.push([gh[1].replace(/\/+$/, ''), remote.gradle]);
+  // Expand $CLAUDE_JOB_DIR/<path> before env-var checks when it points into
+  // ~/.claude/jobs/, so preflight logs redirected there map to remote.out and
+  // copy back instead of disqualifying the job.
+  const jobDir = env.CLAUDE_JOB_DIR?.replace(/\/+$/, '');
+  const jobsRoot = path.join(home, '.claude', 'jobs') + '/';
+  if (jobDir && jobDir.startsWith(jobsRoot) && path.posix.normalize(jobDir) === jobDir && !/[\s'"`$&|;<>()]/.test(jobDir)) {
+    script = script.replace(/(?<!\\)(?:\$\{CLAUDE_JOB_DIR\}|\$CLAUDE_JOB_DIR)(?=\/)/g, jobDir);
+  }
   for (const [, name] of script.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)) {
     if (env[name] !== undefined && !ENV_PASS.includes(name) && !SHELL_VARS.has(name)) {
       return { ok: false, reason: `uses $${name} from this Mac's environment` };
@@ -337,6 +346,32 @@ function git(root, args, opts = {}) {
   return r.status === 0 ? r.stdout : null;
 }
 
+const STUDIO_BUSY_DIR = path.join('/tmp', `agent-heavy-${process.getuid?.() ?? 501}`);
+const STUDIO_BUSY_TTL_MS = Number(process.env.HEAVY_STUDIO_BUSY_TTL_MS ?? 30_000);
+
+function studioBusyPath(pool) {
+  return path.join(STUDIO_BUSY_DIR, `studio-busy-${pool}.json`);
+}
+
+function readStudioBusyCache(pool, host) {
+  if (!(STUDIO_BUSY_TTL_MS > 0)) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(studioBusyPath(pool), 'utf8'));
+    if (data && data.host === host && typeof data.until === 'number' && data.until > Date.now() && typeof data.reason === 'string') {
+      return data.reason;
+    }
+  } catch {}
+  return null;
+}
+
+function writeStudioBusyCache(pool, host, reason) {
+  if (!(STUDIO_BUSY_TTL_MS > 0)) return;
+  try {
+    fs.mkdirSync(STUDIO_BUSY_DIR, { recursive: true });
+    fs.writeFileSync(studioBusyPath(pool), JSON.stringify({ host, until: Date.now() + STUDIO_BUSY_TTL_MS, reason }));
+  } catch {}
+}
+
 function parseArgs(argv) {
   const opts = {};
   let i = 0;
@@ -377,22 +412,63 @@ async function main() {
   }
   const mirror = repo === 'sideshift-monorepo' ? 'mirror.git' : `mirrors/${repo}.git`;
 
+  const forceModal = process.env.HEAVY_MODAL_FORCE === '1';
   const forceCloud = process.env.HEAVY_CLOUD_FORCE === '1';
-  let r = forceCloud ? { busy: 'skipped (HEAVY_CLOUD_FORCE=1)' } : await attempt(connection());
+  const hasModalOverride = Boolean(process.env.HEAVY_MODAL_DIR || process.env.HEAVY_MODAL_STATE);
+  const cloudBackend = process.env.HEAVY_CLOUD_BACKEND || (process.env.HEAVY_CLOUD_CONFIG && !hasModalOverride && !forceModal ? 'nebius' : 'auto');
+  let studioConn = null;
+  let cachedStudioBusy = null;
+  let r;
+  if (forceModal || forceCloud) {
+    r = { busy: `skipped (${forceModal ? 'HEAVY_MODAL_FORCE' : 'HEAVY_CLOUD_FORCE'}=1)` };
+  } else {
+    try {
+      studioConn = connection();
+    } catch {
+      studioConn = null;
+    }
+    if (!studioConn) {
+      r = { busy: 'no studio connection config' };
+    } else {
+      cachedStudioBusy = readStudioBusyCache(pool, studioConn.host);
+      r = cachedStudioBusy ? { busy: `${cachedStudioBusy} (cached)` } : await attempt(studioConn);
+    }
+  }
   if (typeof r === 'number') return r;
   if (r.skip) return skip(r.skip);
+  if (studioConn && !cachedStudioBusy && r.busy) writeStudioBusyCache(pool, studioConn.host, r.busy);
   log(`busy: ${r.busy}`);
-  // The cloud VM: only once this job has waited here, so it runs (and costs
-  // money) only while the Studio and the MacBook are both full.
-  const cloud = readCloudConfig();
-  if (!cloud || process.env.HEAVY_CLOUD === '0' || !['slot', 'quick'].includes(pool) || repo !== 'sideshift-monorepo') return 0;
-  // A quick job (one test file) may use a VM that already runs, but never starts it.
+  if (process.env.HEAVY_CLOUD === '0' || !['slot', 'quick'].includes(pool) || repo !== 'sideshift-monorepo') return 0;
   const quick = opts.quick === '1';
-  if (!forceCloud && !quick && Number(opts.waited || 0) < CLOUD_AFTER_SECS) return 0;
-  // Before cloudTarget, which starts a stopped VM: a job the VM cannot take must not start it.
+
+  // Modal microVM overflow (preferred when configured & authenticated): 0.2s boot,
+  // warm pool + unlimited ephemeral spill. Falls back to Nebius if unavailable.
+  if (cloudBackend !== 'nebius') {
+    const modal = readModalConfig();
+    if (modal) {
+      const modalFirst = process.env.HEAVY_MODAL_FIRST !== '0' && process.env.HEAVY_REMOTE_FIRST !== '0';
+      const mayRunModal = forceModal || (!forceCloud && (quick || modalFirst || Number(opts.waited || 0) >= modal.waitAfterSecs));
+      if (mayRunModal) {
+        r = await attemptModal(modal);
+        if (typeof r === 'number') return r;
+        log(`modal busy: ${r.busy ?? r.skip}`);
+      } else if (!forceCloud) {
+        log(`modal busy: waiting ${modal.waitAfterSecs}s before Modal overflow`);
+        return 0;
+      }
+    }
+    if (cloudBackend === 'modal' || forceModal) return 0;
+  }
+
+  // The Nebius cloud VM: if it is already running, use it right away (no 60s wait);
+  // if it is stopped, only start it once this job has waited CLOUD_AFTER_SECS.
+  const cloud = readCloudConfig();
+  if (!cloud) return 0;
+  const mayStart = forceCloud || (!quick && Number(opts.waited || 0) >= CLOUD_AFTER_SECS);
+  // Before cloudTarget, which may start a stopped VM: a job the VM cannot take must not touch it.
   const fit = planJob(command, { cwd, root, home: HOME, pool, linux: true, remote: { wd: '/w', out: '/o', node: '/n' } });
   if (!fit.ok) return log(`cloud busy: cannot run there: ${fit.reason}`), 0;
-  const t = cloudTarget(cloud, { start: !quick });
+  const t = cloudTarget(cloud, { start: mayStart });
   if (!t.ok) return log(`cloud busy: ${t.reason}`), 0;
   r = await attempt({
     name: 'cloud', label: 'the cloud VM', host: t.host, user: cloud.user, identity: cloud.identity,
@@ -401,6 +477,159 @@ async function main() {
   if (typeof r === 'number') return r;
   log(`cloud busy: ${r.busy ?? r.skip}`);
   return 0;
+
+  function applyCopyBack(back, rcIn, { plan, pairs, code, cancelled, label }) {
+    let rc = rcIn;
+    let copied = 0;
+    const jobRc = statOrNull(path.join(back, '.rc')) ? Number(fs.readFileSync(path.join(back, '.rc'), 'utf8').trim()) : null;
+    if (!cancelled) {
+      if (Number.isInteger(jobRc)) rc = jobRc;
+      else if (code === 255) process.stderr.write(`heavy: lost the connection to ${label} while the job ran\n`);
+    }
+    const walk = (dir, fn) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full, fn);
+        else if (e.isFile()) fn(full);
+      }
+    };
+    for (const kind of ['abs', 'wd-changed']) {
+      const base = path.join(back, kind);
+      if (!fs.existsSync(base)) continue;
+      walk(base, (f) => {
+        const to = copyDestination(kind, path.relative(base, f), { root, outputs: plan.outputs, home: HOME });
+        if (!to) return void log(`refused copy-back of ${kind}/${path.relative(base, f)}`);
+        const data = fs.readFileSync(f);
+        const text =
+          data.length < 64 * 1024 * 1024 && !data.subarray(0, 8192).includes(0) && pairs.some(([from]) => data.includes(from));
+        if (text) {
+          let rewritten = '';
+          const w = pathRewriter(pairs, (s) => (rewritten += s));
+          w.write(data);
+          w.flush();
+          fs.writeFileSync(to, rewritten);
+        } else fs.writeFileSync(to, data);
+        copied++;
+      });
+    }
+    const deletedFile = path.join(back, 'wd-deleted');
+    if (statOrNull(deletedFile)) {
+      for (const f of fs.readFileSync(deletedFile, 'utf8').split('\0').filter(Boolean)) {
+        const target2 = copyDestination('wd-changed', f, { root, outputs: [], home: HOME, mkdir: false });
+        if (target2) fs.rmSync(target2, { force: true });
+      }
+    }
+    return { rc, copied };
+  }
+
+  async function attemptModal(modal) {
+    const plan = planJob(command, { cwd, root, home: HOME, remote: MODAL_REMOTE_PATHS, pool, linux: true });
+    if (!plan.ok) return { busy: `cannot run there: ${plan.reason}` };
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heavy-modal-'));
+    const uploadsDir = path.join(tmp, 'uploads');
+    const uploadsTar = path.join(tmp, 'uploads.tar');
+    const collectDir = path.join(tmp, 'collect');
+    const cleanup = () => fs.rmSync(tmp, { recursive: true, force: true });
+    let hasUploads = false;
+    try {
+      for (const f of plan.uploads) {
+        const dest = path.join(uploadsDir, 'abs', f);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(f, dest, fs.constants.COPYFILE_FICLONE);
+        hasUploads = true;
+      }
+      for (const f of plan.outputs) {
+        if (statOrNull(path.dirname(f))?.isDirectory()) {
+          fs.mkdirSync(path.join(uploadsDir, 'abs', path.dirname(f)), { recursive: true });
+          hasUploads = true;
+        }
+      }
+      if (hasUploads) {
+        const tr = spawnSync('tar', ['-cf', uploadsTar, '-C', uploadsDir, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+        if (tr.status !== 0) {
+          cleanup();
+          return { busy: 'could not tar Modal uploads' };
+        }
+      }
+    } catch (e) {
+      cleanup();
+      return { busy: `could not stage Modal uploads: ${e.message}` };
+    }
+
+    const maxSecs = Number(opts['max-secs'] || 2700);
+    const envFile = path.join(root, '.env.local');
+    const runnerArgs = [
+      modal.runner,
+      '--root', root,
+      '--subdir', plan.subdir || '.',
+      '--script', plan.script,
+      '--collect-dir', collectDir,
+      '--start-mark', START_MARK,
+      '--max-secs', String(maxSecs),
+      ...(hasUploads ? ['--uploads-tar', uploadsTar] : []),
+      ...(plan.refs.length ? ['--refs', plan.refs.join(',')] : []),
+      ...(statOrNull(envFile)?.isFile() ? ['--env-file', envFile] : []),
+    ];
+
+    const child = spawn(modal.python, runnerArgs, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, MODAL_PROFILE: modal.profile, HEAVY_MODAL_STATE: modal.statePath },
+    });
+
+    const pairs = [[MODAL_REMOTE_PATHS.out, ''], [MODAL_REMOTE_PATHS.wd, root]].sort((a, b) => b[0].length - a[0].length);
+    const out = pathRewriter(pairs, (s) => process.stdout.write(s));
+    const err = pathRewriter(pairs, (s) => process.stderr.write(s));
+    child.stdout.on('data', (buf) => out.write(buf));
+    let seen = false;
+    let pre = '';
+    child.stderr.on('data', (buf) => {
+      if (seen) return void err.write(buf);
+      pre += buf.toString('utf8');
+      const i = pre.indexOf(START_MARK);
+      if (i < 0) return;
+      seen = true;
+      fs.writeFileSync(opts.started, '');
+      if (opts.queued) fs.rmSync(opts.queued, { force: true });
+      if (opts.pinwait) fs.rmSync(opts.pinwait, { force: true });
+      log(`modal remote: started after ${((Date.now() - started) / 1000).toFixed(1)}s :: ${command.join(' ').slice(0, 200)}`);
+      const rest = pre.slice(i + START_MARK.length).replace(/^\n/, '');
+      if (rest) err.write(Buffer.from(rest));
+    });
+    let cancelled = null;
+    for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      process.on(sig, () => {
+        cancelled = sig;
+        child.kill('SIGTERM');
+      });
+    }
+    const [code, signal] = await new Promise((resolve) => child.on('close', (c2, s) => resolve([c2, s])));
+    out.flush();
+    err.flush();
+    if (!seen) {
+      cleanup();
+      if (cancelled) return 130;
+      const tail = pre.trim().split('\n').filter(Boolean).pop() ?? `exit ${code}`;
+      return { busy: `not started (${tail})` };
+    }
+    let rc = code ?? 128 + (os.constants.signals[signal] ?? 15);
+    if (cancelled) rc = cancelled === 'SIGINT' ? 130 : 143;
+
+    let copied = 0;
+    try {
+      if (fs.existsSync(collectDir)) {
+        const res = applyCopyBack(collectDir, rc, { plan, pairs, code, cancelled, label: 'Modal' });
+        rc = res.rc;
+        copied = res.copied;
+      }
+    } catch (e) {
+      process.stderr.write(`heavy: could not copy the job's output files back from Modal (${e.message})\n`);
+      if (rc === 0) rc = 1;
+    }
+    cleanup();
+    log(`modal remote: finished rc=${rc} in ${((Date.now() - started) / 1000).toFixed(1)}s, ${copied} files back`);
+    return rc;
+  }
 
   // One remote host: the job's exit code when it ran there, else {busy} (try
   // again later) or {skip} (it can never run remotely).
@@ -440,12 +669,13 @@ async function main() {
   const remoteCall = (args, input) =>
     spawnSync('ssh', [...ssh, target, args], { input, encoding: 'utf8', timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
 
+  const cloudSlotsEnv = c.name === 'cloud' ? `HEAVY_REMOTE_SLOTS=${Number(process.env.HEAVY_CLOUD_SLOTS || 8)} ` : '';
   // 1. Probe: is the Studio up, with a free slot, disk and memory?
-  let probe = remoteCall(`${helper} probe ${depkey} ${pool}`);
+  let probe = remoteCall(`${cloudSlotsEnv}${helper} probe ${depkey} ${pool}`);
   if (probe.status === 127 || /No such file/.test(probe.stderr ?? '')) {
     const up = remoteCall(`mkdir -p ${rhome}/bin && cat > ${helper}.tmp && chmod +x ${helper}.tmp && mv ${helper}.tmp ${helper}`, fs.readFileSync(HELPER));
     if (up.status !== 0) return busy(`helper upload failed: ${up.stderr?.trim()}`);
-    probe = remoteCall(`${helper} probe ${depkey} ${pool}`);
+    probe = remoteCall(`${cloudSlotsEnv}${helper} probe ${depkey} ${pool}`);
   }
   if (probe.status !== 0) return busy(`${c.name} unreachable (${(probe.stderr || '').trim().split('\n').pop()})`);
   const p = Object.fromEntries(probe.stdout.trim().split(/\s+/).map((kv) => kv.split('=')));
@@ -532,7 +762,7 @@ async function main() {
   // 4. Run. stdout streams straight through; stderr is held until the start
   // mark, so a job that never starts leaves no trace in the agent's output.
   const maxSecs = Number(opts['max-secs'] || 2700);
-  const remoteCmd = `HEAVY_REMOTE_SUBDIR=${shq(plan.subdir || '.')} HEAVY_REMOTE_POOL=${pool} HEAVY_REMOTE_MIRROR=${shq(mirror)} HEAVY_REMOTE_SIMS=${shq(sims)} ${helper} run ${key} ${sha} ${depkey} ${job} ${maxSecs} ${shq(plan.script)}`;
+  const remoteCmd = `${cloudSlotsEnv}HEAVY_REMOTE_SUBDIR=${shq(plan.subdir || '.')} HEAVY_REMOTE_POOL=${pool} HEAVY_REMOTE_MIRROR=${shq(mirror)} HEAVY_REMOTE_SIMS=${shq(sims)} ${helper} run ${key} ${sha} ${depkey} ${job} ${maxSecs} ${shq(plan.script)}`;
   // COPYFILE_DISABLE: macOS tar would add ._ metadata files, which Linux unpacks as real files.
   const tar = spawn('tar', ['-cf', '-', '-C', stage, '.'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
   const child = spawn('ssh', [...sshOptions(c, { shared: false }), target, remoteCmd], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -608,51 +838,11 @@ async function main() {
   return rc;
 
   function copyBack() {
-  const collected = spawnSync('sh', ['-c', `ssh ${ssh.map(shq).join(' ')} ${shq(target)} ${shq(`${helper} collect ${job}`)} | tar -xf - -C ${shq(back)}`], { timeout: 300_000 });
-  if (collected.status !== 0) throw new Error(`collect exited ${collected.status}`);
-  // ssh exits 255 for a lost connection and for a job that exited 255; the
-  // helper's .rc tells them apart.
-  const jobRc = statOrNull(path.join(back, '.rc')) ? Number(fs.readFileSync(path.join(back, '.rc'), 'utf8').trim()) : null;
-  if (!cancelled) {
-    if (Number.isInteger(jobRc)) rc = jobRc;
-    else if (code === 255) process.stderr.write(`heavy: lost the connection to ${c.label} while the job ran\n`);
-  }
-  const walk = (dir, fn) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) walk(full, fn);
-      else if (e.isFile()) fn(full);
-    }
-  };
-  for (const kind of ['abs', 'wd-changed']) {
-    const base = path.join(back, kind);
-    if (!fs.existsSync(base)) continue;
-    walk(base, (f) => {
-      // The Studio is a shared machine: write only where this job was meant to.
-      const to = copyDestination(kind, path.relative(base, f), { root, outputs: plan.outputs, home: HOME });
-      if (!to) return void log(`refused copy-back of ${kind}/${path.relative(base, f)}`);
-      const data = fs.readFileSync(f);
-      // Text files (logs, reports) get this Mac's paths, like the live output.
-      const text =
-        data.length < 64 * 1024 * 1024 && !data.subarray(0, 8192).includes(0) && pairs.some(([from]) => data.includes(from));
-      if (text) {
-        let rewritten = '';
-        const w = pathRewriter(pairs, (s) => (rewritten += s));
-        w.write(data);
-        w.flush();
-        fs.writeFileSync(to, rewritten);
-      } else fs.writeFileSync(to, data);
-      copied++;
-    });
-  }
-  const deletedFile = path.join(back, 'wd-deleted');
-  if (statOrNull(deletedFile)) {
-    for (const f of fs.readFileSync(deletedFile, 'utf8').split('\0').filter(Boolean)) {
-      const target2 = copyDestination('wd-changed', f, { root, outputs: [], home: HOME, mkdir: false });
-      if (target2) fs.rmSync(target2, { force: true });
-    }
-  }
-  return rc;
+    const collected = spawnSync('sh', ['-c', `ssh ${ssh.map(shq).join(' ')} ${shq(target)} ${shq(`${helper} collect ${job}`)} | tar -xf - -C ${shq(back)}`], { timeout: 300_000 });
+    if (collected.status !== 0) throw new Error(`collect exited ${collected.status}`);
+    const res = applyCopyBack(back, rc, { plan, pairs, code, cancelled, label: c.label });
+    copied = res.copied;
+    return res.rc;
   }
   }
 }

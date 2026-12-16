@@ -102,7 +102,10 @@ export function cloudTarget(cfg, { start = true } = {}) {
   const cacheFile = path.join(CACHE, 'status.json');
   try {
     const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    if (c.state === 'RUNNING' && c.ip && Date.now() - c.at < 60_000) return { ok: true, host: cfg.host || c.ip };
+    if (Date.now() - c.at < 60_000) {
+      if (c.state === 'RUNNING' && (cfg.host || c.ip)) return { ok: true, host: cfg.host || c.ip };
+      if (!start && c.state === 'STOPPED') return { ok: false, reason: 'cloud VM is stopped (cached)' };
+    }
   } catch {}
   let s;
   try {
@@ -291,7 +294,7 @@ async function setup(args) {
   const profile = opt('profile', 'heavy-remote');
   const preset = opt('preset', '32vcpu-128gb');
   const diskGb = opt('disk-gb', '100');
-  const slots = Number(opt('slots', '4'));
+  const slots = Number(opt('slots', '8'));
   const user = 'heavy';
   const dir = path.join(HOME, '.config', 'sideshift-pool');
   const identity = path.join(dir, 'cloud_ed25519');
