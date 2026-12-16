@@ -128,3 +128,14 @@ the finish check bounced it. Prove a manager action from code or a real session 
   manager opens the right link (`/campaign-invite/link/<token>`) and picks the right creator. A link created
   later than the draft replaces an unsigned pending draft (`canReplaceInviteDraft`,
   `lib/contracts/invite-contract-revision.ts`); the cancelled draft shows "Replaced by a newer campaign invite".
+
+- **"Put this email on the account" / two accounts for one creator, one with no email** (dm: jamie stone,
+  12-16). The no-email account is usually a manager-made profile: `find_account` shows `managedBy` with
+  `origin: managed_profile`, and `talent_representations` has `contact_email` null, `claimed_at` null. The
+  creator then signed up again with their own email. The account-merge/link engine cannot take it (it needs
+  both logins to sign in). Fix: if the self-made login is empty (0 contracts, ledger, job_applications,
+  memberships), retire it with the same writes as self-delete (`authAccountData.deleteUser` +
+  `defaultAuthAccountPorts.deleteAuthUser`, one-off via ADC), check `emailUsedElsewhere` is false, then
+  dashboard `admin-tools/talent-agencies:POST` `send-claim-link { representationId, contactEmail }`. The
+  creator opens the link, enters the code, and that email becomes the profile's verified login. If the
+  self-made login holds data, do not delete it: that is a merge, bring it to Liam.
