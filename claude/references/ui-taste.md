@@ -308,6 +308,11 @@ buttons around it.
 
 - 11-09 Ads Settings → Attribution (Northbeam card shipped as four stacked full-width rows: "NO" initials tile + Connected chip, a reporting toggle row with a sentence, "0 of 4 recent ads carry Northbeam's tag / New ads carry it", "1 ad Northbeam isn't reporting / Preview test ad"): "this UI is awful. Can you do a redesign". A connected tool is not a stack of settings rows: use the tool's real logo (never initials), show its state as numbers or chips, and say the choice (where sales come from) instead of a toggle sentence. Built it as one direction without asking; a new surface gets two or three.
 
+**21. The action SideShift wants is the big blue button; the alternative is small.** When a surface
+offers two ways out (buy from us vs. use your own key/account), the one that keeps the user on
+SideShift is the full-width `ds-blue` button and the other is a small pill or secondary button.
+- 12-16 Sidekick picker usage card, full-width black "Bring your own AI" under a small "Add usage" pill (and green add buttons in the out-of-usage modals): "Its pushing to byok instyead of add usagte and shoul dbe the blue button"
+
 ## What he approved
 
 - 2026-12-15 Settings → Links (pretty links). Offered A stacked (address first, my pick), B card first, C tabs, D split (settings left, live "as people see it" preview right): "I like D, but there should be multiple options to have multiple domains". A settings page that shows its result live beside the controls beat leading with the address, even though D shows the address twice. Plan for more than one of a thing the brand owns (domains) from the first round. Same day, of the campaign wizard's Link in bio card (a "Creators' links" address row stacked on segmented controls): "I hate the campaign setup component". A wizard card stacked as label-over-control blocks, each with a full-width segmented control, reads as heavy; offer rows, a preview and a sentence instead. Of A rows (my pick) / B bio preview / C sentence: "A, but I still think it should looke more aligned with design wsystem". My rows were hand-made (outline dropdown buttons, a custom hairline row, a plain text link); inside a wizard card, build from the wizard's own parts (SectionTray like the sibling Include products card, WizardSelect, SegmentedControl, ToggleRow, FieldChromeAction) before showing, not after.
