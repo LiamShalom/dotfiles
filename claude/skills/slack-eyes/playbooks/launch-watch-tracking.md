@@ -426,3 +426,14 @@ brand's one link store; Adjust has 14 `source='approval'` links, proving the pat
 0 video approvals since connecting; 2 had 0 active contracts, 1 had 1 active contract with 0 submissions. The 4th had 5 SideChat links and
 13 `commerce_pixel_events` `event_type='click'` (no `event_name` column), sync clean (`provider_state->'appsflyer'->'lastSync'`).
 Auto-creating per active creator would have made 1 link. Split linkless stores by `contracts.status='active'` and approvals before building.
+
+## Store-connect launches (Shopify) stall before any store row
+
+Proved 2026-12-16 on the onboarding "Connect your store" watch (#12844): 4 of 4 Shopify `store_connect_started`
+left no `commerce_stores` row and no `commerce_shopify_connection_requests` row. Real brands cannot use one-click
+Shopify OAuth: `hasShopifyAppReviewAccess` (`lib/api/commerce/auth.ts:23`) opens it only to
+`SHOPIFY_APP_REVIEW_USER_ID` while the App Store listing is in review, so everyone else gets "use your own Shopify
+app" (Client ID + secret). The store-owner link (`connectShopifyFromRequest`) takes the same own-app credentials,
+so reordering the choices does not remove the step. A watch agent's "put the owner link first" is a guess: check
+those two tables before you build it. Run `scripts/bq-q.mjs` from a worktree off origin/main; write SQL with
+`$."$current_url"` paths in a heredoc file, since `$` breaks in inline shell quoting.
