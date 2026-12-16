@@ -27,6 +27,10 @@ longer matches, fix this file (step 7 of the skill).
   `PG_ALLOW_PRODUCTION=1`, run from a `sideshift-setup` worktree off origin/main. It sets `required:false`,
   `resolutionType:manual_override`; a resolved lock is never re-armed. Without the env var the dry run prints, then
   hangs on the PG pool: stop it. Check `companies.wallet_readiness_lock` on the replica after (2026-11-23).
+  If it fails with Firestore `16 UNAUTHENTICATED` / `invalid_grant` (stale keys in `.env.local`), prefix
+  `env GOOGLE_SERVICE_ACCOUNT_JSON= CLOUD_SQL_SERVICE_ACCOUNT_JSON= GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json PG_USER=liam@sideshift.app`.
+  The process prints its result and then hangs even with `PG_ALLOW_PRODUCTION=1`: run it in the background
+  to a log file, read the `"applied": true` block, then stop it (2026-12-16). No dashboard action exists for this.
 
 ## Symptom to cause to proof
 
