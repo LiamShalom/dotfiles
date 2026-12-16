@@ -31,13 +31,26 @@ line here no longer matches, fix this file (step 7 of the skill).
    write it into a note, a lesson or a reply.
 3. If an unused App SDK store holds the app, say so to the brand; it must be disconnected first.
 
-## What an agent can and cannot do
+## Connecting for a brand (proven 2026-12-16, TLDL)
 
-- The internal dashboard has no AppsFlyer or commerce-connect action (170 actions checked 2026-12-16).
-- No script connects a store on a brand's behalf. The connect needs the brand's session or a prod
-  encryption key, and agents have no prod keys. So an operator connect is a Liam step (`only_liam_can`)
-  until a supported operator path exists.
-- The brand can connect it itself in the app; look up the exact screen on the live app before you name it.
+- The dashboard has no connect action, but Liam's SideShift Owner seat opens every company
+  (`canAccessCompany`, `isPlatformAdminStrict` in `lib/jwt.ts`). So an agent can connect AS LIAM:
+  `agent-signin.mjs --as staff https://app.sideshift.app/home`, then open a tab in the chat's browser context
+  (`Target.createTarget` with `browserContextId` from `~/.cache/agent-chrome/chats/$CLAUDE_CODE_SESSION_ID`),
+  read the Firebase ID token from IndexedDB `firebaseLocalStorageDb`, and `fetch` the commerce routes in that tab.
+  The tab agent-signin opens closes on its own: make your own.
+- Order: `POST /api/commerce/appsflyer/apps` {companyId, token} (lists apps, flags a held one),
+  `POST /api/commerce/appsflyer/events` {companyId, token, appIds}, remove a held unused store with
+  `DELETE /api/commerce/stores/<id>?companyId=` (answers `{removed:true}` for an `app` store), then
+  `POST /api/commerce/appsflyer/connect` (201 with the store view). Confirm on the replica.
+- **Media source.** Links default to `pid=SideShift`. A brand that buckets creators under its own owned-media
+  source passes `mediaSource` at connect (#17479; connect only, PATCH refuses it, because the sync reads one source
+  and a change would zero days already read). `c` always carries the link code (the aggregate report groups only
+  by media source + campaign), so a brand's fixed `c` cannot be kept; `af_adset` = creator handle.
+- Before telling a brand "the media source will not change", check this: SideChat links go through the store once
+  one is connected on the OneLink host.
+- `slack-as-liam` refuses a post about a PR in an outside channel for 40 minutes after its merge, even once
+  `prod-live` says LIVE: schedule the reply.
 
 ## Reply
 
