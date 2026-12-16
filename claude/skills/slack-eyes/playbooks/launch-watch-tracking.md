@@ -437,3 +437,12 @@ app" (Client ID + secret). The store-owner link (`connectShopifyFromRequest`) ta
 so reordering the choices does not remove the step. A watch agent's "put the owner link first" is a guess: check
 those two tables before you build it. Run `scripts/bq-q.mjs` from a worktree off origin/main; write SQL with
 `$."$current_url"` paths in a heredoc file, since `$` breaks in inline shell quoting.
+
+Creators-page move day 14 (#12886, 12-16, "bulk opened -> submitted 80% drop; add an event when the bulk campaigns read fails"):
+not a failing read. `field_telemetry.webapp_request_logs` (columns `logged_at`, `level`; `status` is null) had 3 error vs 9,213 info
+lines on `/api/contracts/history` since 12-05. `creators_roster_action_chosen` (action `move`, `surface='selection_bar'`) carries
+`selected_count`: most "bulk" opens were 1 creator. The row menu offered Move only when `activeContracts > 0`, the selection bar for
+any selection, so ticked invited/ended creators got a "nothing to move" window; 5 of 18 bulk opens came from one company with 0
+campaigns (replica `companies` + `contracts`). #17232 shares `hasContractToMove` (creator-row-menu.tsx) with the bar and adds
+`creator_move_sources_loaded`. On 12-16 from ~05:20Z every GitHub Actions run in the SideShiftApp org was `startup_failure`
+(githubstatus clean, `gh` lacks admin:org): check `gh run list --limit 3` on main before waiting on CI.
