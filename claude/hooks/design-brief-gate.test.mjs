@@ -113,12 +113,20 @@ test("a brief committed on the branch counts, an old brief from main does not", 
 	assert.equal(run(onBranch, "components/a/New.tsx").decision, "allow");
 });
 
-test("a brief touched in the last 7 days counts even when the branch did not change it", () => {
+test("a recent brief merged for another feature does not open the gate for this branch", () => {
 	const root = repo();
 	putBrief(root, brief(), "2026-12-15-recent", 2);
 	git(root, "add", "-A");
 	git(root, "commit", "-q", "-m", "recent brief");
 	feature(root);
+	assert.equal(run(root, "components/a/New.tsx").decision, "deny");
+});
+
+test("outside git, a brief written in the last 7 days counts", () => {
+	const root = mkdtempSync(join(tmpdir(), "sideshift-monorepo-nogit-"));
+	mkdirSync(join(root, "components/ui"), { recursive: true });
+	writeFileSync(join(root, "components/ui/existing.tsx"), "export const x = 1\n");
+	putBrief(root, brief(), "2026-12-15-recent", 2);
 	assert.equal(run(root, "components/a/New.tsx").decision, "allow");
 });
 

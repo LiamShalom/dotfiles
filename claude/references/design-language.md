@@ -1,9 +1,9 @@
 # SideShift design language
 
-Read before you design or change SideShift UI. Distilled from Liam's reactions, 2026-09-25 to
-2026-12-17 (history: `archive/ui-taste-diary.md`, not for loading). Craft rules for spacing,
-colour, type, icons and motion are in `docs/frontend/unslop.md` in the monorepo; this file covers
-the choices before them. Where the two disagree, this file wins.
+Read before you design SideShift UI. Distilled from Liam's reactions, 09-25 to 12-17 (history,
+not for loading: `archive/ui-taste-diary.md`). Craft rules (spacing, colour, type, icons, motion)
+are in the monorepo's `docs/frontend/unslop.md`; this file wins where they disagree. Limit:
+2,500 words (`wc -w`); to add a rule, shorten another.
 
 ## What it should feel like
 
@@ -15,23 +15,22 @@ decision before the polish: the wrong form, or an invented lookalike, fails howe
 
 ## A. Framing and choosing the form
 
-1. **Give each surface one job, and cut scope before you restyle.** Six rounds polished an
-   attribution page that held a funnel, an editor and four breakdowns: "This entire thing is very
-   confusing"; the first version became one table that answers one question (11-16).
+1. **Give each surface one job, and cut scope before you restyle.** An attribution page with a
+   funnel, an editor and four breakdowns: "This entire thing is very confusing"; it became one
+   table that answers one question (11-16).
 2. **Draw a picture where the data has a shape, with the exact numbers in a shipped table under
    it.** A funnel built as nine columns: "this looks awful"; he picked a flowing funnel band over
    the table (11-14).
 3. **Lead a page about one piece of content with that content and its headline figure.** The post
-   page: the video beside one big view count beat number tabs and the Analytics card frame (11-24).
+   page: the video beside one big view count beat number tabs (11-24).
 4. **On a page whose job is a list, put the rows first and the summary in a rail beside them.**
    Workflow Runs: rows plus a right rail beat a report hero above the list (11-21).
-5. **Give a wait before a result the whole screen, in the flow's own loading screen.** A small
-   "Checking…" line above Submit: "this should be a whole loading screen" (11-23).
-6. **Show a one-at-a-time decision as a centred popup over the greyed page.** "I dont think it
-   needs to be a sidebar I think it should just be a popup that greys the bg" (11-17).
+5. **Give a wait before a result the whole screen, in the flow's own loading screen.** "this should be a whole
+   loading screen" (11-23).
+6. **Show a one-at-a-time decision as a centred popup over the greyed page.** "it should just be a
+   popup that greys the bg" (11-17).
 7. **Before you design a home for a new concept, check whether an existing object already is
-   it.** Affiliates: "just rebrand the links in bios to be affiliate links" (12-05); the bootcamp
-   is a normal job (11-22).
+   it.** "just rebrand the links in bios to be affiliate links" (12-05).
 8. **Put results on Analytics, and put actions and setup on the object's page.** Per-link
    results: "Ideally this just lands in the analytics page" (12-01).
 9. **Put a switch where the person sees the behaviour it controls; put rare setup in settings or
@@ -42,15 +41,15 @@ decision before the polish: the wrong form, or an invented lookalike, fails howe
 11. **Show no metrics before there is anything to measure.** "why does the chart show if they
     havent connected an ad account yet?" (11-05).
 12. **When a control changes what the user gets, redraw the nearest preview; cut a decorative
-    preview.** Header identities had no visible effect: "I havent seen it in practice" (10-29);
-    "There doesn't need to be a preview for link" (11-20).
+    preview.** "I havent seen it in practice" (10-29); "There doesn't need to be a preview for
+    link" (11-20).
 13. **Design a chart of named things for the real count, and keep every side of a comparison on
     screen.** A five-plus-other stacked bar: "this design wont be scalable" (12-03); three lists
     side by side beat one list behind a switch (12-04).
 14. **Open the fix instead of showing an error.** "it should just queue it instead of showing an
     error" (10-22); after a cancelled sign-in, show only the way forward (11-24).
-15. **Make one feature one screen; never put the same action on two tabs.** API keys sat on two
-    tabs: "it can be compressed into one screen" (12-07).
+15. **Make one feature one screen; never put the same action on two tabs.** "it can be compressed into
+    one screen" (12-07).
 
 ## B. Reuse
 

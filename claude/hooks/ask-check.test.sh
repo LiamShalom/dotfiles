@@ -59,4 +59,8 @@ expect silent 'a message that is not a direction ask is allowed'    '' 'Round 1 
 small=$(mkrepo small); brief "$small" small
 expect silent 'direction ask, small brief is not gated'             '' "$ASK" "$small"
 expect silent 'direction ask, no brief at all is not gated'         '' "$ASK" "$(mktemp -d "${TMPDIR:-/tmp}/ask-check-none-XXXXXX")"
+nob=$(mkrepo nobrief); rm -r "$nob/docs"
+expect silent 'direction ask, no brief, no UI change is not gated'  '' "$ASK" "$nob"
+mkdir -p "$nob/components/x"; printf 'export {}\n' >"$nob/components/x/Page.tsx"
+expect flag   'direction ask, no brief, UI changed is refused'      'changed UI code and has no design/brief.json' "$ASK" "$nob"
 exit $fail

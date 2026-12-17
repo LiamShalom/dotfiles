@@ -10,7 +10,7 @@
 // Exit 0 complete, 1 incomplete (one line per missing item on stdout), 2 usage error.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const SOURCES = ["saasframe", "shadcn", "carbon", "primer", "atlassian", "polaris", "component.gallery", "figma-community", "competitor-capture", "own"];
@@ -216,8 +216,25 @@ function branchFeatures(root) {
 	return names;
 }
 
+const UI_FILE = /^(components|app)\/.*\.tsx$|\.swift$|\/ui\/.*\.kt$/;
+
+// Whether this branch (committed or not) changed a UI source file.
+function branchChangedUi(root) {
+	const files = [];
+	for (const base of ["origin/main", "main", "master"]) {
+		try {
+			files.push(...git(root, ["diff", "--name-only", `${base}...HEAD`]).split("\n"));
+			break;
+		} catch {}
+	}
+	try {
+		files.push(...git(root, ["status", "--porcelain", "-uall"]).split("\n").map((l) => l.slice(3)));
+	} catch {}
+	return files.some((f) => UI_FILE.test(f.trim()));
+}
+
 // The brief the current work belongs to: the newest design/brief.json in a feature folder that this branch
-// changed, else the newest one written in the last 7 days. Returns { path, dir } or null.
+// changed or has uncommitted; outside git, the newest one written in the last 7 days. Returns { path, dir } or null.
 export function findActiveBrief(root, now = Date.now()) {
 	const base = join(root, "docs/features");
 	let names;
@@ -238,17 +255,16 @@ export function findActiveBrief(root, now = Date.now()) {
 	const onBranch = branchFeatures(root);
 	const own = briefs.find((b) => onBranch.has(b.name));
 	if (own) return own;
-	// Every other brief is tracked and unchanged here (branchFeatures holds the changed and untracked ones).
-	// A checkout stamps tracked files with the time of the checkout, so age them by their last commit.
-	const committedAt = (b) => {
-		try {
-			const t = Number(git(root, ["log", "-1", "--format=%ct", "--", relative(root, b.path)]).trim());
-			return t > 0 ? t * 1000 : b.mtime;
-		} catch {
-			return b.mtime;
-		}
-	};
-	return briefs.find((b) => now - committedAt(b) <= 7 * 864e5) ?? null;
+	// In a git repo only this branch's own briefs count: a brief merged to main for another feature must not
+	// open the gate for every branch. Outside git there is no branch, so a brief written in the last 7 days counts.
+	let inGit = true;
+	try {
+		git(root, ["rev-parse", "--is-inside-work-tree"]);
+	} catch {
+		inGit = false;
+	}
+	if (inGit) return null;
+	return briefs.find((b) => now - b.mtime <= 7 * 864e5) ?? null;
 }
 
 const DIRECTION_ASK = /\b(pick|choose|select|approve|approval|which (one|direction|option|design)|your (call|pick|choice))\b[^.\n]{0,120}\b(directions?|options?|designs?|variants?|layouts?)\b|\b(directions?|options?|designs?|variants?|layouts?)\b[^.\n]{0,120}\b(pick|choose|select|approve|approval|which)\b/i;
@@ -262,7 +278,16 @@ export function askGate(input) {
 	const root = input?.cwd ? repoRootOf(input.cwd) : null;
 	if (!root) return "";
 	const active = findActiveBrief(root);
-	if (!active) return "";
+	if (!active) {
+		// A redesign of an existing page edits files, so the new-file gate never saw it. Ask for a brief when this
+		// branch changed UI code but wrote none.
+		if (!branchChangedUi(root)) return "";
+		return [
+			"You ask the operator to pick or approve a design direction, but this branch changed UI code and has no design/brief.json.",
+			"Run the design skill (stages 1-7): write docs/features/<date>-<slug>/design/brief.json, critique the directions, then ask with the ones that passed. A small change needs only a small brief.",
+			"If this ask is not about a design direction, repeat the last line of your message word for word and nothing else.",
+		].join("\n");
+	}
 	const b = readJson(active.path);
 	if (b.error || str(b.value?.size) !== "large") return "";
 	const cpath = newestCritique(active.dir);
