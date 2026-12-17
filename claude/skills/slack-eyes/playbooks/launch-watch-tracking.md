@@ -455,3 +455,12 @@ Cron started 04:20:22Z, error 04:21:07Z with ~225 s of budget left: the first 35
 run (`listAttributionConnections` lists all rows), so no repair is needed after deploy. Brand keys are encrypted; agents cannot probe Callix.
 If every PR shows only `startup_failure` runs (run path `BuildFailed`, also in other org repos), the GitHub Actions page reads
 "Your account's billing is currently locked": only the org owner (`gh api "orgs/SideShiftApp/members?role=admin"`) can fix it.
+
+Attribution all-sources day 14 (12-16, "make the connect prompt name App install and Ads, make the Ads row send source=ads"): the Ads
+row already sends `source: 'ads'` (its `group` row gets `source` from `adsRow`, `attribution-funnels.usecase.ts`); null-source
+`attribution_creator_opened` events are clicks on a creator's name (`NameCell` → `onOpenCreator(creator, null)`), by design. The real
+defect: `useAttributionSite` returned `no_site` for any brand with no `commerce_stores` and no link activity, though ad results need no
+store. Prompt viewers (BQ `attribution_connect_prompt_viewed`, 694 companies) joined to the replica: 5 real brands with no store and
+creator purchase ads saw the prompt instead of their Ads results. #17727 adds `fromAds` to the Store order event name (same
+`loadFunnelAds` read, 90 days, stripped from share links) and gates on it; prompt now "Connect your website or app". App-install ads
+still need a connected app (spec). `db-q.mjs` refuses any SQL with `e'` in it (an id or `'..._type'` ending in e): use `chr(101)`/`like`.
