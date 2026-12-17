@@ -44,9 +44,11 @@ link() {
 # The GUI launchd domain can defer interval jobs while this Mac is locked.
 # Keep the offline-only fallback in the system cron daemon; never replace other entries.
 install_disk_pressure_cron() {
-	local current status line next
+	local current status line next legacy marker
 	local heartbeat_dir="$HOME/.local/share/sideshift-maintenance"
-	line='*/5 * * * * /bin/bash "$HOME/.claude/bin/maintenance.sh" pressure >/dev/null 2>&1 && /usr/bin/touch "$HOME/.local/share/sideshift-maintenance/last-cron-success"'
+	marker='# dotfiles: disk-pressure'
+	legacy='*/5 * * * * /bin/bash "$HOME/.claude/bin/maintenance.sh" pressure >/dev/null 2>&1 && /usr/bin/touch "$HOME/.local/share/sideshift-maintenance/last-cron-success"'
+	line="$legacy $marker"
 	status=0
 	current=$(LC_ALL=C crontab -l 2>&1) || status=$?
 	if [ "$status" -ne 0 ]; then
@@ -56,12 +58,19 @@ install_disk_pressure_cron() {
 		esac
 	fi
 	mkdir -p "$heartbeat_dir"
-	if printf '%s\n' "$current" | grep -Fxq -- "$line"; then
+	next=$(printf '%s\n' "$current" | awk -v marker="$marker" -v legacy="$legacy" -v line="$line" '
+		$0 == legacy || (length($0) >= length(marker) && substr($0, length($0)-length(marker)+1) == marker) {
+			if (!seen++) print line
+			next
+		}
+		length($0) || NR > 1 { print }
+		END { if (!seen) print line }
+	')
+	if [ "$next" = "$current" ]; then
 		echo "ok       disk pressure cron (already installed)"
 		return
 	fi
-	if [ -n "$current" ]; then next="$current"$'\n'"$line"; else next="$line"; fi
-	printf '%s\n' "$next" | crontab -
+	printf '%s\n' "$next" | crontab - || return
 	echo "installed disk pressure cron (every 5 minutes)"
 }
 
@@ -204,7 +213,7 @@ for tpl in "$DOTFILES_DIR"/launchd/*.plist; do
 	fi
 done
 
-install_disk_pressure_cron
+install_disk_pressure_cron || echo "WARNING: disk pressure cron was not installed" >&2
 
 echo
 echo "Done. Not handled automatically (see README):"

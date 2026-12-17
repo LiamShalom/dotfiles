@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     git("add", ".gitignore")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Ignore caches")
     roots = {}
-    for name in ("active", "idle", "tracked"):
+    for name in ("active", "idle", "tracked", "recent"):
         root = roots[name] = repo / ".worktrees" / name
         git("worktree", "add", "-qb", name, str(root))
         for cache in (".next", "node_modules"):
@@ -24,7 +24,10 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
         note = root / "local-notes.txt"
         note.write_text("valuable local work")
         old = time.time() - 3 * 86400
-        for item in (note, root / ".gitignore"):
+        dated = [note, root / ".gitignore"]
+        if name != "recent":
+            dated += [root / ".next", root / ".next/generated"]
+        for item in dated:
             os.utime(item, (old, old))
     repos_file = home / "repos.txt"
     repos_file.write_text("repo https://github.com/fixture/never-used.git\n")
@@ -47,6 +50,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
                 assert roots["idle"].joinpath(cache).exists() == (mode == "1"), (mode, cache)
             for cache in (".next", "node_modules"):
                 assert roots["tracked"].joinpath(cache, "generated").is_file()
+            assert roots["recent"].joinpath(".next", "generated").is_file()
             for root in roots.values():
                 assert root.joinpath("local-notes.txt").read_text() == "valuable local work"
         subprocess.run(["/bin/bash", str(bin_dir / "maintenance.sh"), "sweep"], env=dict(env, DRY_RUN="1"), check=True, timeout=50)

@@ -108,8 +108,12 @@ sweep)
 			fi
 		fi
 	fi
+	if [ "$(free_gb)" -lt 80 ]; then
+		janitor_all MODE=full
+	fi
 	;;
 daily)
+	start=$(free_gb)
 	pressure_cleanup
 	sync_main_all
 	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ]; then
@@ -117,7 +121,6 @@ daily)
 		rc=$?
 		[ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && log "modal snapshot refresh failed (rc=$rc)"
 	fi
-	start=$(free_gb)
 	janitor_all MODE=full IDLE_DAYS="${IDLE_DAYS:-3}"
 	log "free ${start}GB -> $(free_gb)GB"
 	;;

@@ -40,6 +40,7 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 REPO="${REPO:-$HOME/sideshift-monorepo}"
 GH_REPO="${GH_REPO:-SideShiftApp/sideshift-monorepo}"
 MODE="${MODE:-full}"
+SELF=$(realpath "$0") || exit 1
 NEXT_AGE_DAYS="${NEXT_AGE_DAYS:-3}"
 IDLE_DAYS="${IDLE_DAYS:-10}"
 ACTIVE_MINUTES="${ACTIVE_MINUTES:-30}"
@@ -95,7 +96,7 @@ run() {
 # lockf drops the cache lease even if this process is killed.
 if [ "$MODE" = "cache" ]; then
   if [ "${1:-}" != "--cache-lock-held" ]; then
-    lockf -ks -t 0 "$LOG_DIR/worktree-cache.lock" /bin/bash "$0" --cache-lock-held
+    lockf -ks -t 0 "$LOG_DIR/worktree-cache.lock" /bin/bash "$SELF" --cache-lock-held
     rc=$?
     if [ "$rc" = 75 ]; then
       log "another worktree cache pass is already running — skipping caches"
@@ -136,7 +137,7 @@ ALL_WT=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}
 
 # The full run delegates these passes to the same local cache lease as pressure.
 if [ "$MODE" = "full" ]; then
-  MODE=cache "$0" || log "WARN: local cache pass failed"
+  MODE=cache /bin/bash "$SELF" || log "WARN: local cache pass failed"
 fi
 CACHE_WT=""
 [ "$MODE" != "cache" ] || CACHE_WT="$ALL_WT"
@@ -205,7 +206,11 @@ PRESSURE=0
 safe_cache() {
   [ "$MODE" = "cache" ] || return 0
   local tracked
-  [ ! -L "$1/$2" ] && git -C "$1" check-ignore --quiet -- "$2" || return 1
+  [ ! -L "$1/$2" ] || return 1
+  if ! git -C "$1" check-ignore --quiet -- "$2"; then
+    log "  skip $2 (not ignored): $1"
+    return 1
+  fi
   tracked=$(git -C "$1" ls-files -- "$2") || return 1
   [ -z "$tracked" ]
 }
@@ -219,7 +224,10 @@ while IFS= read -r wt; do
   [ -d "$wt/.next" ] || continue
   safe_cache "$wt" .next || continue
   nd="$wt/.next"
-  if [ "$PRESSURE" = "0" ]; then
+  if [ "$PRESSURE" = "1" ]; then
+    # A finished build may be between steps, with no Next process yet.
+    [ -z "$(find "$nd" -mmin -60 -print -quit 2>/dev/null)" ] || continue
+  else
     [ -n "$(find "$nd" -maxdepth 0 -mtime "+${NEXT_AGE_DAYS}" 2>/dev/null)" ] || continue
   fi
   if next_busy "$wt"; then
