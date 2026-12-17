@@ -201,7 +201,12 @@ Every skip is logged and reviewed.
 **Web.** Add the preview route `app/dev-<slug>-preview/` (`page.tsx` + `preview.tsx`, copied
 from an existing `dev-*-preview`). It 404s outside development and Vercel preview, and renders
 inside the real page's scope (`.design-system-scope`). Fixtures stay in the route. When the new
-UI is part of a shipped page, wire it into that page once a direction is chosen. Then run the
+UI goes into a shipped page, measure that page's host width first (the card or column it sits
+in, on the preview at 1440 and 1280) and wrap the preview's component in `w-full max-w-[<that
+width>]`: container-query breakpoints fire on the host, so a wider preview shows a layout the
+real page never draws (2026-12-17: timing B drawn in an 896px preview, absent from the 640px
+Settings card). Wire it into that page once a direction is chosen, and show the operator the
+chosen direction on the real page, not the dev route. Then run the
 width sweep: `node scripts/responsive-sweep.mjs --tab <id>`. Fix every failure and look at
 every screenshot.
 
