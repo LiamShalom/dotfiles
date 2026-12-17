@@ -5,7 +5,7 @@
 # also be run by hand.
 #
 #   sweep   every 15 min  worktrees of merged/closed PRs, in every repo; abandoned
-#                         headless agent Chromes (memory); a full janitor run if
+#                         headless agent Chromes (memory); an offline cache pass first if
 #                         free disk drops under TRIGGER_GB
 #   daily   04:00         fast-forward local main to origin/main in every repo;
 #                         stale .next caches, node_modules of worktrees idle
@@ -26,9 +26,9 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 MODE="${1:-status}"
 REPOS_FILE="${REPOS_FILE:-$HOME/dotfiles/migrate/repos.txt}"
-JANITOR="$HOME/.claude/bin/worktree-janitor.sh"
+JANITOR="$(dirname "$(realpath "$0")")/worktree-janitor.sh"
 LOG="$HOME/.claude/logs/maintenance.log"
-TRIGGER_GB="${TRIGGER_GB:-80}"
+TRIGGER_GB="${TRIGGER_GB:-150}"
 ARCHIVE_KEEP_DAYS="${ARCHIVE_KEEP_DAYS:-60}"
 mkdir -p "$(dirname "$LOG")"
 
@@ -75,10 +75,24 @@ sync_main_all() {
 	done <"$REPOS_FILE"
 }
 
+pressure_cleanup() {
+	local start
+	start=$(free_gb)
+	if [ "$start" -lt "$TRIGGER_GB" ]; then
+		log "free ${start}GB < ${TRIGGER_GB}GB: running offline cache cleanup"
+		janitor_all MODE=cache PRESSURE_GB="$TRIGGER_GB"
+		log "offline cache cleanup: free ${start}GB -> $(free_gb)GB"
+	fi
+}
+
 case "$MODE" in
+pressure)
+	pressure_cleanup
+	;;
 sweep)
-	janitor_all MODE=merged
+	pressure_cleanup
 	"$HOME/.claude/bin/chrome-reaper.sh" >/dev/null 2>&1
+	janitor_all MODE=merged
 	# Keep the Modal snapshot fresh whenever origin/main advances >=25 commits or changes packages/lockfile,
 	# so jobs stay on the warm pool instead of falling back to slow cold npm ci + build:packages runs.
 	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ] && [ -f "$HOME/.config/sideshift/modal-overflow/state.json" ]; then
@@ -94,19 +108,19 @@ sweep)
 			fi
 		fi
 	fi
-	if [ "$(free_gb)" -lt "$TRIGGER_GB" ]; then
-		log "free $(free_gb)GB < ${TRIGGER_GB}GB: running a full janitor pass"
+	if [ "$(free_gb)" -lt 80 ]; then
 		janitor_all MODE=full
 	fi
 	;;
 daily)
+	start=$(free_gb)
+	pressure_cleanup
 	sync_main_all
 	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ]; then
 		lockf -s -t 0 /tmp/heavy-modal-refresh.lock "$HOME/.claude/bin/heavy-modal" build-snapshot >/dev/null 2>&1
 		rc=$?
 		[ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && log "modal snapshot refresh failed (rc=$rc)"
 	fi
-	start=$(free_gb)
 	janitor_all MODE=full IDLE_DAYS="${IDLE_DAYS:-3}"
 	log "free ${start}GB -> $(free_gb)GB"
 	;;
@@ -153,7 +167,7 @@ status)
 	grep -E "=== (janitor done|free)" "$HOME/.claude/logs/worktree-janitor.log" 2>/dev/null | tail -n 6
 	;;
 *)
-	echo "usage: maintenance.sh sweep|daily|weekly|status" >&2
+	echo "usage: maintenance.sh sweep|pressure|daily|weekly|status" >&2
 	exit 2
 	;;
 esac
