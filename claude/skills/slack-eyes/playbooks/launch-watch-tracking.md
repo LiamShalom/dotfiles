@@ -465,3 +465,13 @@ store. Prompt viewers (BQ `attribution_connect_prompt_viewed`, 694 companies) jo
 creator purchase ads saw the prompt instead of their Ads results. #17727 adds `fromAds` to the Store order event name (same
 `loadFunnelAds` read, 90 days, stripped from share links) and gates on it; prompt now "Connect your website or app". App-install ads
 still need a connected app (spec). `db-q.mjs` refuses any SQL with `e'` in it (an id or `'..._type'` ending in e): use `chr(101)`/`like`.
+
+Creatives on Ads Overview day 14 (#12924, 12-17, "20 has_ads companies never shown Creatives, 631-ad one suspicious"): before you
+suspect the breakdown query, check the viewer's seat. `/ads` Overview mounts Ad Performance only when `canViewAnalytics`
+(`ads-hub.tsx`) and `canViewFinancials` (`paidShareAllowed`, `analytics-dashboard.tsx`) hold; the 631-ad company's only viewer
+was an Employee seat with `permissions.analytics: false` (Firestore `users/<companyId>/members/<uid>`) and never called
+`/api/analytics/paid-breakdown`. Prove which read ran with BQ `field_telemetry.pg_analytics_queries` (`query_name =
+'paid-breakdown-pg'`, `route`, `params_raw`, `company_id`): `/api/ads/paid-breakdown` is the hub's own read, `/api/analytics/...`
+the dashboard's. A window with no delivery shows the empty card, not Ad Performance. #18253 adds `ad_performance` to
+`ads_page_viewed`, reports the empty Overview as `creatives: 0`, and the watch excludes both. BQ JSONPath for `$`-keys:
+`'$."$current_url"'`; `TIMESTAMP('…')` around literals in BETWEEN.
