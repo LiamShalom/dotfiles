@@ -274,6 +274,13 @@ run the critic again with `--round <n+1>`. It reads the earlier rounds as histor
 - Stop after 3 rounds.
 - A direction that still fails is dropped or replaced: a new direction with its own structure
   goes back through stages 4–7.
+- When the critic says two directions share one structure, keep the one with fewer parts
+  (fewer columns, controls and numbers), even if the critic preferred the other one. It
+  answers the job with less. Then replace the dropped one with a truly different structure,
+  or show only the two that differ.
+  - Pilot 1 (funnel, 12-17) did the opposite. It kept a column per funnel step over a ranked
+    list of one goal number. The ranked list was what he had accepted, and "one table that
+    answers one question" was his later rule.
 - If fewer than 2 directions pass (1 for a small change or a twin), go back to stage 4 once.
 - If the second pass also ends short, stop. Tell the operator in chat which directions failed
   and the critic's reason for each, and ask whether to proceed with the one that passed.
