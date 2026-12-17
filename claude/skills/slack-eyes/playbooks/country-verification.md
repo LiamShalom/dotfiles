@@ -35,6 +35,11 @@ verification". Brands never see the ID country; the creator sees it on `/verify-
   override (only per-campaign `residence-exception`). Also check `country` on the Whop `idpf_*`: `prefill` defaults it
   from `users.country`, so an expat who types a UK address without changing the dropdown gets their signup country.
 
+- **iOS "Verification unavailable" + "Try again" loop** on an `id_country_mismatch` creator = iOS 2.30 or older: its
+  `ResidenceVerification.swift` title switch has no `id_country_mismatch` case and `canStart` excludes it (added in
+  mobile #406, shipped 2.31). Check the app version in PostHog 202481 (`properties.$app_version` by distinct_id); the
+  fix is updating the app. A visa / foreign passport for a resident is not accepted by design (support-agent prompt).
+
 ## Checks
 
 1. Find the creator (`persons.name`, email), then `select verified_country, verified_country_reason,
