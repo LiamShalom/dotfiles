@@ -13,7 +13,7 @@ const ref = (product, source = "saasframe") => ({ product, source, link: `https:
 const brief = (over = {}) => ({
 	size: "large",
 	platform: "web",
-	sibling: { route: "/discover", shots: [] },
+	sibling: { route: "/discover", shots: ["design/shots/sibling-1280.png"] },
 	reuse: [{ component: "components/ui/card", for: "tile" }],
 	references: [ref("linear"), ref("notion", "shadcn"), ref("stripe", "own"), ref("vercel", "carbon"), ref("github", "primer")],
 	directions: [

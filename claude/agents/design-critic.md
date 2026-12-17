@@ -30,8 +30,15 @@ names.
   direction against the job and hierarchy the brief states.
 - **Sibling screenshots**: the shipped screen this one must sit beside.
 - **Direction screenshots** at desktop and phone width (or iPhone sizes).
-- **Earlier critique rounds**, if any. Do not re-raise an issue already fixed. Do not reverse
-  a judgment without a new reason.
+- **Earlier critique rounds**, if any. Each round the author fixes only the top issue of each
+  direction, so lower issues from earlier rounds stay open on purpose:
+  - list them again at the same severity, without "still not fixed";
+  - never raise an issue's severity because it is still open;
+  - do not re-raise an issue already fixed;
+  - do not reverse a judgment without a new reason.
+- **A twin**, when the brief names one (`twin`): the shipped screen or component that already
+  does this job. A direction that ports the twin faithfully is the expected answer; judge only
+  whether it fits this screen.
 
 ## How to judge
 

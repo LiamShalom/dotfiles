@@ -165,3 +165,24 @@ test("CLI: a small brief needs one passing direction, read from the brief", () =
 	const d = files(small, { "critique-1.json": critique(["pass"]) });
 	assert.equal(run(join(d, "brief.json"), "--critique", join(d, "critique-1.json")).status, 0);
 });
+
+test("a brief with a shipped twin needs one direction, no outside references, and one passing critique", async () => {
+	const { validateBrief, validateCritique } = await import("./design-brief-check.mjs");
+	const twinBrief = {
+		size: "large", platform: "web", reuse: [{ component: "components/filters/sections/campaign-filter-section.tsx", for: "campaign field" }],
+		sibling: { route: "/analytics", shots: ["design/shots/sibling-1280.png"] },
+		twin: { file: "components/filters/sections/campaign-filter-section.tsx", route: "/analytics" },
+		references: [], directions: [{ id: "A", structure: "the Analytics campaign field" }],
+	};
+	assert.deepEqual(validateBrief(twinBrief), []);
+	assert.ok(validateBrief({ ...twinBrief, twin: { file: "x" } }).some((m) => m.includes("twin needs file and route")));
+	const oneDir = { directions: [{ id: "A", verdict: "pass", issues: [] }] };
+	assert.deepEqual(validateCritique(oneDir, "large", true), []);
+	assert.ok(validateCritique(oneDir, "large", false).length > 0);
+});
+
+test("a large brief needs sibling shots", async () => {
+	const { validateBrief } = await import("./design-brief-check.mjs");
+	const msgs = validateBrief({ size: "large", platform: "web", reuse: [{ component: "x", for: "y" }], sibling: { route: "/x", shots: [] }, references: [], directions: [] });
+	assert.ok(msgs.some((m) => m.includes("sibling.shots is empty")));
+});

@@ -73,10 +73,15 @@ export function validateBrief(brief) {
 
 	const sibling = brief.sibling && typeof brief.sibling === "object" ? brief.sibling : {};
 	if (!str(sibling.route)) out.push("sibling.route is not set (the nearest shipped screen)");
+	if (!nonEmptyArray(sibling.shots)) out.push("sibling.shots is empty (screenshots of the sibling at 1280 and 390)");
 	for (const [i, s] of (Array.isArray(sibling.shots) ? sibling.shots : []).entries()) checkPaths(`sibling.shots[${i}]`, s, out);
 
+	// A shipped twin (a screen that already does this job) ends the search: one direction, the twin, no outside references.
+	const twin = hasTwin(brief);
+	if (brief.twin != null && !twin) out.push("twin needs file and route (the shipped screen or component that already does this job)");
+
 	const refs = Array.isArray(brief.references) ? brief.references : [];
-	if (refs.length < 5) out.push(`references: ${refs.length} of at least 5`);
+	if (!twin && refs.length < 5) out.push(`references: ${refs.length} of at least 5`);
 	const products = new Set();
 	for (const [i, r] of refs.entries()) {
 		const ref = r && typeof r === "object" ? r : {};
@@ -91,10 +96,10 @@ export function validateBrief(brief) {
 			if (k !== "link" && Array.isArray(v) && /shot|image|img|screenshot|path|file/i.test(k)) for (const [j, x] of v.entries()) checkPaths(`references[${i}].${k}[${j}]`, x, out);
 		}
 	}
-	if (products.size < 3) out.push(`references come from ${products.size} distinct product(s), need at least 3`);
+	if (!twin && products.size < 3) out.push(`references come from ${products.size} distinct product(s), need at least 3`);
 
 	const dirs = Array.isArray(brief.directions) ? brief.directions : [];
-	if (dirs.length < 2 || dirs.length > 3) out.push(`directions: ${dirs.length}, need 2 or 3`);
+	if (twin ? dirs.length < 1 || dirs.length > 3 : dirs.length < 2 || dirs.length > 3) out.push(`directions: ${dirs.length}, need ${twin ? "1 (the twin) to 3" : "2 or 3"}`);
 	const seen = new Map();
 	for (const [i, d] of dirs.entries()) {
 		const s = norm(d?.structure);
@@ -108,8 +113,14 @@ export function validateBrief(brief) {
 	return out;
 }
 
-// Missing items for a critique round. `size` comes from the brief ("small" needs one passing direction).
-export function validateCritique(critique, size = "large") {
+export function hasTwin(brief) {
+	const t = brief && typeof brief.twin === "object" && brief.twin ? brief.twin : null;
+	return !!(t && str(t.file) && str(t.route));
+}
+
+// Missing items for a critique round. `size` comes from the brief; a small change or a brief with a
+// shipped twin needs one passing direction, a large one two.
+export function validateCritique(critique, size = "large", twin = false) {
 	const out = [];
 	if (!critique || typeof critique !== "object" || !Array.isArray(critique.directions)) return ["critique has no directions array"];
 	let passing = 0;
@@ -121,7 +132,7 @@ export function validateCritique(critique, size = "large") {
 			if (!CATEGORIES.includes(str(is?.category))) out.push(`critique directions[${i}].issues[${j}].category ${JSON.stringify(is?.category ?? null)} is not one of ${CATEGORIES.join("|")}`);
 		}
 	}
-	const need = size === "small" ? 1 : 2;
+	const need = size === "small" || twin ? 1 : 2;
 	if (passing < need) out.push(`critique has ${passing} passing direction(s), need at least ${need}`);
 	return out;
 }
@@ -243,11 +254,11 @@ export function askGate(input) {
 	const b = readJson(active.path);
 	if (b.error || str(b.value?.size) !== "large") return "";
 	const cpath = newestCritique(active.dir);
-	const problems = cpath ? (() => { const c = readJson(cpath); return c.error ? [c.error] : validateCritique(c.value, "large"); })() : [`no design/critique-*.json in ${active.dir}`];
+	const problems = cpath ? (() => { const c = readJson(cpath); return c.error ? [c.error] : validateCritique(c.value, "large", hasTwin(b.value)); })() : [`no design/critique-*.json in ${active.dir}`];
 	if (!problems.length) return "";
 	return [
 		`You ask the operator to pick or approve a design direction, but the large brief ${active.path} has no passing critique round (${problems.join("; ")}).`,
-		"The operator sees only directions that a design-critic round passed: at least 2 passing directions in design/critique-<round>.json. Run the critic (design skill, stage 7), fix the top issue per round (3 rounds at most), write the critique file, and ask again with the passing directions.",
+		"The operator sees only directions that a design-critic round passed: at least 2 passing directions in design/critique-<round>.json (1 when the brief names a shipped twin). Run the critic (design skill, stage 7), fix the top issue per round (3 rounds at most), write the critique file, and ask again with the passing directions.",
 		"If this ask is not about this brief's directions, repeat the last line of your message word for word and nothing else.",
 	].join("\n");
 }

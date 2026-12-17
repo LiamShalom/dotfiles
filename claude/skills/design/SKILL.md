@@ -88,7 +88,7 @@ Write the first fields of `brief.json` and their readable form at the top of `de
 - **The sibling.** The closest shipped screen he approved. Take 1280 and 390 screenshots of it
   with `node ~/.claude/bin/agent-signin.mjs [--as creator] <url>` on an account that has data.
   On iOS, take simulator screenshots of the sibling screen.
-- **Peers.** Check who else is redesigning this page: `ListAgents`, and
+- **Peers.** Check who else is redesigning this page: `ListAgents` (where you have it), and
   `git branch -r --sort=-committerdate | head -30`. Read their `design.md`. (11-07: "check the
   other chat".)
 - **Real counts.** For anything that draws one mark or row per named thing, read the real
@@ -115,9 +115,11 @@ Write what you find into `brief.json`:
 
 Three shapes end the search early:
 - **A twin already exists.** The brand page that does this job (for a creator surface), the
-  creator page (for a brand surface), or any shipped screen with the same job. There is no
-  directions round. Build that page in this side's kit, with a table of what you took and what
-  you dropped. (12-03 API keys: "reference the brand side API & MCP page"; 11-24: "reuse the
+  creator page (for a brand surface), or any shipped screen or component with the same job
+  (for example the same field in a neighbouring filter panel). There is no directions round:
+  set `twin: {file, route}` in `brief.json`, write one direction (the twin), and skip stage 3.
+  The gates then need one passing direction. Build it in this side's kit, with a table of what
+  you took and what you dropped. (12-03 API keys: "reference the brand side API & MCP page"; 11-24: "reuse the
   same one we use for the campaign invite screen".)
 - **A new kind of something the product already lists.** It goes inside that list's own
   control. (11-28: "use the same commission rules modal".)
@@ -266,13 +268,16 @@ If the critic cannot run, stop and say so. Never show directions it has not revi
 
 ### 8. Fix, one issue per round
 
-Fix only the single highest-severity issue across the directions. Re-screenshot, then run the
-critic again with `--round <n+1>`. It reads the earlier rounds as history.
+In each surviving direction, fix only its single highest-severity issue. Re-screenshot, then
+run the critic again with `--round <n+1>`. It reads the earlier rounds as history.
 
 - Stop after 3 rounds.
 - A direction that still fails is dropped or replaced: a new direction with its own structure
   goes back through stages 4–7.
-- If fewer than 2 directions pass (1 for a small change), go back to stage 4.
+- If fewer than 2 directions pass (1 for a small change or a twin), go back to stage 4 once.
+- If the second pass also ends short, stop. Tell the operator in chat which directions failed
+  and the critic's reason for each, and ask whether to proceed with the one that passed.
+  Do not ask him to pick.
 
 Whole-page rewrites between rounds are not allowed. In the research they made results worse
 than the first draft.
