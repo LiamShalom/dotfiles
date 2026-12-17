@@ -96,3 +96,19 @@ test('sourceKey groups examples by canvas', async () => {
   assert.equal(sourceKey('canvas 221fc493 (Workflow runs) round 2, frame "A"'), 'canvas:221fc493')
   assert.equal(sourceKey('add'), 'add')
 })
+
+test('DESIGN_CRITIC_HOLDOUT keeps a canvas out of the few-shot examples', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'holdout-'))
+  for (const [id, label, canvas] of [['e1', 'accept', 'aaa'], ['e2', 'reject', 'aaa'], ['e3', 'accept', 'bbb'], ['e4', 'reject', 'bbb']]) {
+    mkdirSync(join(root, id), { recursive: true })
+    writeFileSync(join(root, id, 'shot-1280.png'), 'png')
+    writeFileSync(join(root, id, 'label.json'), JSON.stringify({ label, words: 'x', kind: 'modal', date: '2026-12-01', platform: 'web', source: `canvas ${canvas} (X) round 1`, screen: 's', round: 1 }))
+  }
+  writeFileSync(join(root, 'index.json'), '[]')
+  process.env.DESIGN_EXAMPLES_DIR = root
+  process.env.DESIGN_CRITIC_HOLDOUT = 'canvas:aaa'
+  const { pickExamples } = await import('./design-critic.mjs')
+  const got = pickExamples({ kind: 'modal', n: 8 }).map((e) => e.id).sort()
+  delete process.env.DESIGN_CRITIC_HOLDOUT
+  assert.deepEqual(got, ['e3', 'e4'])
+})

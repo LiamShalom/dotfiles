@@ -87,7 +87,22 @@ export function validateCritique(c) {
   return problems
 }
 
+// DESIGN_CRITIC_HOLDOUT: comma-separated source keys (e.g. "canvas:829519747d3775eb") never shown to the
+// critic, so a pilot or calibration run cannot read the operator's verdict on the screen it is judging.
+export function holdout() {
+  return new Set(String(process.env.DESIGN_CRITIC_HOLDOUT || '').split(',').map((s) => s.trim()).filter(Boolean))
+}
+
 export function pickExamples({ kind, platform, exclude, n = 8 }) {
+  const held = holdout()
+  if (!held.size) return pickExamplesRaw({ kind, platform, exclude, n })
+  const pool = pickExamplesRaw({ kind, platform, exclude, n: n + 20 }).filter((e) => !held.has(sourceKey(e.source)))
+  const accept = pool.filter((e) => e.label === 'accept').slice(0, Math.ceil(n / 2))
+  const reject = pool.filter((e) => e.label === 'reject').slice(0, Math.floor(n / 2))
+  return [...accept, ...reject, ...pool.filter((e) => !accept.includes(e) && !reject.includes(e))].slice(0, n)
+}
+
+function pickExamplesRaw({ kind, platform, exclude, n = 8 }) {
   const args = [join(HERE, 'design-examples.mjs'), '--kind', kind || 'other', '--n', String(n)]
   if (platform) args.push('--platform', platform)
   if (exclude) args.push('--exclude', exclude)
