@@ -160,3 +160,7 @@ does not send the link, or a teammate asks for "guard rails" so SideChat stops m
 - Do NOT blame "connecting another account" from correlation: TikTok sign-ins show the same 2-3x lift before IG deaths as Instagram/Facebook sign-ins (any connect seems to trigger a pass that finds an already-dead token).
 - SideChat stops for that account: no `workflow_engine_run_summaries` for the creator after the death.
 - "I send the reconnect and she never gets it": check `operations` (kind `audience.request`, company) and its `operation_items`. A skipped item with `not_eligible` "recently requested" = the 7-day cooldown from an earlier `creator_connection_requests` row. Before #17432 (12-16) Instagram/TikTok kept that cooldown even after the creator answered it with a sign-in; now a `needs_reauthentication` grant whose `authorization_verified_at` >= the last ask has no cooldown (`oauthRequestCooldownEndsAt`). Role `readonly` cannot read `authorization_verified_at`; use `analytics_reader`.
+
+## "Request SideChat permissions" says everyone was asked, but creators are missing
+
+The ask reaches only a contract handle with a live sign-in (`lib/api/analytics/sidechat-permission-request.usecase.ts`, the `not connected yet` refusal). Since #17490 (live 2026-12-16) the dialog counts creators who never connected the contract handle (`sideChatUnconnectedHandles` in `lib/creators/oauth-scopes.ts`) and points the brand to Request connections on a selection or a row's ⋯ menu. A creator who connected a different Instagram than the contract handle counts as not connected.
