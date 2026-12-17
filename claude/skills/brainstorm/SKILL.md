@@ -55,6 +55,12 @@ docs/features/YYYY-MM-DD-<slug>/
 
 4. **Propose two or three approaches** in prose, with costs and risks. Say which you would
    pick and why. Disagree with the operator when you think the plan is wrong.
+   First, for every user-facing flow the feature adds (a new record type, form, tab, queue or
+   status), name the shipped flow where the same people already do the same job, and make the
+   first approach extend it (example: a creator asking a brand to reconsider pay is a dispute;
+   view-pay "appeals" built beside disputes were rejected 12-16 as a parallel system). A
+   parallel flow goes in the spec only with the reason it cannot extend the shipped one, and
+   the question to the operator says so.
    Before you do, write the ask's distinctive part in one line (the thing that makes it this
    idea and not a simpler one: "floats over the other app"). Every approach you offer must keep
    it, at least on the platforms where it is possible. If research says it is impossible
