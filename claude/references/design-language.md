@@ -152,6 +152,9 @@ decision before the polish: the wrong form, or an invented lookalike, fails howe
     reverse.** "the closed should be just the pencil"; "the close is a little off" (12-13).
 15. **Keep peer cards in one row; adapt the card instead of stacking the set.** "no like inline"
     (11-27).
+16. **Never repeat a segmented control in every row of a list; name the options once as column
+    heads and give each row one quiet control under them.** A grey Instant | Hourly | Daily tray
+    per notification event: "the UI on these tab switchers is pretty poor" (12-17).
 
 ## E. Platform form factor
 
