@@ -348,3 +348,15 @@ Follow-up (same job): after the brand approves, the placeholders expire, but her
 - Check `contract_social_profiles` for the contract in the creator's screen recording and `creator_social_oauth_accounts` joined to `creator_social_oauth_grants`: `ManageHandlesModal` (`components/modals/manage-handles-modal.tsx`) passes active contract handles in `excludeUsernames` to `CreatorSocialOauthAccountRow`, hiding any account already on that campaign from the picker.
 - Before `SideShiftApp/sideshift-monorepo#16890` (12-15), `CreatorSocialOauthAccountRow` only displayed `'Your accounts are already on this campaign'` when `allExcluded` (`accounts.length === 0`), so multi-account creators who connected an already-linked handle saw zero feedback. Since #16890, `useCreatorSocialOauth` tracks `lastConnectedFor(provider)` and shows `@<handle> is already on this campaign` above the remaining chips, and shares one in-flight `/api/internal/creator/social-oauth/connect/complete` call per `${state}:${code}` across sibling hooks (which previously caused concurrent mobile redirect hooks to hit TikTok `provider_40131` code-reuse 500s).
 - If the creator also asks why their first posts didn't track after connecting, check `campaigns.payment_structure->'warmupPosts'` and `warmupPostsSince` plus BigQuery `lake_raw.scrape_capture_files` (`dt`, `subject_ref`): `warmupPostIds` (`services/scrape-contracts/src/pipeline/process-contract.ts`) skips the first N posts per platform before saving, so both `contract_posts` and `contract_excluded_posts` stay empty until post N+1.
+
+## Same creator twice on Payouts after reopening an invite link (product-bugs: duplicate contracts from reopened invite, 12-16)
+Check the campaign's `ends_at` first. Once today (UTC) is past it, the scraper sets EVERY contract on the campaign to
+`expired` with no `expire_reason` (`last_writer_kind='scraper'`), unsigned invites and accounts holds included
+(`packages/campaign-eligibility/src/contract.ts` status sync). Payouts lists `status in ('active','expired')`
+(`lib/api/payouts/contracts-list.data.ts`), so these never-started rows show as "Waiting for first post". Before PR #17565
+the invite link (`runContractCreateTransaction`, `lib/api/campaigns/tail/data.ts`) did not reuse an expired row and made a
+new contract on every visit. Proof query: `contracts` by `campaign_id` + `contractor_id` → two rows, same
+`programInviteToken`, both expired, `activated_at`/`accepted_at` null. Repair: cancel the newer copy (`endedBy admin`,
+`endReason admin_correction`) through `contractsRepo.update` with a dry-run script; keep the one with more progress.
+Related, unfixed: when the brand later moves the end date out, the same status sync flips these never-started rows to
+`active` (8 such rows found 12-16, e.g. unsigned invites now active).
