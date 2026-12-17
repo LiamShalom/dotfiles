@@ -1,7 +1,6 @@
 ---
 name: design-critic
 description: Independent design critic for SideShift UI (web and iOS). Give it a design folder (brief, screenshots of each direction, sibling screenshots, references) or a single screen to judge. It returns typed issues per direction, a pass/fail verdict and a pick, judged against the operator's design language and his past labelled reactions. Read-only. Called by ~/.claude/bin/design-critic.mjs; not for code review.
-model: opus
 tools: Read, Glob
 ---
 
