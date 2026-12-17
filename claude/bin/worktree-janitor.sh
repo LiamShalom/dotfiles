@@ -91,16 +91,30 @@ run() {
 # so a run can start while another is still going. Two concurrent runs would race on `rm -rf` and
 # `git worktree remove` over the same paths. mkdir is atomic, so it works as a
 # lock without flock (which macOS does not ship).
-LOCK_DIR="$HOME/.claude/logs/.worktree-janitor.lock"
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
-    log "WARN: stale lock (>6h) — taking it over"
-  else
-    log "another janitor is already running — exiting"
-    exit 0
+# A cache pass must not wait for a worktree pass that's talking to GitHub.
+# lockf drops the cache lease even if this process is killed.
+if [ "$MODE" = "cache" ]; then
+  if [ "${1:-}" != "--cache-lock-held" ]; then
+    lockf -ks -t 0 "$LOG_DIR/worktree-cache.lock" /bin/bash "$0" --cache-lock-held
+    rc=$?
+    if [ "$rc" = 75 ]; then
+      log "another worktree cache pass is already running — skipping caches"
+      exit 0
+    fi
+    exit "$rc"
   fi
+else
+  LOCK_DIR="$LOG_DIR/.worktree-janitor.lock"
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
+      log "WARN: stale lock (>6h) — taking it over"
+    else
+      log "another worktree janitor is already running — exiting"
+      exit 0
+    fi
+  fi
+  trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
 fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
 
 [ -d "$REPO" ] || { log "FATAL: repo not found at $REPO"; exit 1; }
 if [ "$MODE" != "cache" ]; then
@@ -120,9 +134,12 @@ cd "$REPO" || exit 1
 # let 80GB of caches outside them pile up unseen (2026-09-23).
 ALL_WT=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}')
 
-# Passes 1 and 2 walk this list; other modes empty it.
-CACHE_WT="$ALL_WT"
-case "$MODE" in full|cache) ;; *) CACHE_WT="" ;; esac
+# The full run delegates these passes to the same local cache lease as pressure.
+if [ "$MODE" = "full" ]; then
+  MODE=cache "$0" || log "WARN: local cache pass failed"
+fi
+CACHE_WT=""
+[ "$MODE" != "cache" ] || CACHE_WT="$ALL_WT"
 
 # ---------------------------------------------------------------------------
 # Collect cwds of running processes so we never yank a live dev server's build
@@ -209,7 +226,8 @@ while IFS= read -r wt; do
     log "  skip .next (dev server live): $wt"
     continue
   fi
-  sz=$(du -sh "$nd" 2>/dev/null | cut -f1)
+  sz="size not sampled"
+  if [ "$MODE" != "cache" ] || [ "$DRY_RUN" = "1" ]; then sz=$(du -sh "$nd" 2>/dev/null | cut -f1); fi
   log "  clearing .next ($sz): $wt"
   run rm -rf "$nd"
   NEXT_CLEARED=$((NEXT_CLEARED + 1))
@@ -256,7 +274,8 @@ while IFS= read -r wt; do
   fi
   is_idle "$wt" || continue
 
-  sz=$(du -sh "$wt/node_modules" 2>/dev/null | cut -f1)
+  sz="size not sampled"
+  if [ "$MODE" != "cache" ] || [ "$DRY_RUN" = "1" ]; then sz=$(du -sh "$wt/node_modules" 2>/dev/null | cut -f1); fi
   log "  dehydrating node_modules ($sz, idle ${DEHYDRATE_DAYS}d+): $wt"
   run rm -rf "$wt/node_modules"
   DEHYDRATED=$((DEHYDRATED + 1))

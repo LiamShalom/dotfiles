@@ -91,11 +91,8 @@ pressure)
 	;;
 sweep)
 	pressure_cleanup
-	# PR lookups can take longer than the sweep interval. Retry local cleanup
-	# on the next tick rather than blocking it behind remote work.
-	[ "$(free_gb)" -ge "$TRIGGER_GB" ] || exit 0
-	janitor_all MODE=merged
 	"$HOME/.claude/bin/chrome-reaper.sh" >/dev/null 2>&1
+	janitor_all MODE=merged
 	# Keep the Modal snapshot fresh whenever origin/main advances >=25 commits or changes packages/lockfile,
 	# so jobs stay on the warm pool instead of falling back to slow cold npm ci + build:packages runs.
 	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ] && [ -f "$HOME/.config/sideshift/modal-overflow/state.json" ]; then

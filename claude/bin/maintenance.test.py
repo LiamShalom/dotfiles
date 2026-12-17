@@ -28,12 +28,19 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
             os.utime(item, (old, old))
     repos_file = home / "repos.txt"
     repos_file.write_text("repo https://github.com/fixture/never-used.git\n")
+    logs = home / ".claude/logs"
+    logs.mkdir(parents=True)
+    (logs / ".worktree-janitor.lock").mkdir()
+    chrome_reaper = home / ".claude/bin/chrome-reaper.sh"
+    chrome_reaper.parent.mkdir()
+    chrome_reaper.write_text('#!/bin/sh\ntouch "$HOME/chrome-reaper-ran"\n')
+    chrome_reaper.chmod(0o700)
     cwd_holder = subprocess.Popen(["/bin/bash", "-c", "exec -a 'next dev' /bin/sleep 60"], cwd=roots["active"])
     try:
         time.sleep(0.3)
         env = dict(os.environ, HOME=tmp, REPOS_FILE=str(repos_file), TRIGGER_GB="1000000")
         for mode in ("1", "0"):
-            subprocess.run(["/bin/bash", str(bin_dir / "maintenance.sh"), "sweep"], env=dict(env, DRY_RUN=mode), check=True, timeout=50)
+            subprocess.run(["/bin/bash", str(bin_dir / "maintenance.sh"), "pressure"], env=dict(env, DRY_RUN=mode), check=True, timeout=50)
             assert roots["active"].joinpath(".next", "generated").is_file()
             assert roots["active"].joinpath("node_modules", "generated").is_file(), (home / ".claude/logs/worktree-janitor.log").read_text()
             for cache in (".next", "node_modules"):
@@ -42,9 +49,12 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
                 assert roots["tracked"].joinpath(cache, "generated").is_file()
             for root in roots.values():
                 assert root.joinpath("local-notes.txt").read_text() == "valuable local work"
+        subprocess.run(["/bin/bash", str(bin_dir / "maintenance.sh"), "sweep"], env=dict(env, DRY_RUN="1"), check=True, timeout=50)
+        assert (home / "chrome-reaper-ran").is_file()
+        assert "another worktree janitor is already running" in (logs / "worktree-janitor.log").read_text()
         assert "offline cache cleanup" in (home / ".claude/logs/maintenance.log").read_text()
         assert "mode merged" not in (home / ".claude/logs/worktree-janitor.log").read_text()
-        print("PASS: dry run changes nothing; sweep deletes only idle generated caches and preserves live caches, worktrees and untracked files")
+        print("PASS: dry run changes nothing; pressure ignores the remote janitor lock and deletes only idle generated caches and preserves live caches, worktrees and untracked files")
     finally:
         cwd_holder.terminate()
         cwd_holder.wait()
