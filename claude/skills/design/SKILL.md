@@ -1,209 +1,360 @@
 ---
 name: design
-description: "Design and build the real UI components for a SideShift feature before its backend exists: real React components on the design system, driven by fixture data, shown on a dev preview route the operator can click through, iterated until approved. Use after brainstorm when a feature has new or changed UI, or when the operator asks to design, mock up, or prototype screens or components ahead of the backend."
+description: "Design and build the real UI for a SideShift feature (web or iOS) the way a product designer works: frame the job, find the shipped component and the sibling screen, study how strong products solved the same job, build 2-3 structurally different directions with real components, scan and critique them with an independent Opus critic, and only then let the operator pick. Use after brainstorm when a feature has new or changed UI, whenever execute or quick-fix meets a new screen, flow, modal, component or visible layout change, or when the operator asks to design, mock up, redesign or prototype UI."
 ---
 
 # Design
 
-The output is approved UI that is production code, not a mockup. The components built here
-are the components `execute` wires to real data. Nothing is thrown away.
+The output is approved UI that is production code, not a mockup. `execute` wires these
+components to real data. The operator steps in once, to pick a direction from reviewed
+options. Then he sees the finished screen on real data.
 
-The operator's rules stay in force and win over this skill: the repo `CLAUDE.md` (reuse rules,
-design system, one modal at a time, CTA never disabled for invalid input), `DESIGN_SYSTEM.md`,
-`~/.claude/CLAUDE.md`, and agent memory. For a Figma handoff, also use `figma-to-code`.
+**Why the steps are fixed.** In 10-01 → 12-16 he rejected 66% of first rounds outright. Most
+misses came before any code was written:
+- the wrong form;
+- a lookalike of a component we already ship;
+- one idea in three skins;
+- a tile or pill that passes every written rule and still reads as AI-made.
 
-## Input
+So the reasoning comes first, it is written down, and hooks check it:
+- `design-brief-gate` refuses a new UI file without a complete brief.
+- `ask-check` refuses a "pick a direction" message without a passing critique.
 
-The approved spec at `docs/features/<date>-<slug>/spec.md`. If there is no spec, run
-`brainstorm` first, or for a small UI ask, write the UI surfaces and states into
-`design.md` and confirm them with the operator.
+The operator's rules win over this skill:
+- the repo `AGENTS.md` and `components/AGENTS.md` (reuse, design system, one modal at a time,
+  a CTA is never disabled for invalid input)
+- `DESIGN_SYSTEM.md`
+- `~/.claude/CLAUDE.md`
+- agent memory
 
-## Steps
+For a Figma handoff, also use `figma-to-code`.
 
-1. **Work on the feature branch** in a worktree (operator's worktree rules: link env files,
-   clone `node_modules`). This branch is the one `execute` continues on.
+## Size: which path
 
-2. **Read the taste file and the craft standard, then find the reference.** Read
-   `~/dotfiles/claude/references/ui-taste.md` (the operator's design feedback, distilled) and
-   `docs/frontend/unslop.md` (the craft standard: nine passes and the signs of
-   AI-looking UI), and design to both; taste wins where they differ. Write the three
-   direction lines from `unslop.md` (job, moment, signature) into `design.md` before you
-   build. For each surface in the spec, open the closest shipped screen the operator
-   has approved, note how few words it uses and how it shows state (numbers, chips, icons,
-   layout), and list the primitives in `components/ui/` and `components/ui/icons/` you will
-   use. A new component composes those primitives and tokens. Creator surfaces (`CREATOR_SURFACES` in
-   `eslint.config.mjs`) stay off the design system.
+- **Large:** a new screen, flow, modal or component, or a visible layout change. This is the
+  "large UI" test in `~/.claude/CLAUDE.md`. Run every stage.
+- **Small:** copy, spacing, one state, a colour or icon fix, or a change that restores intended
+  UI. Run stages 2, 6 and 7 only, with one critic round, and write a small brief
+  (`size`, `platform`, `reuse` or `new_parts`).
+- **Unsure:** treat it as large.
 
-   **Name the shipped surface the ask means before you build.** "Redesign the screens for X" can mean a
-   one-time popup about X, the flow X itself, or a page. Write the exact component and where users meet it
-   as the first line of `design.md`; if the words fit two surfaces, ask which one with both named. (11-08:
-   "redesign the screens for the new sign + oauth flow" meant the creator release popup; I rebuilt the
-   in-flow Sign and You're in screens → "Im saying the UI for the informational popup".)
+A port (an iOS screen to web, or web to iOS) is large. It is a new design for its target
+platform, not a copy.
 
-   **A feature that is an object the product already has lives on that object's own pages.** If the
-   thing is a job, campaign, contract, chat or payout, its home is the existing job page, feed, campaign
-   screens or inbox, and you design only what the feature adds to them (a chip, a requirement, a gate).
-   Any other host needs the operator's own words naming it; a spec line an agent wrote is not that, so
-   ask before you build there. (11-22 bootcamp: the spec, written by me, put it in Learn; I built three
-   Learn directions, then a Learn lesson that opened the campaign → "No I want bootcamp to be an actual
-   job that they open and apply to like a normal job".)
+## Files
 
-   **A surface whose job the other side already ships is that page, in this side's kit.** Before any
-   direction, look for the brand page (for a creator surface) or the creator page (for a brand surface)
-   that does the same job, and for any shipped screen that does it. If one exists, there is no directions
-   round: take its sections, order, controls and words, drop only what cannot apply to this side, and
-   build it with this side's components (creator kit on a creator surface, see `CREATOR_SURFACES`).
-   Write in `design.md` the twin's file, a table of what you took and what you dropped, and why. Reuse
-   its data lists directly (one list, no copy). A new idea the twin does not have (a list, a tile grid, a
-   second concept) needs the operator's words. (12-03 creator API keys: brand Settings → API & MCP
-   existed; I ran three invented directions around AI app logo tiles and a connected-apps list and used
-   the brand page "for content only" → "no need to have connections. This is for creating API keys and
-   getting started with MCP. reference the brand side API & MCP page". Also 11-24 Discover message:
-   "Lets just reuse the same one we use for the campaign invite screen".)
+Everything goes in the feature folder: `docs/features/<date>-<slug>/design/` (in the mobile
+repo for an iOS-only change).
 
-   **Before you pick where a surface lives, check who else is redesigning that page.** Run `ListAgents` and
-   `git branch -r --sort=-committerdate | head -30`, and read the `design.md` of any open session or branch that
-   touches the same page or flow. Write in `design.md` the host you chose and why. Any peer message about that page
-   counts too. (11-07 brief pages: three directions built in the create wizard while the campaign-page redesign
-   session had already offered a Brief tab → "it doesnt need to be in the campaign creation, check the other chat".)
+| File | Content |
+|---|---|
+| `brief.json` | Stages 1–4; contract in the monorepo `docs/features/2026-12-16-design-harness/plan.md` |
+| `references.md` | Stage 3 notes and links |
+| `shots/` | Your own screenshots |
+| `critique-<n>.json` | Stages 7–8 |
 
-3. **Define the data contract first.** Write the props type each component takes: the shape
-   the backend must deliver. Put it next to the component, or in the existing domain types
-   if the concept is already modelled. This is the handover to `execute`.
+Check the brief with `node ~/.claude/bin/design-brief-check.mjs design/brief.json`.
 
-4. **Build two or three directions first.** A new screen, flow or modal, or a visible layout
-   change, starts as two or three genuinely different directions: a different layout or
-   metaphor each, not a colour or spacing tweak, and not a copy of the closest shipped
-   component's layout. Build them as variants behind one prop with a switcher on the preview
-   route. Skip this only for a small change, when the operator already chose the direction, or
-   when a shipped page does the same job (step 2: then you build that page, not directions).
-   (10-23: one trial checkout copied from the Get started cards → "This is awful… This is
-   why I asked for you to provide options.")
+Competitor captures go to `~/sideshift-design-refs/captures/<slug>/` and are never committed.
+Never store screenshots from Mobbin, Refero, SaaSFrame, Dribbble, Behance or Land-book: their
+terms forbid it. Keep the link and your notes instead.
 
-   **A new kind of something the product already lists goes inside that list's own control.** A new
-   commission rule type, pay type, source, requirement or filter is an option of the shipped control
-   that lists the others (its rule cards, its picker, its "Add …" button), with its fields and setup
-   inside that control. Name that control's file in `design.md`; build a new layout only for what it
-   cannot express, and write what. "Not a copy of the shipped layout" above is for new screens, not
-   new kinds. (11-28 pay per install: three new layouts for per install / per new subscription beside
-   the ad commission rule cards → "these should use the same commission rules modal we use for ad
-   commision".)
+**Read first:**
+- `~/dotfiles/claude/references/design-language.md` (the operator's taste, about 2,500 words)
+- `docs/frontend/unslop.md` (the craft passes)
 
-   **After a rejected selected direction, check the latest request.** If the operator asks
-   for options again, reopen the layout decision: build at least two different compositions
-   behind the preview switcher and show them side by side before another selection. An
-   earlier direction choice does not waive this step. Reusing the kit alone is not a new
-   composition. (11-02 plan welcome: the selected guided view became three gray cards →
-   "This is awful too, designb a couple of options and presenmt too me".)
+Where they differ, `design-language.md` wins. The old diary
+(`references/archive/ui-taste-diary.md`) is history: do not load it.
 
-   **Then build the components** in their final location, with props only (no fetching inside
-   presentational components). Cover every state: loading, empty, error, populated, long
-   content, disabled-because-busy, and each role's variant from the party matrix.
+## Stages
 
-5. **Make a preview route**: `app/dev-<slug>-preview/` with `page.tsx` + `preview.tsx`, copied
-   from `app/dev-start-today-preview/`. It 404s outside development and Vercel preview. It
-   renders each state from typed fixtures, with a state switcher, inside the same layout
-   scope the real page uses (`.design-system-scope` for business pages) so DS styles apply.
-   Interactions work locally (open modal, switch tab, submit shows inline error).
+### 1. Frame
 
-   **A chart or list of named things gets a fixture at the largest real count.** Before you
-   write the fixtures for anything that draws one mark or row for each named thing (channels,
-   campaigns, creators, sources, tags), read from production how many of them an account
-   really has (median, p90, max), and write that into `design.md`. The preview route then has
-   a full state at or above the max and a small state (two or three), and you choose the chart
-   form for the full one: a stacked bar holds six parts at most, and a remainder bucket never
-   holds a quarter of the total. Show the operator the full state first. (12-03 Attribution
-   Channel mix: three stacked bars cut to the top five channels, shown with a ten-channel
-   sample → "Once there is a bunch of channels this design wont be scalable"; the median brand
-   had ten channels and "Everything else" hid 32% of its sales.)
+Work on the feature branch in a worktree, following the operator's worktree rules.
 
-   **A section of an existing page is shown inside that page.** When the new UI is a part of a
-   shipped screen (a tab, a card, a section of the profile), the operator reviews it in place:
-   wire it into the real page as soon as a direction is chosen (real data where it exists, empty
-   states where the backend is not built yet), and say up front that the standalone preview is
-   only for choosing between directions. (10-27: the profile accounts and best-posts preview →
-   "this isnt the entire profile".)
+Write the first fields of `brief.json` and their readable form at the top of `design.md`:
 
-6. **Check it yourself first.** Open the route in the shared agent Chrome
-   (`chrome-devtools` MCP, background tab). Run the width sweep on each state
-   (`node scripts/responsive-sweep.mjs --tab <id>`: 1440 to 390 and 200% zoom), fix every
-   failure and look at every screenshot; show the operator the 1280 and 390 ones. A page
-   that shows real records (a campaign, a creator, a brand) is checked and shown on an empty one
-   and a full one, never only one. (11-09: "we need to be testing and viewing on both an empty
-   campaign and a full campaign".) Put
-   it beside the reference screen. Go through the "Signs of slop" table in `unslop.md` and
-   list every sign you see, then run its nine passes in order (spacing, colour, icons, copy,
-   type, layout, details, visuals, motion) across the whole screen until the list is empty
-   and its checklist and template check pass. In the copy pass, also read every string on
-   screen and delete each one that does not change what the user does next, or that a
-   label, number, icon or the layout already says. No screen should carry more words than
-   its reference. (10-26: "very text heavy components which often arent neccessray".)
-   Check each legend, tag and label of a named thing (a channel, a campaign, a tag): it is the bare
-   `TagChip` (a colour dot and a grey word, no container, no logo, no colour on the word). A
-   chip that ships on another page is not approved for a new one: compare it with this before
-   you reuse it. (12-03 Attribution legend, drawn with the dashboard chart's tinted pills: "the
-   tags ... look AI generated".)
+- **The surface.** Name the exact shipped surface the ask means, and where users meet it. If
+  the words fit two surfaces, ask which one, naming both. (11-08: "redesign the screens for
+  the new sign + oauth flow" meant the release popup, not the in-flow screens.)
+- **The host.** A feature that is an object the product already has (a job, campaign,
+  contract, chat or payout) lives on that object's own pages. Any other host needs the
+  operator's own words. (11-22 bootcamp: "I want bootcamp to be an actual job".)
+- **The user and job**, one sentence each. **The hierarchy**: what they must see first,
+  second and third.
+- **The kind** of screen: modal, settings, table-list, dashboard-chart, form-wizard-step,
+  card-tile, picker-filter, navigation, onboarding, empty-loading, detail-page or other. The
+  critic uses it to retrieve his past reactions to the same kind.
+- **The sibling.** The closest shipped screen he approved. Take 1280 and 390 screenshots of it
+  with `node ~/.claude/bin/agent-signin.mjs [--as creator] <url>` on an account that has data.
+  On iOS, take simulator screenshots of the sibling screen.
+- **Peers.** Check who else is redesigning this page: `ListAgents`, and
+  `git branch -r --sort=-committerdate | head -30`. Read their `design.md`. (11-07: "check the
+  other chat".)
+- **Real counts.** For anything that draws one mark or row per named thing, read the real
+  counts from production (median, p90, max) and write them down. Fixtures use the max.
+  (12-03 channel mix: "this design wont be scalable".)
 
-   Then list every kind of content on the screen in each state (videos, creators, the brief
-   text, a metric, a listing, an action) and where each one appears. Any kind that appears in
-   two places, such as a hero above a card or a rail repeating the main column, keeps the
-   bigger one and loses the other before you show anything. (11-07 Overview: "no need to have
-   3 creator sections"; 11-08 Brief tab: "theres no need to have brief and examples when we
-   have the large UI above".)
+### 2. Look inside: the component and the twin
 
-   A subagent built part of it? Read its "decided differently" and "could not" items before
-   you show anything. Each one that changes how a shipped screen already behaves (a surface
-   turned off, an older component in place of the current one, an action removed for some
-   case) is reverted or made to work, never shown as is. (12-04 All campaigns: a subagent
-   turned the profile popup off and fell back to the old side sheet; "this preview still
-   doesnt have the new profile popup and instead uses the sidecar we replaced".)
+Search before you design. The order matters: this is where most of his rejections came from.
 
-7. **Show the operator.** Give the localhost URL and the Vercel preview URL: a push builds no
-   preview, so commit, run `npm run vercel:preview` (no permission needed), and add
-   `/dev-<slug>-preview` to the address it prints.
-   Show the directions from step 4 side by side and say which you would pick and why.
-   **Put that comparison on the feature's canvas** (see `visual-companion`, "UI design: the
-   canvas first"): screenshot each direction from the preview route at 1280 and 390 wide, and
-   the reference screen, and add them as one round with `node
-   ~/session-board/scripts/board-canvas.mjs add "<feature>" <round.json> "<what to decide>"`:
-   one option per direction with its preview link, the reference as its own option, and your
-   pick and why in the round's note. **When the round changes a shipped screen, show a before
-   and after:** the current screen (production or `main`, same account and width) next to each
-   direction, as a "Before" option or a before/after image pair per option. A new screen with no
-   current version uses its reference screen as the "before". (12-07 Liam: "show before and
-   afters".) It opens in front of this session's pane. The operator
-   answers on the canvas (sticky notes, arrows, sketches over a screenshot) or in chat; before
-   you change anything, run `board-canvas.mjs read "<feature>"`, look at the PNG it saves, and
-   treat every item with `"by": "you"` as feedback. Each later round is another `add` to the
-   same canvas, so the history stays in view. When a choice depends on interaction (a modal
-   flow, a hover or form state), put a screenshot of each state in its option. Build a
-   clickable local page (`visual-companion`, "Artifact pages first", with
-   `~/.claude/bin/page-snapshot.mjs`) only when the operator asks to click through. Do
-   not redraw product UI by hand. Keep the preview link beside each direction. Once
-   one is chosen, delete the others and iterate on feedback until they approve. **Build the
-   chosen option exactly as it was mocked, plus only the changes the operator named.** Never
-   carry a treatment over from an option they did not pick, even your own pick. Before showing
-   it, put the chosen mock and the built screen side by side and list every difference; each
-   one must be a change they asked for. (11-03: picked B, "just logo", and I gave B option C's
-   green rings → "whyd you do the circles, I said B".) When the
-   operator rejects a piece of UI ("I don't like…", "there should be a better solution"),
-   replace it on the preview in the same turn with your best alternative, and put any
-   remaining choice behind the switcher; never leave the rejected UI up while you ask
-   questions. (10-23: the Ads hub banner stayed up while I asked about rules → "I still
-   dont like the yellow banner on ads hub".)
+```bash
+node scripts/design-catalog.mjs --search "<job words> <component words>"   # monorepo
+```
 
-   **Learn from each round.** Every time the operator reacts to UI (rejects, approves, or
-   says what feels off), add it to `ui-taste.md` in the same turn: the dated quote under the
-   principle it supports, or a new principle if none fits. An approval is a lesson too.
-   Commit it to dotfiles. This file is how feedback carries to the next design session.
+It returns shipped components with their purpose, the routes they appear on, and a crop of a
+real instance. Open the crops. If the catalog is older than 7 days, rebuild it for the routes
+you need first (`node scripts/design-catalog.mjs --routes <list>`). Also `rg` the visible copy
+and the domain words.
 
-8. **Write `design.md`** in the feature folder: preview route, components and their props
-   types, reused primitives, states, screenshots, and decisions the operator made. Commit the
-   components, preview route and `design.md` on the feature branch. Do not open a PR.
+Write what you find into `brief.json`:
+- `reuse`: each component you will use, and for what.
+- `new_parts`: each part you will build, with why no existing one fits. A failed first search
+  is not evidence.
+
+Three shapes end the search early:
+- **A twin already exists.** The brand page that does this job (for a creator surface), the
+  creator page (for a brand surface), or any shipped screen with the same job. There is no
+  directions round. Build that page in this side's kit, with a table of what you took and what
+  you dropped. (12-03 API keys: "reference the brand side API & MCP page"; 11-24: "reuse the
+  same one we use for the campaign invite screen".)
+- **A new kind of something the product already lists.** It goes inside that list's own
+  control. (11-28: "use the same commission rules modal".)
+- **A creator shown anywhere on the brand side.** It wears Discover's card. (12-07.)
+
+### 3. Look outside: references
+
+Collect 5–8 references from at least 3 different products that solved the same job. Use only
+these sources (decision 2 of the spec, free only):
+
+- **SaaSFrame MCP.** Free: 20 calls a day shared by all agents, so one or two well-aimed
+  queries. Read its measured fonts, colours and radii too.
+- **shadcn registries**, for block structure and code. Use the CLI, not an MCP, so no server
+  runs in every session. Search with one word at a time, since phrases match nothing:
+  `npx shadcn@latest search @shadcn -q "<word>"` and
+  `npx shadcn@latest view @shadcn/<item>` (other public registries work the same way). Never
+  paste the code; rebuild it on `components/ui`.
+- **Design-system docs**, for the pattern name, its anatomy, its states and its do's and
+  don'ts. Fetch them with WebFetch:
+  - Carbon: `carbondesignsystem.com/patterns`, `…/components`
+  - Primer: `primer.style/product/ui-patterns`
+  - Atlassian: `atlassian.design/patterns`
+  - Polaris: `polaris-react.shopify.com/patterns`
+- **component.gallery**, for the vocabulary of a component across systems.
+- **Figma Community:** specific CC BY 4.0 files only, credited. Never crawl search results.
+- **Competitor captures.** Public pages, or apps we hold a test login for, through the shared
+  agent Chrome (never a new browser). Save to `~/sideshift-design-refs/captures/<slug>/`.
+  Borrow structure only.
+- **Our own shipped screens**, from the catalog.
+
+For each reference, write in `references.md` and `brief.json`:
+- the product
+- the source and link
+- what it does for this job
+- what to borrow (structure or interaction only)
+- what not to borrow
+
+Then write two lines:
+- `convention`: what most of them share. A convention is a strong default, not a rule.
+- `our_choice`: where they differ, and which way we go and why.
+
+If a source is down or out of calls, use the others and list it in `missing_sources`. Never
+invent a reference.
+
+A reference is an idea, not a copy. Never copy its skin, copy text or illustrations.
+(09-30: "now you just exactly mimiced it. I want ideas but it should be different".) When the
+operator names a reference, keep its distinctive part. (11-14: Dub's per-step colours.)
+
+### 4. Diverge
+
+Write 2–3 directions into `brief.json` (`directions`). Each direction has:
+- a one-line **structure** that no other direction shares;
+- the references and components it uses.
+
+Different structures look like "list with rows that expand in place", "split view: list and
+detail", "poster grid", "single column with a summary card", "a table with grouped rows". The
+same layout with different colours, icons or spacing is one direction, not three. (10-23,
+11-02, 12-14.)
+
+When a twin from stage 2 exists, skip this stage: there is one direction, the twin.
+
+Run `design-brief-check`. It must pass before you write any new UI file: the hook blocks it
+otherwise. If the hook blocks a legitimate change (a file move, a generated file), write one
+line with the reason to `<repo>/.design-brief-skip`, then delete the file after the write.
+Every skip is logged and reviewed.
+
+### 5. Build
+
+**Write the props type first.** It is the shape the backend must deliver, and the handover to
+`execute`.
+
+**Build each direction** as real components in their final location:
+- Use props only, with no fetching inside presentational components.
+- Put the directions behind one prop, with a switcher.
+- Cover every state: loading, empty, error, populated, long content, busy, and each role's
+  variant.
+- Add motion to every state change, from `components/ui/motion.ts` (`DESIGN_SYSTEM.md` §12b).
+
+**Web.** Add the preview route `app/dev-<slug>-preview/` (`page.tsx` + `preview.tsx`, copied
+from an existing `dev-*-preview`). It 404s outside development and Vercel preview, and renders
+inside the real page's scope (`.design-system-scope`). Fixtures stay in the route. When the new
+UI is part of a shipped page, wire it into that page once a direction is chosen. Then run the
+width sweep: `node scripts/responsive-sweep.mjs --tab <id>`. Fix every failure and look at
+every screenshot.
+
+**iOS.** Build in the app's SwiftUI design system, with preview data. Run it in the simulator
+(the mobile repo's `ios-harness` skill). The layout must hold on the smallest and the largest
+iPhone.
+
+**Screenshot each direction** at 1280 and 390 (on iOS, two iPhone sizes) into
+`design/shots/`, named `<direction>-<width>.png` (for example `A-1280.png`). Sibling shots go
+there too, listed in `brief.json` under `sibling.shots`.
+
+### 6. Scan
+
+```bash
+node scripts/design-tell-scan.mjs <preview-url> --width 1280
+node scripts/design-tell-scan.mjs <preview-url> --width 390
+```
+
+Fix every `error` hit in what you built. Fix each `warn` hit, or write in `design.md` why it
+is right. A hit in a shipped part of the page that you did not change: list it in chat, and
+leave it alone. The scan also flags the design system's own tinted `Badge` variants (`ds-blue`,
+`ds-purple`, `ds-orange`, `ds-amber`). He called tinted pills AI-looking, so new UI uses a
+ring glyph plus a word for a status, and a dot plus a grey word for a named thing
+(`design-language.md` D1). The scan
+covers:
+- tinted glyph tiles and tinted status pills
+- gradient text, hue gradients and glows
+- uppercase tracked labels
+- explainer blocks
+- emoji
+- hand-built buttons
+- nested cards
+- Impeccable's rules
+
+Then run the `unslop.md` passes. In the copy pass, delete every string that does not change what
+the user does next.
+
+**List the kinds of content per state.** A kind that appears twice (a hero above a card, a rail
+that repeats the main column) keeps the bigger one only. (11-07: "no need to have 3 creator
+sections".)
+
+On iOS the scan does not run: walk the same list by eye on the simulator screenshots.
+
+### 7. Critique
+
+```bash
+node ~/.claude/bin/design-critic.mjs --dir docs/features/<date>-<slug>/design --round <n>
+```
+
+It runs the `design-critic` agent (Opus, fresh context, read-only). The agent reads:
+- your screenshots beside the sibling's
+- the brief and the references
+- `design-language.md`
+- 8 labelled examples of his past reactions to the same kind of screen
+  (`~/sideshift-design-refs/examples/`)
+
+It writes `critique-<n>.json`:
+- typed issues, each in one category: reuse, sibling-fit, hierarchy, generic-tell, density,
+  form-factor, intent, structure
+- a verdict for each direction
+- its pick, with the reason
+
+If the critic cannot run, stop and say so. Never show directions it has not reviewed.
+
+### 8. Fix, one issue per round
+
+Fix only the single highest-severity issue across the directions. Re-screenshot, then run the
+critic again with `--round <n+1>`. It reads the earlier rounds as history.
+
+- Stop after 3 rounds.
+- A direction that still fails is dropped or replaced: a new direction with its own structure
+  goes back through stages 4–7.
+- If fewer than 2 directions pass (1 for a small change), go back to stage 4.
+
+Whole-page rewrites between rounds are not allowed. In the research they made results worse
+than the first draft.
+
+### 9. The operator picks
+
+**Commit, then build a preview.** A push builds none, so run `npm run vercel:preview` and add
+`/dev-<slug>-preview` to the address it prints.
+
+**Put one round on the feature's canvas** (`visual-companion`):
+- each passing direction at 1280 and 390, with its preview link;
+- the sibling as "before" (production, same account and width) when a shipped screen changes;
+- the references beside them;
+- the critic's pick and your pick, each with one line of why.
+
+The command is:
+
+```bash
+node ~/session-board/scripts/board-canvas.mjs add "<feature>" <round.json> "<what to decide>"
+```
+
+iOS rounds go to the simulator in the pane instead, launched on the screen.
+
+He answers on the canvas or in chat. Before you change anything, run
+`board-canvas.mjs read "<feature>"`, look at its PNG, and treat every item with `"by": "you"`
+as feedback.
+
+### 10. Build out the pick
+
+**Build the chosen direction exactly as it was shown, plus only the changes he named.** Never
+carry over a treatment from an option he did not pick, your own pick included. Put the chosen
+shot and the built screen side by side, and list every difference. (11-03: "whyd you do the
+circles, I said B".)
+
+Then delete the other directions and finish the work:
+- every state
+- motion
+- the scan
+- one critic round
+
+**Show the finished screen on an account with real data:** empty and full when it shows
+records. That is the UI approval before merge.
+
+**When he rejects a piece of UI, replace it on the preview in the same turn** with your best
+alternative. Never leave the rejected UI up while you ask. (10-23.)
+
+If a subagent built part of it, read its "decided differently" and "could not" items first.
+Revert or fix each one that changes a shipped behaviour. (12-04.)
+
+### 11. Learn
+
+After every reaction he gives (reject, approve, or "this feels off"), do this in the same turn:
+
+```bash
+node ~/.claude/bin/design-examples.mjs add --label accept|reject --words "<his words>" \
+  --kind <kind> --platform web|ios --screen "<screen>" --round <n> --shots <png…>
+```
+
+If the reaction states a rule that `design-language.md` lacks or contradicts, edit that rule:
+one imperative sentence plus a dated example. Commit both to dotfiles and push.
+
+When his verdict differs from the critic's, the example set teaches the critic next time.
+Say in chat that it disagreed.
+
+### Write `design.md`
+
+It holds:
+- the brief in prose
+- the references and the convention
+- the directions and what the critic said
+- the operator's decisions
+- the preview route
+- the components and their props types
+- the states and the screenshots
+
+Commit it with the components and the preview route on the feature branch. Do not open a PR.
 
 ## Rules
 
 - No fake backend. Fixtures live only in the preview route; components never import them.
-- No new palette, hard-coded colours, or lookalike of an existing component.
-- The preview route is removed by `execute` once the real page is verified, unless the
-  operator wants to keep it for QA.
+- No new palette, no hard-coded colour, and no lookalike of an existing component.
+- No hand-drawn mockups of product UI, on the canvas or anywhere else. Real components only.
+- No explainer notice blocks.
+- `execute` removes the preview route once the real page is verified, unless the operator
+  wants to keep it.

@@ -17,6 +17,11 @@ design feedback), choose where to show it and say your choice in one line:
 - **Preview route or a local HTML page in the pane** (`board-browser.mjs`) when the decision
   depends on clicking, states or motion, which the canvas cannot show.
 
+SideShift product UI directions reach the operator only through the `design` skill. Run its
+stages 1–8 first. Each direction you show has a passing `critique-<n>.json` from the critic,
+and `ask-check` refuses a "pick a direction" message without one. Put the references from
+`brief.json` and the critic's pick beside the options.
+
 Canvas steps:
 
 1. Screenshot the real UI: the preview route (`design` skill) at 1280 and 390 wide, and the
@@ -127,7 +132,7 @@ The server watches a directory for HTML files and serves the newest one to the b
 ## Starting a Session
 
 For SideShift product UI, route through the `design` skill before writing a screen. Read
-`~/dotfiles/claude/references/ui-taste.md` and `unslop.md`, identify the shared components,
+`~/dotfiles/claude/references/design-language.md` and `unslop.md`, identify the shared components,
 and render those React components on a development preview route. Show them on the surface you
 chose (above); use this local server only for diagrams when Session Board is not running, and
 never substitute hand-built HTML lookalikes for product UI. The comparison should embed or link to the real preview. A chosen direction

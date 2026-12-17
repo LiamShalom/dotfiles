@@ -28,7 +28,7 @@ if (input.tool_name === 'Write' && /<svg[\s>]/.test(ti.content ?? '') && !/\/(co
     appendFileSync(`${homedir()}/.claude/logs/ui-copy-check.log`, `${new Date().toISOString()} new-visual ${file}\n`);
   } catch {}
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext:
-    'New visual drawn by hand. Before showing it: read ~/dotfiles/claude/references/ui-taste.md, build 2-3 different directions ' +
+    'New visual drawn by hand. Before showing it: read ~/dotfiles/claude/references/design-language.md, build 2-3 different directions ' +
     '(not variants of one layout), render each to an image and look at it, use real product assets (platform logos from ' +
     'public/, DS colours, the creator kit blue for creator controls), and show them side by side with your pick.' } }));
   process.exit(0);
@@ -278,7 +278,7 @@ if (
 }
 
 if (!notes.length) process.exit(0);
-notes.push('Taste file: ~/dotfiles/claude/references/ui-taste.md.');
+notes.push('Design language: ~/dotfiles/claude/references/design-language.md.');
 process.stdout.write(
   JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: notes.join(' ') } }),
 );

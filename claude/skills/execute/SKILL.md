@@ -83,7 +83,7 @@ awful and needs to be greatly improved".)
    the parts that touch shared code, and prove the fact each is safe because of. Check for
    duplicated UI or logic, flags, explainer notices, stray fixtures and dead code from your
    own change. UI in the diff must pass the checklist in
-   `docs/frontend/unslop.md` and `~/dotfiles/claude/references/ui-taste.md` (read it now,
+   `docs/frontend/unslop.md` and `~/dotfiles/claude/references/design-language.md` (read it now,
    even if you read it at design time). A control added inside an existing popover, menu,
    chip or card uses that host's scale: compare its height and text size with the host's
    own controls, not the page form's. If the host grew much taller or now needs to scroll,

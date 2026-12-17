@@ -91,7 +91,9 @@ docs/features/YYYY-MM-DD-<slug>/
    pick, written as "(Liam, 2026-11-20)" and built → "this is not what we agreed tho".)
 
 7. **Hand off.** Say what comes next:
-   - The feature has new or changed UI: run `design` next.
+   - The feature has new or changed UI: run `design` next. Its frame and reference stages
+     replace any UI guesses in the spec, so name the surfaces in the spec and leave their
+     layout to `design`.
    - No UI: run `execute` next.
 
 ## Spec template

@@ -264,9 +264,16 @@ were hidden from members without Ads access; the operator wanted Posts access to
 Work in a new worktree off `origin/main`, branch `fix/<short-description>`, env files
 linked. Write the smallest change that removes the proven cause and, when the size check
 allows, the structural cause from Phase 3b. Match the file's existing
-style, comment density, and idioms. Reuse existing components and code. If the change
-touches what a user sees, read `~/dotfiles/claude/references/ui-taste.md` first, and add to
-it when the operator reacts to the result. New or changed UI must also pass the checklist in
+style, comment density, and idioms. Reuse existing components and code.
+
+If the fix needs a new screen, flow, modal or component, or a visible layout change, it is
+large UI: run the `design` skill's full loop before you build it. The brief gate blocks new
+UI files without a design brief. For a small UI change, run the `design` skill's small path:
+the catalog search, the tell scan and one critic round. If the change
+touches what a user sees, read `~/dotfiles/claude/references/design-language.md` first. When
+the operator reacts to the result, add the reaction to the example set
+(`node ~/.claude/bin/design-examples.mjs add …`) and, if it changes a rule, edit
+`design-language.md`. New or changed UI must also pass the checklist in
 `docs/frontend/unslop.md` (no emoji, glows, hue gradients, gradient text,
 greeting or hype copy, off-grid spacing, looping motion). Fix only the signs in the lines you
 touch; list other slop you see on that screen in chat.

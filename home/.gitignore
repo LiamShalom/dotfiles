@@ -21,3 +21,6 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .venv/
+
+# design skill: a one-off skip of the design brief gate, never committed
+.design-brief-skip

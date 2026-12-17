@@ -1,3 +1,5 @@
+> History only (archived 2026-12-17). Agents load `~/.claude/references/design-language.md` instead. New reactions go to the example set (`~/sideshift-design-refs/examples/`) and, when they change a rule, to `design-language.md`.
+
 # Liam's UI taste
 
 Read before designing or changing any SideShift UI. Distilled from ~85 of his reactions to UI
