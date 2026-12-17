@@ -714,7 +714,8 @@ async function main() {
   if (git(root, ['rev-parse', '-q', '--verify', 'refs/remotes/origin/main'])) refspecs.push('+refs/remotes/origin/main:refs/remotes/origin/main');
   for (const ref of plan.refs) {
     const full = git(root, ['rev-parse', '--symbolic-full-name', ref])?.trim();
-    if (full?.startsWith('refs/')) refspecs.push(`+${full}:${full}`);
+    // `--base origin/main` names a ref already pushed above; a push that names a ref twice is refused.
+    if (full?.startsWith('refs/')) { if (!refspecs.includes(`+${full}:${full}`)) refspecs.push(`+${full}:${full}`); }
     else {
       const commit = git(root, ['rev-parse', '-q', '--verify', `${ref}^{commit}`])?.trim();
       if (!commit) return noRun(`--base ${ref} does not resolve here`);
