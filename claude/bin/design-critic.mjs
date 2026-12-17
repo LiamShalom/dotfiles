@@ -190,11 +190,17 @@ export function parseJsonText(text) {
 
 export function runCritic(prompt, { addDirs = [] } = {}) {
   const claude = process.env.DESIGN_CRITIC_CLAUDE || 'claude'
-  const args = ['-p', '--agent', 'design-critic', '--model', 'opus', '--output-format', 'json',
-    '--json-schema', JSON.stringify(SCHEMA), '--tools', 'Read,Glob', '--no-session-persistence']
-  for (const d of addDirs) args.push('--add-dir', d)
-  args.push('--', prompt)
-  const r = spawnSync(claude, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000, env: { ...process.env, DESIGN_CRITIC_RUN: '1' } })
+  const run = (model) => {
+    const args = ['-p', '--agent', 'design-critic', ...(model ? ['--model', model] : []), '--output-format', 'json',
+      '--json-schema', JSON.stringify(SCHEMA), '--tools', 'Read,Glob', '--no-session-persistence']
+    for (const d of addDirs) args.push('--add-dir', d)
+    args.push('--', prompt)
+    return spawnSync(claude, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000, env: { ...process.env, DESIGN_CRITIC_RUN: '1' } })
+  }
+  let r = run(process.env.DESIGN_CRITIC_MODEL || 'opus')
+  // An account gateway can refuse the plain `opus` alias ("Provider is not allowed for this API key") while
+  // its own default model is Opus under another name. Retry once on the configured default.
+  if (r.status !== 0 && /Provider is not allowed/i.test(`${r.stderr}${r.stdout}`)) r = run(null)
   if (r.status !== 0) throw new Error(`critic process failed (exit ${r.status}): ${(r.stderr || r.stdout || '').slice(0, 500)}`)
   let envelope
   try { envelope = JSON.parse(r.stdout) } catch { throw new Error(`critic output is not JSON: ${r.stdout.slice(0, 300)}`) }

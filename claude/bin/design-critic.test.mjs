@@ -120,3 +120,12 @@ test('DESIGN_CRITIC_HOLDOUT keeps a canvas out of the few-shot examples', async 
   delete process.env.DESIGN_CRITIC_HOLDOUT
   assert.deepEqual(got, ['e3', 'e4'])
 })
+
+test('a gateway that refuses the opus alias falls back to the default model once', () => {
+  const out = JSON.stringify({ structured_output: { directions: [{ id: 'A', verdict: 'pass', issues: [] }, { id: 'B', verdict: 'pass', issues: [] }], pick: 'A', why: 'w' } })
+  const body = `case "$*" in *--model*) echo 'API Error: 403 Provider is not allowed for this API key: claude' >&2; exit 1;; esac\necho '${out}'`
+  const { design, env } = fixture(body)
+  const r = spawnSync(process.execPath, [BIN, '--dir', design, '--round', '1'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(existsSync(join(design, 'critique-1.json')), true)
+})
