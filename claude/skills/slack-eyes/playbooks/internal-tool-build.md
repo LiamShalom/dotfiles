@@ -75,6 +75,8 @@ Edit when they must change tags) → Invite. The row shows "Invitation pending" 
   into `$CLAUDE_JOB_DIR/tmp/stripe/`, symlink the monorepo's `node_modules` next to it (else MODULE_NOT_FOUND),
   then from the main checkout: `env -u STRIPE_SECRET_KEY bash -c 'set -a; . ./.env.local; . ~/.config/sideshift/env.local;
   set +a; npx tsx --conditions=sideshift-src <script> <outdir>'`. About 1 minute. Prints row counts.
+  "PRIVATE: command not found" / "type:: command not found" lines while sourcing are multi-line values: harmless.
+  12-17 run: 7,773 subscriptions, 2,553 paid invoices; `grep -c @` on the output = 0 (hashed only).
 - C09BUS9AGRZ now has account scope jLwpXGM8tFvqW7aFZa5N: `ACCOUNTS=none slack-as-liam upload C09BUS9AGRZ <csv> "" <thread_ts>`
   works (12-01). Post the tagged reply first, then each file.
 - **"can I also get the paid invoices file?" after both files were posted (12-02):** she had missed the
