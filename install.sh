@@ -8,7 +8,7 @@
 # Existing real files are backed up to <file>.bak before being replaced.
 # Re-running is safe (idempotent): correct symlinks are left untouched.
 #
-# Usage:  ./install.sh
+# Usage:  ./install.sh [--maintenance-only]
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +40,37 @@ link() {
 	ln -s "$src" "$dest"
 	echo "linked   $label"
 }
+
+# The GUI launchd domain can defer interval jobs while this Mac is locked.
+# Keep the offline-only fallback in the system cron daemon; never replace other entries.
+install_disk_pressure_cron() {
+	local current status line next
+	local heartbeat_dir="$HOME/.local/share/sideshift-maintenance"
+	line='*/5 * * * * /bin/bash "$HOME/.claude/bin/maintenance.sh" pressure >/dev/null 2>&1 && /usr/bin/touch "$HOME/.local/share/sideshift-maintenance/last-cron-success"'
+	status=0
+	current=$(LC_ALL=C crontab -l 2>&1) || status=$?
+	if [ "$status" -ne 0 ]; then
+		case "$current" in
+			"crontab: no crontab for "*) current="" ;;
+			*) printf '%s\n' "$current" >&2; return "$status" ;;
+		esac
+	fi
+	mkdir -p "$heartbeat_dir"
+	if printf '%s\n' "$current" | grep -Fxq -- "$line"; then
+		echo "ok       disk pressure cron (already installed)"
+		return
+	fi
+	if [ -n "$current" ]; then next="$current"$'\n'"$line"; else next="$line"; fi
+	printf '%s\n' "$next" | crontab -
+	echo "installed disk pressure cron (every 5 minutes)"
+}
+
+if [ "${1:-}" = "--maintenance-only" ]; then
+	link "$DOTFILES_DIR/claude/bin/maintenance.sh" "$HOME/.claude/bin/maintenance.sh"
+	link "$DOTFILES_DIR/claude/bin/worktree-janitor.sh" "$HOME/.claude/bin/worktree-janitor.sh"
+	install_disk_pressure_cron
+	exit
+fi
 
 # --- home/ -> $HOME (flat) ---------------------------------------------------
 shopt -s dotglob nullglob
@@ -172,6 +203,8 @@ for tpl in "$DOTFILES_DIR"/launchd/*.plist; do
 		echo "FAILED   launchd $label"
 	fi
 done
+
+install_disk_pressure_cron
 
 echo
 echo "Done. Not handled automatically (see README):"
