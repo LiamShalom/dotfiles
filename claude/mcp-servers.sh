@@ -29,6 +29,7 @@ SERVERS=(
 	"intercom https://mcp.intercom.com/mcp"
 	"internal-dashboard https://sideshifters.vercel.app/mcp"
 	"context7 https://mcp.context7.com/mcp/oauth"
+	"saasframe https://www.saasframe.io/api/mcp/pro"
 )
 
 add() {
