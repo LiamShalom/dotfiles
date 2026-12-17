@@ -726,7 +726,8 @@ async function main() {
     env: { ...process.env, GIT_SSH_COMMAND: sshCmd },
     timeout: 300_000,
   });
-  if (push.status !== 0) return busy(`push failed: ${(push.stderr || '').trim().split('\n').pop()}`);
+  // git's last line is always "failed to push some refs"; the cause is in the lines before it.
+  if (push.status !== 0) return busy(`push failed: ${(push.stderr || '').trim().split('\n').slice(-3).join(' | ')}`);
 
   const tPush = Date.now();
   // 3. Stage uncommitted files (wd/), deletions and input files (abs/) as APFS clones.
