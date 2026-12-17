@@ -10,7 +10,7 @@
 // Exit 0 complete, 1 incomplete (one line per missing item on stdout), 2 usage error.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const SOURCES = ["saasframe", "shadcn", "carbon", "primer", "atlassian", "polaris", "component.gallery", "figma-community", "competitor-capture", "own"];
@@ -236,7 +236,19 @@ export function findActiveBrief(root, now = Date.now()) {
 	if (!briefs.length) return null;
 	briefs.sort((a, b) => b.mtime - a.mtime);
 	const onBranch = branchFeatures(root);
-	return briefs.find((b) => onBranch.has(b.name)) ?? briefs.find((b) => now - b.mtime <= 7 * 864e5) ?? null;
+	const own = briefs.find((b) => onBranch.has(b.name));
+	if (own) return own;
+	// Every other brief is tracked and unchanged here (branchFeatures holds the changed and untracked ones).
+	// A checkout stamps tracked files with the time of the checkout, so age them by their last commit.
+	const committedAt = (b) => {
+		try {
+			const t = Number(git(root, ["log", "-1", "--format=%ct", "--", relative(root, b.path)]).trim());
+			return t > 0 ? t * 1000 : b.mtime;
+		} catch {
+			return b.mtime;
+		}
+	};
+	return briefs.find((b) => now - committedAt(b) <= 7 * 864e5) ?? null;
 }
 
 const DIRECTION_ASK = /\b(pick|choose|select|approve|approval|which (one|direction|option|design)|your (call|pick|choice))\b[^.\n]{0,120}\b(directions?|options?|designs?|variants?|layouts?)\b|\b(directions?|options?|designs?|variants?|layouts?)\b[^.\n]{0,120}\b(pick|choose|select|approve|approval|which)\b/i;

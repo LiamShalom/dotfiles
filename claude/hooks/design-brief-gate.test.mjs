@@ -100,7 +100,8 @@ test("a brief committed on the branch counts, an old brief from main does not", 
 	const onMain = repo();
 	putBrief(onMain, brief(), "2026-11-01-old", 30);
 	git(onMain, "add", "-A");
-	git(onMain, "commit", "-q", "-m", "old brief");
+	const old = new Date(Date.now() - 30 * 864e5).toISOString();
+	execFileSync("git", ["commit", "-q", "-m", "old brief"], { cwd: onMain, env: { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old } });
 	feature(onMain);
 	assert.equal(run(onMain, "components/a/New.tsx").decision, "deny");
 
@@ -204,4 +205,15 @@ test("internal errors fail open and are logged", () => {
 	assert.equal(noPath.decision, "allow");
 	assert.equal(noPath.log[0].decision, "error-allowed");
 	assert.match(noPath.log[0].error, /no file_path/);
+});
+
+test("an old committed brief does not count just because a fresh checkout touched it", () => {
+	const root = repo();
+	putBrief(root, brief(), "2026-10-01-old");
+	git(root, "add", "-A");
+	const old = "2026-10-01T12:00:00Z";
+	execFileSync("git", ["commit", "-q", "-m", "old brief"], { cwd: root, env: { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old } });
+	feature(root);
+	// The file's mtime is now (as after a checkout); its commit is months old.
+	assert.equal(run(root, "components/a/New.tsx").decision, "deny");
 });
