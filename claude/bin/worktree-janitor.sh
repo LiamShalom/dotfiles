@@ -29,8 +29,8 @@
 # commit, and it keeps the branch (a detached HEAD is saved under refs/archive/worktrees/).
 #
 # MODE=merged runs only the merged-PR passes (launchd every 15 min, so a worktree goes
-# soon after its PR merges). MODE=full (default) runs every pass. MODE=idle runs the
-# merged-PR pass, then retires EVERY worktree idle RETIRE_DAYS+ whatever its PR state
+# soon after its PR merges). MODE=full (default) runs every pass. MODE=cache only drops worktree caches.
+# MODE=idle runs the merged-PR pass, then retires EVERY worktree idle RETIRE_DAYS+ whatever its PR state
 # (run by hand; see pass 3b).
 
 set -uo pipefail
@@ -103,7 +103,9 @@ fi
 trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
 
 [ -d "$REPO" ] || { log "FATAL: repo not found at $REPO"; exit 1; }
-command -v gh >/dev/null || { log "FATAL: gh not on PATH"; exit 1; }
+if [ "$MODE" != "cache" ]; then
+  command -v gh >/dev/null || { log "FATAL: gh not on PATH"; exit 1; }
+fi
 
 START_FREE=$(free_gb)
 log "=== janitor start (mode ${MODE}, free ${START_FREE}GB, .next age ${NEXT_AGE_DAYS}d, idle ${IDLE_DAYS}d, dry_run=${DRY_RUN}) ==="
@@ -111,7 +113,7 @@ log "=== janitor start (mode ${MODE}, free ${START_FREE}GB, .next age ${NEXT_AGE
 cd "$REPO" || exit 1
 
 # Drop registrations for worktrees whose directory is already gone.
-run git worktree prune
+[ "$MODE" = "cache" ] || run git worktree prune
 
 # Every registered worktree, wherever it lives (~/sideshift-worktrees, /private/tmp,
 # ~/.worktrees-verify, ...). Scanning only .worktrees/ and .claude/worktrees/ once
@@ -120,7 +122,7 @@ ALL_WT=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}
 
 # Passes 1 and 2 walk this list; other modes empty it.
 CACHE_WT="$ALL_WT"
-[ "$MODE" = "full" ] || CACHE_WT=""
+case "$MODE" in full|cache) ;; *) CACHE_WT="" ;; esac
 
 # ---------------------------------------------------------------------------
 # Collect cwds of running processes so we never yank a live dev server's build
@@ -129,18 +131,26 @@ CACHE_WT="$ALL_WT"
 # "2.1.285"), and a shell left in a worktree counts too.
 # ---------------------------------------------------------------------------
 BUSY=$(lsof -a -d cwd -Fn 2>/dev/null | grep '^n' | cut -c2- | sort -u)
+if [ "$MODE" = "cache" ] && [ -z "$BUSY" ]; then
+  log "FATAL: could not read active process directories"
+  exit 1
+fi
 
 # The worktree a busy cwd belongs to: the LONGEST registered path containing it.
 # A substring match would let `google-batch-backend` mark `google-batch` busy, and
 # any process in a nested .worktrees/* worktree mark the main checkout busy.
 BUSY_WT=$(
-  printf '%s\n' "$BUSY" | while IFS= read -r cwd; do
-    [ -n "$cwd" ] || continue
-    printf '%s\n' "$ALL_WT" | while IFS= read -r wt; do
-      case "$cwd" in ("$wt"|"$wt"/*) printf '%s\t%s\n' "${#wt}" "$wt" ;; esac
-    done | sort -rn | head -1 | cut -f2
-  done | sort -u
-)
+  printf '%s\n' "$BUSY" | JANITOR_WORKTREES="$ALL_WT" awk '
+    BEGIN { n = split(ENVIRON["JANITOR_WORKTREES"], paths, "\n"); for (i = 1; i <= n; i++) registered[paths[i]] = 1 }
+    {
+      if ($0 !~ /^\//) next
+      path = $0
+      while (path != "") {
+        if (path in registered) { if (!seen[path]++) print path; break }
+        sub(/\/[^\/]*$/, "", path)
+      }
+    }'
+) || { log "FATAL: could not map active processes to worktrees"; exit 1; }
 
 is_busy() {
   [ -n "$BUSY_WT" ] || return 1
@@ -175,6 +185,14 @@ next_busy() {
 PRESSURE=0
 [ "$START_FREE" -lt "$PRESSURE_GB" ] && PRESSURE=1
 
+safe_cache() {
+  [ "$MODE" = "cache" ] || return 0
+  local tracked
+  [ ! -L "$1/$2" ] && git -C "$1" check-ignore --quiet -- "$2" || return 1
+  tracked=$(git -C "$1" ls-files -- "$2") || return 1
+  [ -z "$tracked" ]
+}
+
 # ---------------------------------------------------------------------------
 # Pass 1 — stale .next caches
 # ---------------------------------------------------------------------------
@@ -182,6 +200,7 @@ PRESSURE=0
 NEXT_CLEARED=0
 while IFS= read -r wt; do
   [ -d "$wt/.next" ] || continue
+  safe_cache "$wt" .next || continue
   nd="$wt/.next"
   if [ "$PRESSURE" = "0" ]; then
     [ -n "$(find "$nd" -maxdepth 0 -mtime "+${NEXT_AGE_DAYS}" 2>/dev/null)" ] || continue
@@ -229,6 +248,7 @@ while IFS= read -r wt; do
   # The main checkout is always in use and is the source other worktrees clone from.
   [ "$wt" = "$REPO" ] && continue
   [ -d "$wt/node_modules" ] || continue
+  safe_cache "$wt" node_modules || continue
 
   if is_busy "$wt"; then
     log "  KEEP node_modules (process live inside): $wt"
@@ -241,6 +261,12 @@ while IFS= read -r wt; do
   run rm -rf "$wt/node_modules"
   DEHYDRATED=$((DEHYDRATED + 1))
 done <<< "$CACHE_WT"
+
+if [ "$MODE" = "cache" ]; then
+  log "=== cache pass done: .next cleared $NEXT_CLEARED, dehydrated $DEHYDRATED ==="
+  log "=== free ${START_FREE}GB -> $(free_gb)GB ==="
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Pass 5 — machine-wide build and updater caches (full mode, under pressure only)

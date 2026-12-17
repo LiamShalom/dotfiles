@@ -5,7 +5,7 @@
 # also be run by hand.
 #
 #   sweep   every 15 min  worktrees of merged/closed PRs, in every repo; abandoned
-#                         headless agent Chromes (memory); a full janitor run if
+#                         headless agent Chromes (memory); an offline cache pass first if
 #                         free disk drops under TRIGGER_GB
 #   daily   04:00         fast-forward local main to origin/main in every repo;
 #                         stale .next caches, node_modules of worktrees idle
@@ -26,9 +26,9 @@ export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 MODE="${1:-status}"
 REPOS_FILE="${REPOS_FILE:-$HOME/dotfiles/migrate/repos.txt}"
-JANITOR="$HOME/.claude/bin/worktree-janitor.sh"
+JANITOR="$(dirname "$(realpath "$0")")/worktree-janitor.sh"
 LOG="$HOME/.claude/logs/maintenance.log"
-TRIGGER_GB="${TRIGGER_GB:-80}"
+TRIGGER_GB="${TRIGGER_GB:-150}"
 ARCHIVE_KEEP_DAYS="${ARCHIVE_KEEP_DAYS:-60}"
 mkdir -p "$(dirname "$LOG")"
 
@@ -75,8 +75,25 @@ sync_main_all() {
 	done <"$REPOS_FILE"
 }
 
+pressure_cleanup() {
+	local start
+	start=$(free_gb)
+	if [ "$start" -lt "$TRIGGER_GB" ]; then
+		log "free ${start}GB < ${TRIGGER_GB}GB: running offline cache cleanup"
+		janitor_all MODE=cache PRESSURE_GB="$TRIGGER_GB"
+		log "offline cache cleanup: free ${start}GB -> $(free_gb)GB"
+	fi
+}
+
 case "$MODE" in
+pressure)
+	pressure_cleanup
+	;;
 sweep)
+	pressure_cleanup
+	# PR lookups can take longer than the sweep interval. Retry local cleanup
+	# on the next tick rather than blocking it behind remote work.
+	[ "$(free_gb)" -ge "$TRIGGER_GB" ] || exit 0
 	janitor_all MODE=merged
 	"$HOME/.claude/bin/chrome-reaper.sh" >/dev/null 2>&1
 	# Keep the Modal snapshot fresh whenever origin/main advances >=25 commits or changes packages/lockfile,
@@ -94,12 +111,9 @@ sweep)
 			fi
 		fi
 	fi
-	if [ "$(free_gb)" -lt "$TRIGGER_GB" ]; then
-		log "free $(free_gb)GB < ${TRIGGER_GB}GB: running a full janitor pass"
-		janitor_all MODE=full
-	fi
 	;;
 daily)
+	pressure_cleanup
 	sync_main_all
 	if [ -f "$HOME/.modal.toml" ] && [ -x "$HOME/.claude/bin/heavy-modal" ]; then
 		lockf -s -t 0 /tmp/heavy-modal-refresh.lock "$HOME/.claude/bin/heavy-modal" build-snapshot >/dev/null 2>&1
@@ -153,7 +167,7 @@ status)
 	grep -E "=== (janitor done|free)" "$HOME/.claude/logs/worktree-janitor.log" 2>/dev/null | tail -n 6
 	;;
 *)
-	echo "usage: maintenance.sh sweep|daily|weekly|status" >&2
+	echo "usage: maintenance.sh sweep|pressure|daily|weekly|status" >&2
 	exit 2
 	;;
 esac
