@@ -58,6 +58,14 @@ test('valid critic output writes critique-1.json', () => {
   assert.equal(existsSync(join(design, 'critique-1.json')), true)
 })
 
+test('a pick given as {id, why} is read as that direction', () => {
+  const out = JSON.stringify({ structured_output: { directions: [{ id: 'A', verdict: 'pass', issues: [] }, { id: 'B', verdict: 'pass', issues: [] }], pick: { id: 'B', why: 'w' } }, total_cost_usd: 0.1 })
+  const { design, env } = fixture(`echo '${out}'`)
+  const r = spawnSync(process.execPath, [BIN, '--dir', design, '--round', '1'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /pick B/)
+})
+
 test('validateCritique catches bad categories and a pick that is not a direction', () => {
   const p = validateCritique({ directions: [{ id: 'A', verdict: 'fail', issues: [{ category: 'vibes', severity: 2 }] }], pick: 'Z', why: '' })
   assert.ok(p.some((x) => x.includes('bad category')))

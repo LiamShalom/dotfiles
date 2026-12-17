@@ -202,6 +202,11 @@ export function runCritic(prompt, { addDirs = [] } = {}) {
   const out = envelope.structured_output ?? (typeof envelope.result === 'string' ? parseJsonText(envelope.result) : envelope.result)
   // The critic sometimes writes "none", "null", "a" or "Direction A" for its pick. Map it onto a direction id.
   if (out && Array.isArray(out.directions) && out.pick != null) {
+    // …or an object with the id and its reason.
+    if (typeof out.pick === 'object' && out.pick.id != null) {
+      if (out.pick.why && !out.why) out.why = out.pick.why
+      out.pick = out.pick.id
+    }
     const ids = out.directions.map((d) => d.id)
     const passing = out.directions.filter((d) => d.verdict === 'pass').map((d) => d.id)
     if (!ids.includes(out.pick)) {
