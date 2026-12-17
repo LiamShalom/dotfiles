@@ -114,7 +114,7 @@ started="$DIR/started.$$"
 remote_skip="$DIR/remote-skip.$$"
 # A marker left by an earlier process with this pid would keep this job off the Studio.
 rm -f "$remote_skip"
-trap 'rm -f "$queued" "$pinwait" "$remote_skip"' EXIT
+trap 'rm -f "$queued" "$queued.told" "$pinwait" "$remote_skip"' EXIT
 
 # A job may hold a slot for at most MAX_SECS, then it is stopped with everything
 # it started. On 11-17 hung iOS runs held both iOS slots for 4 and 6 hours, and

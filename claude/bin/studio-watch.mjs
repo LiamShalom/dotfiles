@@ -11,6 +11,7 @@
 //   studio-watch.mjs            one check (what launchd runs)
 //   studio-watch.mjs --status   print the saved state
 //   studio-watch.mjs --test     send a test ping
+//   studio-watch.mjs --xcode    check now that the Studio has the MacBook's Xcode and iOS simulator
 // Pause: touch ~/.claude/state/studio-watch.PAUSED
 import net from 'node:net';
 import fs from 'node:fs';
@@ -79,9 +80,70 @@ async function ping(text) {
 const fmt = (ms) => new Date(ms).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) + ' ET';
 const mins = (ms) => { const m = Math.round(ms / 60000); return m < 120 ? `${m} min` : `${(m / 60).toFixed(1)} h`; };
 
+// iOS jobs go to the Studio only when it can make the same simulator the MacBook uses. After the
+// MacBook moved to Xcode 27.2 (2026-12-15) the Studio stayed on 26.6 without the iOS 27.2 runtime:
+// every iOS job came back with "Invalid runtime" and ran on the MacBook's two slots for two days,
+// while agents only saw "all slots are busy".
+const XCODE_EVERY_MS = 60 * 60 * 1000;
+
+function xcodeInfo(sh) {
+  const out = sh('xcodebuild -version | tr "\\n" " "; echo; xcrun simctl list runtimes -j');
+  const [version, ...rest] = out.split('\n');
+  const ios = JSON.parse(rest.join('\n')).runtimes
+    .filter((r) => r.isAvailable && r.platform === 'iOS')
+    .map((r) => ({ id: r.identifier, version: r.version }));
+  return { xcode: version.trim().replace(/\s+/g, ' '), ios };
+}
+
+function studioSh(cmd) {
+  const vars = Object.fromEntries(fs.readFileSync(path.join(HOME, '.config/sideshift-pool/connection'), 'utf8')
+    .split('\n').map((l) => l.match(/^(\w+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].trim()]));
+  return execFileSync('ssh', ['-i', vars.POOL_IDENTITY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
+    '-o', `UserKnownHostsFile=${vars.POOL_KNOWN_HOSTS}`, '-o', 'ConnectTimeout=8',
+    `${vars.POOL_USER}@${process.env.STUDIO_HOST || vars.POOL_HOST}`, cmd], { encoding: 'utf8', timeout: 30_000 });
+}
+
+function xcodeMismatch(mac, studio) {
+  const newest = [...mac.ios].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
+  const problems = [];
+  if (mac.xcode !== studio.xcode) problems.push(`the Studio has ${studio.xcode || 'no Xcode'}, the MacBook ${mac.xcode}`);
+  if (newest && !studio.ios.some((r) => r.id === newest.id)) problems.push(`the Studio lacks the iOS ${newest.version} simulator`);
+  return problems.join('; ');
+}
+
+async function checkXcode(next, now) {
+  if (now - (next.xcodeCheckedAt ?? 0) < XCODE_EVERY_MS) return;
+  let problem;
+  try {
+    const local = (cmd) => execFileSync('/bin/sh', ['-c', cmd], { encoding: 'utf8', timeout: 30_000 });
+    problem = xcodeMismatch(xcodeInfo(local), xcodeInfo(studioSh));
+  } catch (e) {
+    // A locked key or a slow Studio is not a mismatch; try again next run.
+    log(`xcode check skipped: ${String(e.message).split('\n')[0]}`);
+    return;
+  }
+  next.xcodeCheckedAt = now;
+  if (!problem) {
+    if (next.xcodeProblem) {
+      try { await ping('Mac Studio Xcode matches the MacBook again: iOS jobs can run there.'); } catch (e) { log(`ping failed: ${e.message}`); }
+      log('xcode back in sync');
+    }
+    delete next.xcodeProblem; delete next.xcodeAlert;
+    return;
+  }
+  log(`xcode mismatch: ${problem}`);
+  if (next.xcodeProblem === problem && now - (next.xcodeAlert ?? 0) < REALERT_MS) return;
+  try {
+    await ping(`Mac Studio cannot take iOS jobs: ${problem}. Every iOS build and test runs on the MacBook until they match. Fix: update the Studio's macOS if Xcode needs it, then Xcode (App Store), then \`xcodebuild -downloadPlatform iOS\` on the Studio.`);
+    Object.assign(next, { xcodeProblem: problem, xcodeAlert: now });
+    log('pinged Liam about xcode');
+  } catch (e) { log(`ping failed: ${e.message}`); }
+}
+
 async function main() {
   const arg = process.argv[2];
   if (arg === '--status') { console.log(JSON.stringify(readState(), null, 2)); return; }
+  if (arg === '--xcode') { const s = readState(); s.xcodeCheckedAt = 0; await checkXcode(s, Date.now()); writeState(s); console.log(s.xcodeProblem || 'Xcode matches'); return; }
   if (arg === '--test') { const id = await ping('Test from studio-watch: Mac Studio pings will look like this.'); console.log(`sent ${id}`); return; }
   if (fs.existsSync(PAUSED)) return;
 
@@ -98,7 +160,10 @@ async function main() {
         log(`UP again after ${mins(now - since)}; pinged`);
       } catch (e) { log(`UP again; ping failed: ${e.message}`); return; } // keep "down" so the next run retries
     }
-    writeState({ status: 'up', fails: 0, lastOk: now });
+    const next = { ...s, status: 'up', fails: 0, lastOk: now };
+    delete next.firstFail; delete next.downSince; delete next.lastWhy;
+    await checkXcode(next, now);
+    writeState(next);
     return;
   }
 

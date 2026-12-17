@@ -438,6 +438,12 @@ async function main() {
   if (r.skip) return skip(r.skip);
   if (studioConn && !cachedStudioBusy && r.busy) writeStudioBusyCache(pool, studioConn.host, r.busy);
   log(`busy: ${r.busy}`);
+  // iOS jobs have no cloud fallback: say once per job why the Studio did not take it, so a
+  // Studio that cannot run iOS jobs at all is not reported as "the Mac is busy".
+  if (pool === 'xcode' && opts.queued && !fs.existsSync(`${opts.queued}.told`)) {
+    try { fs.writeFileSync(`${opts.queued}.told`, ''); } catch {}
+    process.stderr.write(`heavy: the Mac Studio did not take this iOS job (${r.busy.replace(/ \(cached\)$/, '')}); it runs on this MacBook\n`);
+  }
   if (process.env.HEAVY_CLOUD === '0' || !['slot', 'quick'].includes(pool) || repo !== 'sideshift-monorepo') return 0;
   const quick = opts.quick === '1';
 
