@@ -81,14 +81,13 @@ export function validateCritique(c) {
       if (![1, 2, 3].includes(i.severity)) problems.push(`direction ${d.id}: bad severity`)
     }
     const sev3 = (d.issues || []).filter((i) => i.severity === 3).length
-    const sev2 = (d.issues || []).filter((i) => i.severity === 2).length
-    if (d.verdict === 'pass' && (sev3 > 0 || sev2 > 1)) problems.push(`direction ${d.id}: pass despite blocking issues`)
+    if (d.verdict === 'pass' && sev3 > 0) problems.push(`direction ${d.id}: pass despite blocking issues`)
   }
   if (c.pick != null && !(c.directions || []).some((d) => d.id === c.pick)) problems.push('pick is not a direction')
   return problems
 }
 
-function pickExamples({ kind, platform, exclude, n = 8 }) {
+export function pickExamples({ kind, platform, exclude, n = 8 }) {
   const args = [join(HERE, 'design-examples.mjs'), '--kind', kind || 'other', '--n', String(n)]
   if (platform) args.push('--platform', platform)
   if (exclude) args.push('--exclude', exclude)
@@ -138,8 +137,23 @@ export function buildDirPrompt(dir, round) {
   }
 }
 
+// The canvas (or other source) an example came from, so calibration can hold out its siblings.
+export function sourceKey(source = '') {
+  const canvas = String(source).match(/canvas\s+([0-9a-f]+)/)
+  return canvas ? `canvas:${canvas[1]}` : String(source).split(/\s+round\s+/)[0]
+}
+
 export function buildSinglePrompt({ shots, screen, kind, platform, exclude }) {
-  const examples = pickExamples({ kind, platform, exclude })
+  let examples = pickExamples({ kind, platform, exclude, n: exclude ? 20 : 8 })
+  if (exclude) {
+    // Hold out every example from the same canvas as the one being judged: its sibling options carry his verdict.
+    const dir = process.env.DESIGN_EXAMPLES_DIR || join(homedir(), 'sideshift-design-refs/examples')
+    const held = sourceKey(JSON.parse(readFileSync(join(dir, exclude, 'label.json'), 'utf8')).source)
+    const kept = examples.filter((e) => sourceKey(e.source) !== held)
+    const accept = kept.filter((e) => e.label === 'accept').slice(0, 4)
+    const reject = kept.filter((e) => e.label === 'reject').slice(0, 4)
+    examples = [...accept, ...reject, ...kept.filter((e) => !accept.includes(e) && !reject.includes(e))].slice(0, 8)
+  }
   return [
     'MODE: single',
     `Design language (read first): ${LANGUAGE}`,
@@ -171,8 +185,15 @@ export function runCritic(prompt, { addDirs = [] } = {}) {
   try { envelope = JSON.parse(r.stdout) } catch { throw new Error(`critic output is not JSON: ${r.stdout.slice(0, 300)}`) }
   if (envelope.is_error) throw new Error(`critic reported an error: ${String(envelope.result).slice(0, 300)}`)
   const out = envelope.structured_output ?? (typeof envelope.result === 'string' ? parseJsonText(envelope.result) : envelope.result)
-  // A critic with nothing to pick sometimes writes "none" or "null" instead of null.
-  if (out && out.pick != null && !(out.directions || []).some((d) => d.id === out.pick) && !(out.directions || []).some((d) => d.verdict === 'pass')) out.pick = null
+  // The critic sometimes writes "none", "null", "a" or "Direction A" for its pick. Map it onto a direction id.
+  if (out && Array.isArray(out.directions) && out.pick != null) {
+    const ids = out.directions.map((d) => d.id)
+    const passing = out.directions.filter((d) => d.verdict === 'pass').map((d) => d.id)
+    if (!ids.includes(out.pick)) {
+      const loose = ids.find((id) => String(out.pick).trim().toLowerCase().replace(/^direction\s+/, '') === String(id).toLowerCase())
+      out.pick = loose ?? (passing.length === 1 ? passing[0] : passing.length === 0 ? null : out.pick)
+    }
+  }
   if (process.env.DESIGN_CRITIC_DEBUG) console.error(JSON.stringify(out))
   const problems = validateCritique(out)
   if (problems.length) throw new Error(`critic output invalid: ${problems.join('; ')}`)

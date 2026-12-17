@@ -89,3 +89,10 @@ test('balancedSample splits labels evenly and spreads kinds', async () => {
   assert.equal(s.filter((e) => e.label.label === 'accept').length, 3)
   assert.ok(new Set(s.filter((e) => e.label.label === 'accept').map((e) => e.label.kind)).size === 2)
 })
+
+test('sourceKey groups examples by canvas', async () => {
+  const { sourceKey } = await import('./design-critic.mjs')
+  assert.equal(sourceKey('canvas 221fc493 (Workflow runs) round 1, frame "B"'), 'canvas:221fc493')
+  assert.equal(sourceKey('canvas 221fc493 (Workflow runs) round 2, frame "A"'), 'canvas:221fc493')
+  assert.equal(sourceKey('add'), 'add')
+})

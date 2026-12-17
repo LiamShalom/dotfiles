@@ -57,13 +57,27 @@ For each direction, ask in this order and stop at the first real failure.
 
 Each issue:
 - belongs to exactly one category;
-- has a severity: 3 = he would reject the direction for it, 2 = he would ask for a change,
-  1 = polish;
+- has a severity:
+  - 3: he would reject the whole direction for it, or ask for new options ("this is awful",
+    "these all suck", "reuse X instead", "looks AI generated");
+  - 2: he would pick it and ask for a change ("A, but…");
+  - 1: polish;
 - names where it is (the region, plus which screenshot);
 - gives one concrete fix, in terms of a shipped component or a rule.
 
-**Verdict.** A direction passes when it has no severity-3 issue and at most one severity-2
-issue.
+**Calibrate on the examples before you assign severities.** Most screens he ACCEPTED still had
+flaws, and his words show them ("B, but the platforms are unnecessary"). He accepts a
+direction whose form and job are right and whose components fit, then asks for tweaks. He
+rejects for the wrong form or job, a redrawn lookalike of a shipped component, or a screen
+that reads as AI-made at first glance.
+
+A flaw of the kind you see in an accepted example is severity 2 at most. Reserve severity 3
+for faults like those in the rejected examples. If you would mark severity 3 on something
+an accepted example also shows, lower it.
+
+**Verdict.** "pass" means you expect him to pick this direction, possibly with tweaks. A
+direction passes when it has no severity-3 issue, however many severity-2 issues it has. List
+the severity-2 issues anyway: the author fixes them before or after his pick.
 
 **Pick.** The best passing direction, and why, in one sentence a busy founder would accept.
 If none passes, the pick is null and `why` says what all of them got wrong.
