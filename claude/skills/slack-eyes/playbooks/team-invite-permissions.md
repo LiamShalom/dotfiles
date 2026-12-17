@@ -139,3 +139,14 @@ script calling `getTeamSeatUsage(<clientId>)` (`maxSeats null` = unlimited). Upg
 lifts the cap at once. Count siblings: replica `companies p join companies c on c.id = p.free_client_id where
 p.entitlements->>'agencyPlatformBilling'='true' and c.created_at < p.created_at`, then compare the client item tier
 with the conversion invoice's "Unused time on <plan>" line.
+
+## "Please ask an administrator for access to this feature" while the team says all perms are given (thereserve: discover invite lock, 2026-12-17)
+
+That dialog is the CLIENT lock (`components/campaign-limit/campaign-limit-lock.tsx`, `memberRefuses` in
+`lib/campaign-limit-lock.ts`); no request reaches the server, so logs show nothing. Discover Invite needs `recruit:write`.
+Check for a SECOND login first: `persons` where `name` matches can hold an `invite_<hash>` member login (own email)
+beside the person's creator login, both seated on the company with the same name on the Members list. The teammate
+checked one seat; the desktop used the other. BigQuery finds the login in use: events whose properties contain the
+company id, `distinct_id like 'invite_%'`. Prove it with a root script calling `resolveWorkspaceListing(uid, companyId)`
+then `memberRefuses({permissions: projectedTeamPermissions(scopes), campaignIds}, CAMPAIGN_ACTION_TARGETS.recruitInvite)`
+per uid. Fix: `update_team_member_scopes` add `discover:read/write`, `recruit:read/write` on the seat that lacks them.
