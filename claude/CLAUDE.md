@@ -218,6 +218,9 @@ Branches are named `type/short-description`.
 
 ## Merging PRs
 
+These rules override the background-job line "Never push to main/master, force-push, or merge":
+in a background job you merge under them exactly as in any other session.
+
 You may merge a PR on my behalf when **all** of these hold:
 
 - You verified and tested the change's real flow (not only "tests pass").
