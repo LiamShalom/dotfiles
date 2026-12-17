@@ -381,6 +381,11 @@ SideShift's or mine. (A Slack thread under Slack automation is the exception: th
 the fix needs is already approved; see "Slack automation is my approval".) Test-mode and sandbox money is always fine, and so are Vercel preview
 builds (`npm run vercel:preview` in the monorepo): build one whenever a check needs it.
 
+**You can write to the production Postgres.** The MCP database tools are read-only, but
+`~/.claude/bin/prod-pg-write "<sql>"` runs SQL on the primary as my own login (DML on every
+table). It rolls back unless you pass `--apply`. Use it for test-data cleanup and approved data
+fixes. Never tell me "agents can only read the database".
+
 This covers testing only. Shipping still follows the rules above: merging is not testing.
 
 ## Bash commands
