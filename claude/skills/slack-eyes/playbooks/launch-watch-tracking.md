@@ -298,6 +298,14 @@ events that carry the ids. `events_prod.properties` is JSON: `JSON_VALUE_ARRAY` 
 `JSON "..."` literal CTE in `bq query`. A "watch only" CI test job plans tests and does not run them: run the file on the
 Studio (`HEAVY_REMOTE_FORCE=1 heavy npx vitest run <file>` from a sparse worktree holding package.json + lockfile).
 
+Products hub day 14 (12-18, "5 of 64 store-holders acted; open Samples on a one-click offer prompt; drop no-store viewers"): no
+defect. `products_page_viewed.has_store` is true for ANY connected store; of the 64, only 14 had a Shopify or Amazon store
+(`commerce_stores` platform in shopify/amazon, status connected: the only providers whose `samples` is not 'none' in
+`lib/commerce/providers/registry.ts`); the other 50 had App, Pixel, Stripe, Whop or attribution connections. All 6 companies with
+sample events were in those 14, so the real rate was 5 of 14 (36%). A sample-capable store with no sample product already gets
+`ChooseSampleProductsStep` ("Set up samples", `components/products-hub/hub-states.tsx`) since #13016. The `?view=stores` Settings
+visits stopped 12-10 (#15309 redirects them before the event fires; bq by NY day: 0 from 12-11).
+
 Reddit UGC day 7 (12-10, "no Reddit post synced since Nov 30", "show Reddit on the step 2 chips with its pay-per-post
 note"): neither was a defect. All 92 Reddit posts sit on "Dev Testing Liam" (`lQDzvcQWJCZRZ12Ks0zpWTzv9xx1`), which
 has `is_test=false`, so the watch counts it as the 1 company. Its test campaigns were archived on 11-30 at 10:30Z, and
