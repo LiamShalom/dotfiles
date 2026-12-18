@@ -131,12 +131,35 @@ if [ "$next" = 0 ] && [ -z "$test_app" ]; then
   install_profiles
 fi
 
+# The build skips package updates, so a cached package repository never learns a revision that a
+# newer Package.resolved pins, and xcodebuild then hangs about 15 minutes before "Couldn't check
+# out revision" (SuperwallKit 4.19.2, 2026-12-17). Fetch each cached repository that lacks its pin.
+fetch_missing_pins() {
+  local resolved="$1/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" repos="$2/SourcePackages/repositories"
+  [ -f "$resolved" ] && [ -d "$repos" ] || return 0
+  local repo url location revision
+  for repo in "$repos"/*/; do
+    url=$(git -C "$repo" config --get remote.origin.url 2>/dev/null || true)
+    [ -n "$url" ] || continue
+    while IFS=$'\t' read -r location revision; do
+      [ "${location%.git}" = "${url%.git}" ] || continue
+      git -C "$repo" cat-file -e "$revision^{commit}" 2>/dev/null && continue
+      echo "ios-phone-push: fetching $(basename "${url%.git}") for its pinned revision" >&2
+      git -C "$repo" fetch --quiet --tags origin || echo "ios-phone-push: fetch of $url failed" >&2
+    done < <(python3 -I -c 'import json,sys
+for p in json.load(open(sys.argv[1])).get("pins", []):
+    s = p.get("state", {})
+    if p.get("location") and s.get("revision"): print(p["location"], s["revision"], sep="\t")' "$resolved")
+  done
+}
+
 # build <project> <scheme> <configuration> <DerivedData> [build settings...]: through the shared
 # queue for iOS builds; on this Mac, because the signing key is here.
 build() {
   local project="$1" scheme="$2" configuration="$3" dd="$4" log="$W/build.log" attempt
   shift 4
   build_started=$SECONDS
+  fetch_missing_pins "$project" "$dd"
   for attempt in 1 2; do
     HEAVY_REMOTE=0 "$HOME/.claude/bin/heavy" --pool xcode xcodebuild build -quiet \
         -project "$project" -scheme "$scheme" -configuration "$configuration" \
