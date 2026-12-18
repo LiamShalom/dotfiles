@@ -31,6 +31,11 @@ longer matches, fix this file (step 7 of the skill).
   `env GOOGLE_SERVICE_ACCOUNT_JSON= CLOUD_SQL_SERVICE_ACCOUNT_JSON= GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json PG_USER=liam@sideshift.app`.
   The process prints its result and then hangs even with `PG_ALLOW_PRODUCTION=1`: run it in the background
   to a log file, read the `"applied": true` block, then stop it (2026-12-16). No dashboard action exists for this.
+- The lock sits on the agency ROOT, not on the client sub-account the channel is scoped to. Find it with
+  `select id,name,parent_company_id,wallet_readiness_lock from companies where id = <parentCompanyId> or parent_company_id = <parentCompanyId>`
+  (replica), then confirm the root's owner email is the reporter (`find_account <root id>`; the members
+  subcollection lists only seats, not the owner) and that `owed_to_creators <root id>` `totalOwedCents` is 0 before
+  lifting (2026-12-17, jcked-sideshift).
 
 ## Symptom to cause to proof
 
