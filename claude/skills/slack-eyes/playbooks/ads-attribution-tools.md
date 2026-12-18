@@ -4,22 +4,31 @@ Use when: a brand or agency sends a OneLink template, an AppsFlyer API token or 
 ("send us your onelink template + an api token and we'll connect it"), asks to connect AppsFlyer, Adjust or
 Singular for their app, or asks where attribution settings live in the app (Ads > Accounts > Attribution).
 
-Facts below were checked on `origin/main` and the read replica on 2026-12-16. Code moves: if a file or
+Facts below were checked on `origin/main` and the read replica on 2026-12-18. Code moves: if a file or
 line here no longer matches, fix this file (step 7 of the skill).
 
 ## How it works
 
-- AppsFlyer is live (connect, sync, Results). Installs, in-app events and revenue are REPORTED, never paid.
-  Taps on SideChat links come in as their own media source. Spec: `docs/features/2026-11-23-appsflyer-integration/`.
+- **Self-serve UI:** Brands connect attribution tools under **Settings → Integrations**
+  (`https://app.sideshift.app/settings?tab=integrations`) → **+ Connect** → **Apps** (`Adjust`, `AppsFlyer`, `Singular`).
+- AppsFlyer is live (connect, sync, Results). Taps on SideChat links come in as their own media source.
+  Spec: `docs/features/2026-11-23-appsflyer-integration/`.
+- Singular is live (shipped 2026-12-12 in #15654; verified live on `app.sideshift.app/settings?tab=integrations`,
+  docs at `https://docs.sideshift.app/platform/singular`). Routes: `POST /api/commerce/singular/apps`, `/events`,
+  `/connect` (`lib/api/commerce/singular/connect.usecase.ts`), `PATCH`/`DELETE /api/commerce/stores/[storeId]/singular`.
+  Needs the app's App Store/Google Play link, a full two-segment Singular link (`https://<name>.sng.link/<A>/<B>`,
+  not a three-segment short link; `lib/commerce/singular/settings.ts`), and a Singular Reporting API key (not SDK key).
+  Syncs every 6 hours via `app/api/cron/commerce-sync/route.ts`; creator links set `pcn`, `pscn`, `pcrn` (`lib/commerce/singular/links.ts`).
 - Connect is `POST /api/commerce/appsflyer/connect` (`app/api/commerce/appsflyer/connect/route.ts`). It runs
   `connectAppsFlyerStore` (`lib/api/commerce/appsflyer/connect.usecase.ts`) as the SIGNED-IN brand member:
   it checks the token against AppsFlyer, then encrypts and stores it. Body: `companyId`, `token`, `oneLinkUrl`,
   `iosAppId` and/or `androidPackage`, `conversionEvents` (schema: `appsflyer/schema.ts`).
-- **One app = one store.** `findHeldApp` refuses an app that another live app store of the company holds
-  (message "<app> is already set up in <store>"). A brand that first set up the App SDK store for the same
-  iOS app must disconnect that store before AppsFlyer connects. Check first:
+- **One app = one store.** `findHeldApp` (in both `appsflyer/connect.usecase.ts` and `singular/connect.usecase.ts`)
+  refuses an app that another live app store of the company holds (message "<app> is already set up in <store>").
+  A brand that first set up the SideShift App SDK store for the same iOS app must remove/disconnect that store before
+  AppsFlyer or Singular connects. Check first:
   `select id, platform, status, app_store_id, app_sdk_proved_at, last_event_at from commerce_stores where company_id='<id>'`
-  and `select count(*) from commerce_app_install_days where store_id='<id>'` (0 and a null `app_sdk_proved_at` = unused).
+  and `select count(*) from commerce_app_install_days where store_id='<id>'` (0 and a null `app_sdk_proved_at` = no SDK installs).
 - Creator links of an app store are served by `lib/commerce/app-link-providers.ts` (a provider is an entry there;
   never branch on a platform name).
 - The commerce-sync cron skips test companies, so a test store only syncs by hand.
