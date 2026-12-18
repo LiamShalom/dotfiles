@@ -130,10 +130,11 @@ Three shapes end the search early:
 Collect 5–8 references from at least 3 different products that solved the same job. Use only
 these sources (decision 2 of the spec, free only):
 
-- **SaaSFrame MCP.** Free plan: each search returns only its 3 best matches, so run several
-  narrow searches (describe the element, `type: "product"` for app screens). A full screen
-  (`get_screen` with `detail: "full"`) counts toward a daily limit shared by all agents: open
-  only the one or two you build from. Read its measured fonts, colours and radii too.
+- **SaaSFrame MCP.** Pro plan: full result lists, measured styles, 300 calls a day shared by
+  all agents. Search with `type: "product"` for app screens and name the data job in its
+  domain words ("funnel analytics conversion rate per stage"), not the shape: "steps" alone
+  returns onboarding wizards. Open in full (`get_screen` with `detail: "full"`) only the one
+  or two you build from, and read their measured fonts, colours and radii.
 - **shadcn registries**, for block structure and code. Use the CLI, not an MCP, so no server
   runs in every session. Search with one word at a time, since phrases match nothing:
   `npx shadcn@latest search @shadcn -q "<word>"` and
