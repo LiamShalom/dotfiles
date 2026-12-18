@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // When Liam adds :eyes: to a Slack message, reply in its thread as Liam ("taking a look") and run
 // the slack-eyes skill on it headless (claude -p): diagnose, fix if needed, reply. Only a run that
-// needs Liam (a held merge or repair, an unproved cause, a crash) is resumed as a background session,
-// so it appears in Session Board, named "channel: issue", waiting on his answer.
+// needs Liam (a held merge or repair, an unproved cause, a crash) goes to a T3 Code thread named
+// "channel: issue", pointed at the headless run's transcript, waiting on his answer.
 // A job stays open after it answers: people's later messages in its thread go back to its session
-// (headless, or typed into its board chat) until Liam archives that chat.
+// (headless, or sent to its T3 chat) until Liam archives or settles that chat. Chats a job already
+// had on Session Board before the move to T3 keep working there.
 //
 // launchd runs this every 30 s (com.sideshift.slack-eyes). Each run reads :eyes: once, and up to
 // 15 open threads.
@@ -45,7 +46,12 @@ export function configuredRunner(file = SESSION_BOARD_CONFIG) {
   } catch { return 'claude' }
 }
 export const runnerOf = (job) => job?.runner ?? (isAgyId(job?.boardId) ? 'agy' : 'claude')
-const attachHint = (id) => (isAgyId(id) ? `agy attach ${id}` : `claude attach ${id}`)
+// New board chats are T3 Code threads (`t3 thread start` prints `mcp:<uuid>`). Chats a job already
+// has on Session Board (agy tmux, `claude --bg`) keep working there until Liam archives them.
+const T3 = join(HOME, '.local/bin/t3')
+export const isT3Id = (id) => /^mcp:[0-9a-f-]{36}$/.test(String(id ?? ''))
+const attachHint = (id) => (isT3Id(id) ? `T3 Code thread ${id}` : isAgyId(id) ? `agy attach ${id}` : `claude attach ${id}`)
+const boardWhere = (id) => (isT3Id(id) ? `in T3 Code (thread ${id})` : `on Session Board (${attachHint(id)})`)
 const REPO = join(HOME, 'sideshift-monorepo')
 const STATE_DIR = join(HOME, '.claude/state')
 const STATE = join(STATE_DIR, 'slack-eyes.json')
@@ -579,7 +585,7 @@ Reporter to tag (only in a reply that gives the fix or answer, or asks them for 
 Job key: ${hit.key}${accountsNote(hit.channel)}${others}
 
 ${headless
-    ? `This run is headless: it is not on Session Board, and nobody sees it until it ends. Work without asking. When the skill says to hold something for Liam, stop there and return status "needs_liam" with your question; the watcher then puts this session on Session Board for him. When you need more context from the reporter, put one question in \`reply\` and return "needs_reporter"; the watcher posts it and resumes you with their answer. ${hit.kind === "answer" ? ANSWER_HEADLESS_NOTE : HEADLESS_REPLY_NOTE} ${followNote(hit.key)}${runner === 'agy' ? '' : ` ${hit.kind === "answer" ? ANSWER_SONNET_NOTE : SONNET_NOTE}`}`
+    ? `This run is headless: it is not in T3 Code, and nobody sees it until it ends. Work without asking. When the skill says to hold something for Liam, stop there and return status "needs_liam" with your question; the watcher then hands this job to him in a T3 Code chat. When you need more context from the reporter, put one question in \`reply\` and return "needs_reporter"; the watcher posts it and resumes you with their answer. ${hit.kind === "answer" ? ANSWER_HEADLESS_NOTE : HEADLESS_REPLY_NOTE} ${followNote(hit.key)}${runner === 'agy' ? '' : ` ${hit.kind === "answer" ? ANSWER_SONNET_NOTE : SONNET_NOTE}`}`
     : `This session is on Liam's Session Board. Work without asking; when the skill says to hold something for Liam, end your turn on the question. ${boardListNote(hit.key)}`} ${hit.kind === 'answer' ? `Liam's :${ANSWER_EMOJI}: approves only the read-only lookups and the one answer.` : "Liam's :eyes: is his approval for the steps the slack-eyes skill lists, and only those."}`
 
 // A Session Board session keeps its own row in Liam's "Eyes triage" list.
@@ -911,10 +917,9 @@ const startRequest = async (file, hit, permalink, channelName) => {
   writeFileSync(file, JSON.stringify({ hit, permalink, channelName, status: 'handing_off', reason: 'request', pid: process.pid, sessionId, name, turns: 0, runner, model: runner === 'agy' ? AGY_MODEL : 'opus', seenTs }, null, 2))
   await listSet(file, { status: 'triaging' })
   try {
-    const firstPrompt = `${prompt(hit, permalink, false, otherJobsNote(allJobs().map(({ job }) => job), hit.key), runner)}${loomNote(hit.text)}${readLearning()}`
-    const id = runner === 'agy'
-      ? toBoardAgy(name, { text: firstPrompt, sessionId })
-      : toBoard(name, ['--session-id', sessionId, firstPrompt])
+    // The chat runs Claude in T3, so it gets Claude's prompt whatever the headless runner is.
+    const firstPrompt = `${prompt(hit, permalink, false, otherJobsNote(allJobs().map(({ job }) => job), hit.key), 'claude')}${loomNote(hit.text)}${readLearning()}`
+    const id = toT3(name, firstPrompt)
     updateJob(file, { status: 'on_board', reason: 'request', boardId: id, boardTries: 1 })
     log('to_board', { key: hit.key, name, reason: 'request', id, runner })
   } catch (error) {
@@ -1004,6 +1009,81 @@ const toBoard = (name, argv) => {
   return /claude stop ([0-9a-f]+)/.exec(run.stdout)?.[1] ?? null
 }
 
+// T3 Code board chats. T3's background service owns them, so a chat never sleeps: `t3 thread send`
+// queues a message behind a running turn, or answers the question a chat is waiting on. T3 runs them
+// on Claude Opus, as Session Board ran its Claude chats (its Antigravity needs a sign-in in T3).
+const T3_PROVIDER = 'claudeAgent'
+const T3_MODEL = 'claude-opus-5-5'
+export const T3_NOTE = 'This chat runs in T3 Code, Liam\'s agent app, not on Session Board. Wherever the slack-eyes skill or this prompt says Session Board or board-browser.mjs, show Liam the page with T3\'s `preview_open` tool instead: it opens beside this chat.'
+const t3Run = (args, timeout, input) => spawnSync(T3, args, {
+  cwd: REPO, encoding: 'utf8', timeout, input, maxBuffer: 16 * 1024 * 1024, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+  env: { ...process.env, PATH: CHILD_PATH },
+})
+const t3Failure = (run, what) => run.error ?? new Error(`${what} exited ${run.status ?? run.signal}: ${(run.stderr || run.stdout || '').trim().split('\n')[0].slice(0, 300)}`)
+
+// Starts a T3 thread named `name` with `text` as its first message. Throws when it did not start.
+export const toT3 = (name, text) => {
+  const run = t3Run(['thread', 'start', REPO, '-', '--title', String(name).slice(0, 120), '--provider', T3_PROVIDER, '--model', T3_MODEL, '--option', 'effort=medium', '--json'], 120_000, `${text}\n\n${T3_NOTE}`)
+  if (run.error || run.status !== 0) throw t3Failure(run, 't3 thread start')
+  const id = JSON.parse(run.stdout).threadId
+  if (!isT3Id(id)) throw new Error(`t3 thread start printed no thread id: ${run.stdout.trim().slice(0, 200)}`)
+  return id
+}
+
+// A T3 thread as a board agent, read with `t3 thread show`; null once it was deleted. When T3 cannot
+// be read (its service is down), the chat counts as busy, so messages wait for a later check.
+export function t3AgentFrom(id, show) {
+  const t = show?.thread
+  if (!t) return null
+  return {
+    id,
+    provider: 't3',
+    kind: 'background',
+    pid: t.archived ? undefined : 1,
+    status: t.status === 'running' || t.activeRunId ? 'busy' : 'idle',
+    archived: Boolean(t.archived),
+    settled: Boolean(t.settled),
+    name: t.title,
+  }
+}
+export const t3Agent = (id) => {
+  const run = t3Run(['thread', 'show', id, '--json', '--messages', '0'], 30_000)
+  if (run.status === 0) return t3AgentFrom(id, JSON.parse(run.stdout))
+  if (/no longer available/i.test(run.stderr || run.stdout || '')) return null
+  return { id, provider: 't3', kind: 'background', pid: 1, status: 'busy', unreachable: String(t3Failure(run, 't3 thread show').message) }
+}
+export const t3Send = (id, text) => {
+  const run = t3Run(['thread', 'send', id, '-', '--json'], 60_000, text)
+  if (run.error || run.status !== 0) throw t3Failure(run, `t3 thread send ${id}`)
+}
+
+// Where a hand-off's new T3 chat finds the work done so far: the transcript of the job's own session.
+export function transcriptOf(job, home = HOME) {
+  if (runnerOf(job) === 'agy' && job.conversationId) {
+    const path = join(home, '.gemini/antigravity-cli/brain', job.conversationId, '.system_generated/logs/transcript.jsonl')
+    if (existsSync(path)) return path
+  }
+  const projects = join(home, '.claude/projects')
+  for (const sessionId of [job.sessionId, ...[...(job.formerSessions ?? [])].reverse()].filter(Boolean)) {
+    try {
+      for (const dir of readdirSync(projects)) {
+        const path = join(projects, dir, `${sessionId}.jsonl`)
+        if (existsSync(path)) return path
+      }
+    } catch {}
+  }
+  return null
+}
+// A T3 chat starts fresh, so a hand-off gives it the job's first prompt and points it at the work
+// the job's session already did.
+export const t3HistoryNote = (path) => path
+  ? `This job already ran before this chat started. Its whole conversation so far is in ${path}: read the end of it first (the last steps, what it posted, any PR), and repeat no step it already took. Above all, never post a second reply in the thread that says the same thing.`
+  : 'This job already ran before this chat started, but its conversation could not be found. Read the Slack thread and the job\'s branch and PR first, and repeat no step already taken: never post a second reply in the thread that says the same thing.'
+const t3HandOffText = (job, text) => {
+  const first = isNativeRequest(job) ? prompt(job.hit, job.permalink, false) : prompt({ ...job.hit, kind: job.hit.kind === 'answer' ? 'answer' : 'eyes' }, job.permalink, false)
+  return `${first}${readLearning()}\n\n${t3HistoryNote(transcriptOf(job))}\n\n${text}`
+}
+
 const MAX_BOARD_TRIES = 3
 
 // Moves a job's session onto the board: the same session (its history, its worktree), resumed.
@@ -1044,36 +1124,24 @@ function handOff(file, { reason, failure, question, summary, raised }) {
     const note = `${job.requestNote ? `\n\n${requestNotePrompt(job)}` : ''}${boardKindNotes(job)}`
     try {
       let id
+      const text = raise
+        ? `${raisedPrompt({ ...raise, permalink: job.permalink, key: job.hit.key })}${job.unpostedReply ? `\n\n${unpostedNote(job.unpostedReply)} Post it yourself with slack-as-liam only if it is still right and needed.` : ''}`
+        : reason === 'request' ? requestRetryPrompt(job)
+        : handoffPrompt({ reason, failure, question, permalink: job.permalink, key: job.hit.key, draft: job.unpostedReply })
+      // The job's chat may already run on the board. Starting another then makes a second copy of the
+      // same job (12-09: four "j2: instagram connects" chats), so the prompt goes to the running chat
+      // instead, or (an old Session Board chat in a turn) waits for a later check.
+      let live = null
       try {
-        const text = raise
-          ? `${raisedPrompt({ ...raise, permalink: job.permalink, key: job.hit.key })}${job.unpostedReply ? `\n\n${unpostedNote(job.unpostedReply)} Post it yourself with slack-as-liam only if it is still right and needed.` : ''}`
-          : reason === 'request' ? requestRetryPrompt(job)
-          : handoffPrompt({ reason, failure, question, permalink: job.permalink, key: job.hit.key, draft: job.unpostedReply })
-        // The job's chat may already run on the board. Resuming it then makes a second copy of the
-        // same conversation (12-09: four "j2: instagram connects" chats), so the prompt is typed into
-        // the running chat instead, or waits for a later check while it is in a turn.
-        let live = null
-        try {
-          agentsCache = null
-          live = boardAgentOf(job, backgroundAgents())
-        } catch {}
-        const how = handOffRoute(live)
-        if (how === 'wait') throw Object.assign(new Error(`${live.id} is in a turn; the hand-off waits for it to end`), { wait: true })
-        if (how === 'type') {
-          typeInto(live.id, `${text}${otherThreadsNote(job)}${note}`)
-          id = live.id
-        } else if (runnerOf(job) === 'agy') {
-          const fullText = job.conversationId
-            ? `${text}${otherThreadsNote(job)}${note}`
-            : isNativeRequest(job)
-              ? `${prompt(job.hit, job.permalink, false, '', 'agy')}${readLearning()}${note}`
-              : `${prompt({ ...job.hit, kind: job.hit.kind === 'answer' ? 'answer' : 'eyes' }, job.permalink, false, '', 'agy')}${readLearning()}\n\nA headless run of this job stopped before it saved anything (${failure || 'no result'}). Check the thread first${job.hit.kind === 'answer' ? '' : ': the watcher already posted the first reply'}.${note}`
-          id = toBoardAgy(name, { text: fullText, resumeId: job.conversationId ?? null, sessionId: job.sessionId })
-        } else id = toBoard(name, ['--resume', job.sessionId, `${text}${otherThreadsNote(job)}${note}`])
-      } catch (error) {
-        if (!/no conversation|not found|no session/i.test(String(error.message))) throw error
-        id = toBoard(name, ['--session-id', job.sessionId, isNativeRequest(job) ? `${prompt(job.hit, job.permalink, false)}${readLearning()}${note}` : `${prompt({ ...job.hit, kind: job.hit.kind === 'answer' ? 'answer' : 'eyes' }, job.permalink, false)}${readLearning()}\n\nA headless run of this job stopped before it saved anything (${failure || 'no result'}). Check the thread first${job.hit.kind === 'answer' ? '' : ': the watcher already posted the first reply'}.${note}`])
-      }
+        agentsCache = null
+        live = boardAgentOf(job, backgroundAgents())
+      } catch {}
+      const how = handOffRoute(live)
+      if (how === 'wait') throw Object.assign(new Error(`${live.id} is in a turn; the hand-off waits for it to end`), { wait: true })
+      if (how === 'type') {
+        typeInto(live.id, `${text}${otherThreadsNote(job)}${note}`)
+        id = live.id
+      } else id = toT3(name, t3HandOffText(job, `${text}${otherThreadsNote(job)}${note}`))
       // An earlier board chat of this job (one that was deleted, or a raise of a finished job) still counts for archiving.
       const formerBoardIds = [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter((b) => b && b !== id)
       // Only the note this prompt carried is cleared: one written meanwhile goes on the next poll.
@@ -1091,7 +1159,7 @@ function handOff(file, { reason, failure, question, summary, raised }) {
       const final = tries >= MAX_BOARD_TRIES
       updateJob(file, { status: final ? 'board_failed' : 'board_retry', reason, failure, boardTries: tries, handOffWaitSince: null, raise: null, ...(raise && { raised: raise }) })
       log('to_board_failed', { key: job.hit.key, name, reason, failure, tries, error: String(error.message ?? error) })
-      if (final) notify(`Could not put "${name}" on Session Board: ${String(error.message ?? error).slice(0, 120)}`)
+      if (final) notify(`Could not put "${name}" in T3 Code: ${String(error.message ?? error).slice(0, 120)}`)
     }
     return true
   } finally {
@@ -1835,6 +1903,11 @@ const readArchive = () => {
     return { sessions: new Set(), ids: new Set() }
   }
 }
+// A T3 chat Liam archived or settled (T3 also settles one whose PR merged) counts as an archived chat.
+export const withT3Closed = (archive, agents) => ({
+  ...archive,
+  ids: new Set([...(archive.ids ?? []), ...agents.filter((a) => a.provider === 't3' && (a.archived || a.settled)).map((a) => a.id)]),
+})
 // Archiving (or deleting) a job's board chat does not stop the watch: people often write back after
 // the fix. The conversation goes on headless, and the job closes only once its threads have been
 // quiet for a day after the archive. A later archive of a new board chat starts a new day.
@@ -1874,7 +1947,7 @@ export function archivedPlan(job, archive, now = Date.now()) {
     turns: 0,
     // The board conversation ran on Opus; switching model mid-conversation loses its cache too.
     ...(job.boardId && { model: 'opus' }),
-    lowered: { archived: true },
+    lowered: { archived: true, ...(isT3Id(job.boardId) && { t3Thread: job.boardId }) },
     archivedAt: now,
     deliveryFailures: 0,
   }
@@ -1922,9 +1995,12 @@ const backgroundAgents = () => {
   } else if (configuredRunner() !== 'agy') {
     throw new Error(`claude agents exited ${run.status ?? run.signal}: ${(run.stderr || '').trim().slice(0, 200)}`)
   }
-  agentsCache = [...claudeList, ...agyAgents()]
+  agentsCache = [...claudeList, ...agyAgents(), ...t3Agents()]
   return agentsCache
 }
+// T3 has no list of every chat (archived ones drop out), so each open job's T3 chat is read by id.
+const t3Agents = () => [...new Set(allJobs().filter(({ job }) => !['archived', 'closed'].includes(job.status)).map(({ job }) => job.boardId).filter(isT3Id))]
+  .map(t3Agent).filter(Boolean)
 
 // How new thread messages reach a job's Session Board chat. A sleeping chat is resumed with them
 // as its prompt. A running one gets them typed in, as the board types a prompt, but only while it
@@ -1934,6 +2010,8 @@ const backgroundAgents = () => {
 // belongs in that chat. `wait` means try again on a later check; `gone` means the chat was deleted.
 export function boardDelivery(agent) {
   if (!agent) return 'gone'
+  // T3 queues a message behind a running turn itself, and answers a chat's open question with it.
+  if (agent.provider === 't3') return agent.unreachable ? 'wait' : agent.pid ? 'type' : 'gone'
   if (!agent.pid) return 'resume'
   return agent.status === 'idle' ? 'type' : 'wait'
 }
@@ -1948,6 +2026,7 @@ export const boardAgentOf = (job, agents) =>
 
 // Types a prompt into a running background chat, as the board types one.
 function typeInto(agentId, text) {
+  if (isT3Id(agentId)) return t3Send(agentId, text)
   if (isAgyId(agentId)) {
     const buffer = `sb-${agentId}`
     const paste = runTmux(['set-buffer', '-b', buffer, '--', tmuxArg(text), ';', 'paste-buffer', '-p', '-d', '-b', buffer, '-t', `=${agentId}:`], 15_000)
@@ -2203,7 +2282,7 @@ export const lastActivity = (job) => Math.max(Number(job.seenTs || job.hit.ts), 
 // as its next prompt. Once Liam archives its board chat (or deletes it), the job goes on headless and
 // closes after a day with no new message.
 async function pollOpen() {
-  const archive = readArchive()
+  const archive = withT3Closed(readArchive(), t3Agents())
   const due = []
   for (const file of jobFiles()) {
     let job
@@ -2546,7 +2625,7 @@ export async function raiseJob(file) {
   if (job.boardId) {
     let agent = null
     try { agent = boardAgentOf(job, backgroundAgents()) } catch {}
-    if (agent) return `"${name}" is already on Session Board (${attachHint(agent.id)})`
+    if (agent) return `"${name}" is already ${boardWhere(agent.id)}`
   }
   if (['queued', 'running'].includes(job.status)) {
     updateJob(file, { raise: new Date().toISOString() })
@@ -2560,8 +2639,8 @@ export async function raiseJob(file) {
     for (let i = 0; i < 60; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1_000))
       const now = readJob(file)
-      if (now.status === 'on_board') return `"${name}" is on Session Board (${attachHint(now.boardId)})`
-      if (['board_retry', 'board_failed'].includes(now.status)) return `"${name}" did not reach Session Board (${now.status}); see ${LOG}`
+      if (now.status === 'on_board') return `"${name}" is ${boardWhere(now.boardId)}`
+      if (['board_retry', 'board_failed'].includes(now.status)) return `"${name}" did not reach T3 Code (${now.status}); see ${LOG}`
       // The runner wrote its result just as the raise landed: hand it over from here.
       if (now.raise && !['queued', 'running', 'handing_off'].includes(now.status)) return raiseIdle(file)
     }
@@ -2584,11 +2663,11 @@ function raiseIdle(file) {
   }
   const now = readJob(file)
   log('raised', { key: job.hit.key, name, from: status, ok: now.status === 'on_board' })
-  return now.status === 'on_board' ? `"${name}" is on Session Board (${attachHint(now.boardId)})` : `"${name}" did not reach Session Board (${now.status}); see ${LOG}`
+  return now.status === 'on_board' ? `"${name}" is ${boardWhere(now.boardId)}` : `"${name}" did not reach T3 Code (${now.status}); see ${LOG}`
 }
 
 // The note on the first headless turn after Liam moved a job off the board (`--headless`).
-export const loweredPrompt = ({ stopped, archived }) => `${archived ? 'Liam closed this job\'s Session Board chat after it was resolved, but the watcher still follows the thread for a day after its last message, so these are new messages in it: this turn runs headless.' : 'Liam moved this job off his Session Board: it runs headless again.'} Nobody reads this chat now, so ask Liam nothing here: anything only he can do goes in your result as needs_liam. Return your result in the JSON format this run asks for.${stopped ? ' Your last turn was stopped partway when it moved: carry on from where it stopped and finish the job.' : ''}`
+export const loweredPrompt = ({ stopped, archived, t3Thread }) => `${archived ? `Liam closed this job's ${t3Thread ? 'T3 Code' : 'Session Board'} chat after it was resolved, but the watcher still follows the thread for a day after its last message, so these are new messages in it: this turn runs headless.` : `Liam moved this job off ${t3Thread ? 'T3 Code' : 'his Session Board'}: it runs headless again.`}${t3Thread ? ` That chat ran apart from this conversation: read what it did and posted first, with \`${T3} thread show ${t3Thread} --messages 40\`.` : ''} Nobody reads this chat now, so ask Liam nothing here: anything only he can do goes in your result as needs_liam. Return your result in the JSON format this run asks for.${stopped ? ' Your last turn was stopped partway when it moved: carry on from where it stopped and finish the job.' : ''}`
 
 // What `--headless` does to a job, given its board chat (`claude agents` entry, or null when the
 // chat is gone). The same conversation goes on headless; Liam's move resets the turn budget. A
@@ -2599,6 +2678,10 @@ export function lowerPlan(job, agent) {
   if (!job.boardId) return { name, message: `"${name}" is already headless` }
   if (['archived', 'closed'].includes(job.status)) return { name, message: `"${name}" is ${job.status}` }
   if (job.status === 'handing_off') return { name, message: `"${name}" is moving to Session Board: try again in a minute` }
+  // A T3 chat cannot be stopped from here, and a headless turn beside a running chat would do the
+  // job twice. An idle one stays in T3 for Liam to archive.
+  const t3 = isT3Id(job.boardId)
+  if (t3 && agent?.status === 'busy') return { name, message: `"${name}" is in a turn in T3 Code: stop it there, then run --headless again` }
   const sessionId = agent?.sessionId ?? job.sessionId
   const stopped = Boolean(agent?.pid) && agent.status !== 'idle'
   // A :saluting_face: note waiting for the chat is work to start now, as a stopped turn is.
@@ -2606,8 +2689,9 @@ export function lowerPlan(job, agent) {
   return {
     name,
     busy,
-    stop: agent?.pid ? agent.id : null,
-    remove: agent?.id ?? null,
+    stop: !t3 && agent?.pid ? agent.id : null,
+    remove: t3 ? null : agent?.id ?? null,
+    ...(t3 && agent && { kept: ' Its T3 Code chat stays open: archive it there.' }),
     fields: {
       sessionId,
       boardId: null,
@@ -2618,7 +2702,7 @@ export function lowerPlan(job, agent) {
       turns: 0,
       // Keep the job's runner model (Opus for Claude board chats, Neon Medium for agy).
       model: runnerOf(job) === 'agy' ? AGY_MODEL : 'opus',
-      lowered: { stopped },
+      lowered: { stopped, ...(isT3Id(job.boardId) && { t3Thread: job.boardId }) },
     },
   }
 }
@@ -2639,6 +2723,7 @@ export async function lowerJob(file) {
     }
     plan = lowerPlan(job, agent)
     if (!plan.fields) return plan.message
+    if (plan.kept) removed = plan.kept
     if (plan.stop) {
       if (isAgyId(plan.stop)) {
         runTmux(['send-keys', '-t', `=${plan.stop}:`, 'Escape'], 10_000)
