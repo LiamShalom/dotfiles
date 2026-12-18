@@ -155,3 +155,15 @@ someone else will do, and do not say a fix "works" without a query on real signu
 - A brand without a custom fee pays its plan rate, not 2.9% + $0.40 or 1%. The resolver is `getDefaultTopupFeeConfigForFeeOwner` (monorepo `lib/pricing-server.ts`, `NEW_TOPUP_FEE_CONFIG_BY_PLAN` in `lib/pricing-config.ts`). The Add funds modal reads it through `GET /api/whop/fees`.
 - Since dashboard #346 and monorepo #12581, the Fees tab gets those values from the `topup-fees` capability. If the tab and the modal disagree again, run `getCompanyTopupFees(<companyId>)` from `lib/api/internal-dashboard/topup-fees.usecase.ts` in a script with `scripts/_server-only-shim` and `DOTENV_CONFIG_PATH=.env.local`.
 - Dashboard repo: `~/sideshift-internal-dashboard`. It has no CI: run `npm test` and the `tests/*.ui.mjs` files by hand. Merge with `gh-approve -R SideShiftApp/sideshift-internal-dashboard <pr> --merge`. Prod login: type liam@sideshift.app, then read the code with `node ~/.claude/bin/agent-mail.mjs list liam@sideshift.app "newer_than:1h"`.
+
+## Dashboard tab shows `company_two_step_required` (2026-12-18)
+
+- Dashboard staff sign in with an emailed code, so their sessions never carry 2FA proof. When the staff login is switched
+  into a company with `requireTwoStep` (Firestore `users/<id>.requireTwoStep`; 8 companies on 12-18), the webapp request
+  gate refuses every route the dashboard calls with the operator's token, unless `twoStepRequirementRouteAllowed`
+  (`lib/api/core/two-step-requirement.policy.ts`) exempts it. Exempt since #12024: `internal/dashboard-capabilities/*`;
+  since #18489: `internal/dispute-automation/*`, `POST admin/payout-widget-session`, `POST admin/wallet-airdrop`.
+- A new webapp route that the dashboard calls with `x-caller-oidc-token` must be added there too. Find them all with
+  `git grep -l "runDashboardCapability\|authenticateAirdropCaller\|authenticatePayoutWidgetCaller" -- app`.
+- Proof: `logs_search_webapp` route `<path>` 30-min windows around the screenshot: a run of 403s, then 201s once the
+  operator switched back to a company without the rule.
