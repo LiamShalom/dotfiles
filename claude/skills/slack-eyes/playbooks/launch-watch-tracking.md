@@ -283,6 +283,15 @@ A refunds cursor "stuck" in `provider_state` is only the ceiling at the oldest w
 401/403 is a failed read, and refused stores of every provider are read again hourly and reconnect on a good read. Agents cannot
 decrypt store keys (no `META_TOKEN_ENCRYPTION_KEY` in Actions), so a store repair goes through the deployed cron.
 
+Sale commission day 14 (12-18, "97k sales, 0 credited to a creator link; make sign-up tracking part of saving the rule"): the
+readout's "not a code defect" was wrong. Its 21 "first sale" companies are mostly brands with a Stripe/Whop connection and no
+sales you send rule. List the real rule campaigns from `campaigns.payment_structure` (`jsonb_path_exists(..., 'strict $.** ?
+(@.salesFrom == "events")')`), then per campaign: active `contracts.campaign_id`, `creator_bio_links`, `campaign_bio_link_settings`.
+Cloum had 234 active creators and 0 links: link in bio was on only with a saved setting or an app-result rule
+(`bio-links.usecase.ts` `ensureLink`/`linksFor`). #18478 turns it on for a rule that reads a connected website and opens that site
+with `ss`. Rules on Whop/Stripe only, or `setupPending` with no source, still cannot credit anyone: that is the sign-up tracking
+product call. `commerce_tracking_links` for bio taps are made lazily on the first tap, so 0 rows there alone proves nothing.
+
 Products hub day 3 (12-08, "0 of 132 acted, connect-store CTA on empty Stores"): no defect. The run's `result.json` checked
 `commerce_sample_requests`: no real request was reviewed after day 0, and the first real offers came 12-07, so the 0 is real.
 `store_connected` by NY day (bq, `events_prod`, `COUNT(DISTINCT person_id)`) exists only from 11-22; weekdays 7-9, weekends 2-4,
