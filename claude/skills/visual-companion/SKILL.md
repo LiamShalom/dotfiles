@@ -42,7 +42,9 @@ Canvas steps:
    ```
 3. `node ~/session-board/scripts/board-canvas.mjs add "<feature>" <round.json> "<what to look at
    and decide>"`. The canvas opens in front of this session's pane. When the operator is looking
-   at another chat, the output says so: tell them where it is.
+   at another chat, the output says so: tell them where it is. In a T3 Code chat, or when Session
+   Board is not running, the canvas is a local page instead: the output gives its URL and how to
+   show it (in T3, `preview_open` with that URL).
 4. Ask for the answer in the terminal ("A, B or C?"). Before the next round, and whenever they
    say they marked something, run `board-canvas.mjs read "<feature>"`. It prints every shape as
    JSON (`"by": "you"` is the operator's: a note's text, the frame it is on, what an arrow points
@@ -52,9 +54,9 @@ Canvas steps:
    canvas, including ones the operator drew on their own; read those the same way when they ask
    you to build what they sketched.
 
-When board-canvas.mjs says Session Board is not running, publish the round as a claude.ai
-Artifact (the `Artifact` tool: each option's screenshots, your pick and why, the preview links),
-give the operator its link, and say why in one line.
+When board-canvas.mjs fails (its canvas server did not start either), publish the round as a
+claude.ai Artifact (the `Artifact` tool: each option's screenshots, your pick and why, the preview
+links), give the operator its link, and say why in one line.
 
 ## Artifact pages first
 

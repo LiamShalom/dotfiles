@@ -28,6 +28,9 @@ const runsBoardBrowser = typeof cmd === 'string' && /\bnode\s+\S*board-browser\.
 // In the Claude desktop app the operator looks at the app's own browser pane, not Session Board's: a
 // hand-off to the board, or an `open` the board would take (below), lands where they are not looking.
 const inDesktop = process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
+// The same in a T3 Code chat: the operator looks at T3's own preview, device and chat panels.
+const inT3 = Boolean(process.env.T3CODE_THREAD_ID)
+if (inT3 && runsBoardBrowser) t3Deny()
 if (inDesktop && runsBoardBrowser) desktopDeny()
 if (runsBoardBrowser && !cmd.includes('--simulator')) boardBrowserCheck(cmd)
 if (typeof cmd !== 'string' || !/^\s*open\s/.test(cmd)) process.exit(0)
@@ -40,6 +43,20 @@ function desktopDeny() {
         permissionDecision: 'deny',
         permissionDecisionReason:
           'This session runs in the Claude desktop app: the operator looks at its own browser pane, not Session Board, so board-browser.mjs and `open` do not reach them. Instead: a page (preview, sign-in, consent, artifact URL) -> mcp__Claude_Browser__preview_start with the url (load the tools with ToolSearch "mcp__Claude_Browser__" if deferred), then tabs_context to check the pane is showing. A file (screenshot, PDF, report) -> SendUserFile with display "render"; an HTML page -> publish it as an Artifact. An iOS simulator -> mcp__Claude_Code_iOS_Simulator__control action "attach" with the device. An Android emulator -> ask the operator to use the emulator window. A SideShift page signed in as a test account for your own checks -> node ~/.claude/bin/agent-signin.mjs [--as creator] <url> (agent Chrome tab, not shown to the operator).',
+      },
+    }),
+  )
+  process.exit(0)
+}
+
+function t3Deny() {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          'This session is a T3 Code chat: the operator looks at T3 Code, not Session Board, so board-browser.mjs and `open` do not reach them. Use T3\'s own tools (mcp__t3-code__*, load them with ToolSearch if deferred). A web page (preview, sign-in, consent, a local server, a canvas URL that board-canvas.mjs printed) -> preview_open with the url; for a sign-in or code the operator must type, say in chat what to do in that preview tab and wait. A file: an HTML page, screenshot or image -> html_render with the page, or an <img> of the image by its absolute path (check it with html_preview first); any other file or text the operator must read -> send_to_user with its content. An iOS simulator or Android emulator -> device_list, then device_open. A design round -> board-canvas.mjs as usual, then preview_open with the url it prints.',
       },
     }),
   )
@@ -145,8 +162,9 @@ for (const { text } of parsed.slice(1)) {
 }
 if (!targets.length) process.exit(0)
 // The desktop pane shows no folders, so `open <folder>` there stays Finder's.
+if (inT3 && targets.some((t) => /^https?:/i.test(t) || !statSync(t).isDirectory())) t3Deny()
 if (inDesktop && targets.some((t) => /^https?:/i.test(t) || !statSync(t).isDirectory())) desktopDeny()
-if (inDesktop) process.exit(0)
+if (inDesktop || inT3) process.exit(0)
 
 const board = join(homedir(), 'Library', 'Application Support', 'Session Board', 'browser-requests', 'board.pid')
 try {
