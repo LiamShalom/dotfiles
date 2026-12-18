@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces __HOME__ and loads it. See claude/bin/t3-auto-update.mjs.
+     Four tries a night: it updates the T3 background service only when no thread is working. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.sideshift.t3-auto-update</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/node</string>
+		<string>__HOME__/.claude/bin/t3-auto-update.mjs</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>30</integer></dict>
+		<dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>
+		<dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
+		<dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>30</integer></dict>
+	</array>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.claude/logs/t3-auto-update.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.claude/logs/t3-auto-update.log</string>
+</dict>
+</plist>
