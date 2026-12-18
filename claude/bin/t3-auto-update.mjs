@@ -18,6 +18,7 @@ const T3 = join(homedir(), '.local/bin/t3')
 const DB = join(homedir(), '.t3/userdata/statev2.sqlite')
 // Written by the running server: the version it is actually running, not just the one installed.
 const RUNTIME = join(homedir(), '.t3/userdata/server-runtime.json')
+const SERVICE_LABEL = 'com.t3tools.t3code.service' // the LaunchAgent `t3 service install` creates
 // States in which a thread has nothing running (from the CLI's own idle set, plus `idle`).
 const IDLE = new Set(['idle', 'completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'])
 const checkOnly = process.argv.includes('--check')
@@ -116,6 +117,10 @@ async function main() {
   if (why) return log(`${want} installed; the service (on ${have}) restarts on a later run: ${why}`)
   log(`restarting the service ${have} -> ${want}`)
   process.stdout.write(run(T3, ['service', 'restart'], 2 * 60_000))
+  // `t3 service restart` reloads the LaunchAgent, but launchd can leave it pending ("speculative
+  // spawn") instead of starting it: seen on 2026-12-18, the service stayed down until kickstarted.
+  // Without -k, kickstart does nothing to a service that is already running.
+  run('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`])
   let running = null
   for (let i = 0; i < 30 && running !== want; i++) {
     await sleep(2000)
