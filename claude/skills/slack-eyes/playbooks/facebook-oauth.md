@@ -324,6 +324,16 @@ Never fill the gap with a guess in the reply.
   creator must connect the new one first.
 - A brand asks to skip Facebook for one creator: Customize on the held contract and remove the platform
   that is missing (prove which one from step 4 first).
+- **Brand asks to count a creator's personal Facebook profile toward her pay** (socialsociety: fb profile
+  handle add, 12-18): add it for them on her ACTIVE contract with the brand's own Edit handles path:
+  `addHandle(payload, {programId, userId:<creator>, platform:'facebook', handle:<profile link>})`
+  (`lib/api/campaigns/creators-handles/handles-add.usecase.ts`), payload = a company member uid from
+  `users/<co>/members`. It resolves the link to the numeric id, adds the profile with no OAuth, and the
+  contract stays active. First check the id is on no other contract (`contract_social_profiles.handle`).
+  Script copy: `~/Documents/cs/sideshift/ops-manifests/socialsociety-fb-profile-1218/`. Its scrape dispatch is
+  fire-and-forget, so a script that calls `process.exit` right after never starts it (no "dispatch accepted"
+  line): call `triggerSingleHandleScrape` (`lib/scrape-single-handle.ts`) awaited. ~5 min later
+  `contract_posts` join `posts` shows the profile's reels back to her start (11 reels, `creator` = profile name).
 - **Brand sends a `profile.php?id=` link as "her Page"** (mise: facebook page not attached, 12-11): run Crawlzo
   (step 6) before anything: it was `profile`, and her grant held four other Pages. A profile can never pass a
   campaign that requires Facebook sign-in, so ask the brand: skip Facebook for her, or she posts from a Page. On
