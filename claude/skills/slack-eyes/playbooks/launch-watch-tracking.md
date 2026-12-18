@@ -490,3 +490,13 @@ the Manage Account tile (`git grep account/api-mcp origin/main`). #18291 adds "A
 `talentManagerOnly`, `creator-api-keys.facts.ts`), with `creator_api_keys_entry_opened` (source roster) and `?from=roster` so Close goes back.
 The test creator login is not a manager (`/talent/roster` says "not available"): check roster UI on `/dev-talent-home-preview`. Adding
 `useIsOwnLogin` to the roster pulls `@/firebase/config` into tests that render it: mock `@/hooks/use-linked-accounts` there.
+
+Creators one-roster day 14 (12-18, "open the Creators page in the last-used campaign scope, or make the picker prominent"): the
+first is already live. The Creators page saves the Campaigns pick per company on the device (`usePersistedFilters('creators')` in
+`hooks/creators/use-creators-data.ts`) and a bare `/creators` restores it. #16726 (12-15) moved the picker from over the table into
+the Filters drawer on purpose, so "prominent" reverses a 3-day-old layout choice: Liam's call. The readout's side note was the real
+find: `resend-invite` had 90 picks, 12 completions. Reproduced on prod (Dev Testing Liam, campaign `h7OyelLAALLeu7vZYGAB`, row
+menu → Resend invite): "The contract document changed. Refresh it before sending the invitation." Since #13625 the app sends
+`pdfParams` with no `fileUrl`, and the stored-document check in `send-campaign-invite.usecase.ts` refused any contract that had a
+PDF. #18479 resends the stored PDF. `field_telemetry.webapp_request_logs` has `status` NULL for this route, so a refused send
+does not show there: reproduce in the browser instead.
