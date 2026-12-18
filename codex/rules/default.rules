@@ -23,3 +23,4 @@ prefix_rule(
     decision="allow",
     justification="Runs the code review that review-merge-gate.sh requires before a merge.",
 )
+prefix_rule(pattern=["/Users/liamshalom/.local/bin/claude", "-p", "--no-session-persistence", "--model", "sonnet", "--tools", "", "--max-turns", "1", "Reply with exactly RELAY_OK."], decision="allow")
