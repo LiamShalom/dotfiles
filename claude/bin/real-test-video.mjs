@@ -79,9 +79,13 @@ function probe(file) {
   return { width: j.streams?.[0]?.width, height: j.streams?.[0]?.height, duration: Number(j.format?.duration) };
 }
 
+// Database values become file names: keep only safe characters so none can leave the folder.
+const safe = (s) => String(s ?? '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 80) || 'x';
+
 async function download(row) {
   const name = `${row.platform}-${row.platform_post_id}.mp4`;
   const cached = path.join(cacheDir, name);
+  if (new URL(row.video_copy_url).host !== 'video.sideshift.app') throw new Error('not a video.sideshift.app copy');
   if (!fs.existsSync(cached) || fs.statSync(cached).size === 0) {
     const r = await fetch(row.video_copy_url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -103,7 +107,7 @@ function cachedRows() {
 
 let rows;
 try {
-  rows = await pickPosts();
+  rows = (await pickPosts()).map((r) => ({ ...r, platform: safe(r.platform), platform_post_id: safe(r.platform_post_id) }));
 } catch (e) {
   log(`read replica unavailable (${e.message}); using cached real videos`);
   rows = cachedRows();
