@@ -139,3 +139,11 @@ the finish check bounced it. Prove a manager action from code or a real session 
   dashboard `admin-tools/talent-agencies:POST` `send-claim-link { representationId, contactEmail }`. The
   creator opens the link, enters the code, and that email becomes the profile's verified login. If the
   self-made login holds data, do not delete it: that is a merge, bring it to Liam.
+
+- **"Add a contact email first" on Home's "Send account claim link"** (talent manager: claim link needs email,
+  12-18). Manager-made profiles with `talent_representations.contact_email` null (89 active on 12-18) hit it:
+  the Add accounts dialog (`components/talent/creator-roster/add-accounts-dialog.tsx`) used the accounts nudge,
+  which refuses without an email (`creator-accounts.usecase.ts` `sendAccountsClaimLink`). PR #18671: the
+  accounts reads return `hasContactEmail`, and the dialog asks for the email and sends through
+  `POST /api/internal/talent/creators/[creatorId]/claim-link { email }`, which saves it. Works for an agency
+  owner (checked on the preview with test manager `liam+tm-tb0ed36-m1`, profile `trp_0mDEkcXGXaPkW2F72CXj`).
