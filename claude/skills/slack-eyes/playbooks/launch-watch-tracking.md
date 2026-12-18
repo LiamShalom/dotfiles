@@ -475,3 +475,10 @@ was an Employee seat with `permissions.analytics: false` (Firestore `users/<comp
 the dashboard's. A window with no delivery shows the empty card, not Ad Performance. #18253 adds `ad_performance` to
 `ads_page_viewed`, reports the empty Overview as `creatives: 0`, and the watch excludes both. BQ JSONPath for `$`-keys:
 `'$."$current_url"'`; `TIMESTAMP('…')` around literals in BETWEEN.
+
+Creator API keys day 14 (12-17, "1 of 200 managers saw the page, show it on the roster"): the only link to `/account/api-mcp` was
+the Manage Account tile (`git grep account/api-mcp origin/main`). #18291 adds "API & MCP" to the roster header's More actions menu
+(manager Home and Creators), only for `talentManagerOnly` in their own login (`useIsOwnLogin`; the key route grants the manage scope only to
+`talentManagerOnly`, `creator-api-keys.facts.ts`), with `creator_api_keys_entry_opened` (source roster) and `?from=roster` so Close goes back.
+The test creator login is not a manager (`/talent/roster` says "not available"): check roster UI on `/dev-talent-home-preview`. Adding
+`useIsOwnLogin` to the roster pulls `@/firebase/config` into tests that render it: mock `@/hooks/use-linked-accounts` there.
