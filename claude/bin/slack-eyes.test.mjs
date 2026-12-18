@@ -1573,3 +1573,116 @@ test('a deleted T3 chat is not offered to the headless turn to read', () => {
   const plan = archivedPlan(boardJob({ boardId: T3_ID }), { sessions: new Set(), ids: new Set() })
   assert.deepEqual(plan.lowered, { archived: true })
 })
+
+import { replyTarget, replyTargetNote } from './slack-eyes.mjs'
+
+// 12-18: a job in Studley's channel followed 34 customer threads; an Olive answer went to Studley's thread.
+test('a reply to a followed thread goes to that thread, not the job\'s own', () => {
+  const fromWhop = [{ user: 'U1', ts: '1794900700.000000', text: 'hi', channel: 'C0WHOP', threadTs: '1794900500.000200', outside: true }]
+  const t = replyTarget(multi, fromWhop)
+  assert.equal(t.main, false)
+  assert.equal(t.channel, 'C0WHOP')
+  assert.equal(t.threadTs, '1794900500.000200')
+  assert.match(replyTargetNote(replyTarget(multi, fromWhop)), scopeFor('C0WHOP').saved
+    ? /goes to the thread these messages came from: #ext-whop \(channel C0WHOP/
+    : /came from the followed thread #ext-whop \(channel C0WHOP/)
+})
+
+test('a first turn or own-thread messages reply in the job\'s own thread', () => {
+  assert.equal(replyTarget(multi, null).channel, 'C0COLD')
+  assert.equal(replyTarget(multi, null).main, true)
+  const own = [{ user: 'U2', ts: '1794900800.000000', text: 'and?' }]
+  assert.equal(replyTarget(multi, own).main, true)
+  assert.equal(replyTargetNote(replyTarget(multi, own)), '')
+  const ownTagged = [{ user: 'U2', ts: '1794900800.000000', text: 'and?', channel: 'C0COLD', threadTs: '1794900000.000100' }]
+  assert.equal(replyTarget(multi, ownTagged).main, true)
+})
+
+test('messages from two threads cannot share one reply', () => {
+  const both = [
+    { user: 'U2', ts: '1794900800.000000', text: 'own' },
+    { user: 'U1', ts: '1794900700.000000', text: 'whop', channel: 'C0WHOP', threadTs: '1794900500.000200' },
+  ]
+  assert.equal(replyTarget(multi, both).mixed, true)
+  assert.match(replyTargetNote(replyTarget(multi, both)), /Leave `reply` empty/)
+  const unknown = [{ user: 'U1', ts: '1', text: 'x', channel: 'C0ELSE', threadTs: '1794900500.000200' }]
+  assert.equal(replyTarget(multi, unknown).mixed, true)
+})
+
+import { unpostedNote, handoffPrompt as handoffFor } from './slack-eyes.mjs'
+
+test('a held reply for a followed thread names that thread in the hand-off', () => {
+  const place = { channel: 'C0WHOP', threadTs: '1794900500.000200', name: '#ext-whop', permalink: 'https://x/archives/C0WHOP/p1794900500000200' }
+  assert.match(unpostedNote('ok', place), /written for the followed thread #ext-whop, channel C0WHOP, thread_ts 1794900500\.000200/)
+  assert.match(unpostedNote('ok', place), /never in the job's own thread/)
+  assert.doesNotMatch(unpostedNote('ok'), /followed thread/)
+  const p = handoffFor({ reason: 'run_failed', failure: 'x', permalink: multi.permalink, key: multi.hit.key, draft: 'ok', draftThread: place })
+  assert.match(p, /followed thread #ext-whop/)
+})
+
+test('a draft for one thread is not carried into a reply to another', () => {
+  const draftFor = replyTarget(multi, [{ user: 'U1', ts: '1794900700.000000', text: 'hi', channel: 'C0WHOP', threadTs: '1794900500.000200' }])
+  const own = replyTarget(multi, [{ user: 'U2', ts: '1794900800.000000', text: 'and?' }])
+  const note = replyTargetNote({ ...own, mixed: true, draftFor })
+  assert.match(note, /written for the followed thread #ext-whop/)
+  assert.match(note, /came from the job's own thread/)
+  assert.match(note, /leave `reply` empty/)
+})
+
+import { withDraft, draftTargetAfter } from './slack-eyes.mjs'
+const whopMsg = { user: 'U1', ts: '1794900700.000000', text: 'q', channel: 'C0WHOP', threadTs: '1794900500.000200', outside: true }
+const ownMsg = { user: 'U2', ts: '1794900800.000000', text: 'and?' }
+
+test('C1: a draft for a followed thread, then own-thread posts: the reply is held and lists both threads', () => {
+  const whop = replyTarget(multi, [whopMsg])
+  const t = withDraft(replyTarget(multi, [ownMsg]), 'whop answer', whop)
+  assert.equal(t.mixed, true)
+  const after = draftTargetAfter(t, whop)
+  assert.equal(after.mixed, true)
+  assert.deepEqual(after.threads.map((p) => p.channel), ['C0WHOP', 'C0COLD'])
+  assert.match(unpostedNote('B answer', after), /several threads: #ext-whop .*; the job's own thread\. Do not post it as it is/)
+})
+
+test('C3: a first-turn draft for the own thread, then a vendor reply: not posted in either thread as is', () => {
+  const own = replyTarget(multi, null)
+  const t = withDraft(replyTarget(multi, [whopMsg]), 'own answer', own)
+  assert.equal(t.mixed, true)
+  assert.equal(t.draftFor.main, true)
+  const note = replyTargetNote(t, 'own answer')
+  assert.match(note, /<unposted_reply>\nown answer/)
+  assert.match(note, /leave `reply` empty/)
+  assert.deepEqual(draftTargetAfter(t, own).threads.map((p) => p.channel), ['C0COLD', 'C0WHOP'])
+})
+
+test('C2: a plain mixed turn keeps every thread, and a single-thread turn keeps its own', () => {
+  const t = replyTarget(multi, [ownMsg, whopMsg])
+  assert.deepEqual(draftTargetAfter(t, replyTarget(multi, null)).threads.map((p) => p.channel), ['C0COLD', 'C0WHOP'])
+  const single = replyTarget(multi, [whopMsg])
+  assert.equal(withDraft(single, 'x', single), single)
+  assert.equal(draftTargetAfter(single, null), single)
+})
+
+test('D: a lifted :eyes: message carrying its thread targets that thread', () => {
+  const lifted = { user: 'U3', ts: '1794900900.000000', text: 'look', channel: 'C0WHOP', threadTs: '1794900500.000200' }
+  assert.equal(replyTarget(multi, [lifted]).channel, 'C0WHOP')
+})
+
+test('E: a followed channel with no saved scope tells the run the watcher will not post there', () => {
+  const t = replyTarget(multi, [whopMsg])
+  if (!scopeFor('C0WHOP').saved) assert.match(replyTargetNote(t), /No account scope is saved for that channel, so the watcher will not post `reply` there/)
+})
+
+test('C4: a mixed draft carried into a third turn keeps listing every thread, never undefined', () => {
+  const whop = replyTarget(multi, [whopMsg])
+  const t2 = withDraft(replyTarget(multi, [ownMsg]), 'whop answer', whop)
+  const d2 = draftTargetAfter(t2, whop)
+  const t3 = withDraft(replyTarget(multi, [{ ...ownMsg, ts: '1794900900.000000' }]), 'mixed answer', d2)
+  assert.equal(t3.mixed, true)
+  const d3 = draftTargetAfter(t3, d2)
+  assert.deepEqual(d3.threads.map((p) => p.channel), ['C0WHOP', 'C0COLD'])
+  const note = replyTargetNote(t3, 'mixed answer')
+  const handoff = unpostedNote('mixed answer', d3)
+  for (const text of [note, handoff]) assert.doesNotMatch(text, /undefined/)
+  assert.match(handoff, /#ext-whop .*; the job's own thread/)
+  assert.match(note, /leave `reply` empty/)
+})
