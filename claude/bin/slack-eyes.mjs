@@ -1027,6 +1027,8 @@ export const toT3 = (name, text) => {
   if (run.error || run.status !== 0) throw t3Failure(run, 't3 thread start')
   const id = JSON.parse(run.stdout).threadId
   if (!isT3Id(id)) throw new Error(`t3 thread start printed no thread id: ${run.stdout.trim().slice(0, 200)}`)
+  // A read of the chats before this start no longer holds: the rest of this check must see the new chat.
+  agentsCache = t3Cache = null
   return id
 }
 
@@ -1055,6 +1057,7 @@ export const t3Agent = (id) => {
 export const t3Send = (id, text) => {
   const run = t3Run(['thread', 'send', id, '-', '--json'], 60_000, text)
   if (run.error || run.status !== 0) throw t3Failure(run, `t3 thread send ${id}`)
+  agentsCache = t3Cache = null
 }
 
 // Where a hand-off's new T3 chat finds the work done so far: the transcript of the job's own session.
@@ -1081,7 +1084,7 @@ export const resumable = (job, home = HOME) => Boolean(job.sessionId && transcri
 // after the job's first prompt (`opening`).
 export const claudeInput = (job, promptText, later, opening, home = HOME) => later && resumable(job, home)
   ? ['-p', promptText, '--resume', job.sessionId]
-  : ['-p', later ? `${opening()}\n\n${promptText}` : promptText, '--session-id', job.sessionId]
+  : ['-p', later ? `${opening()}\n\n---\n\nThat was the job's first prompt, from when it started. Where it differs from what follows (where this session runs, how to answer), what follows wins:\n\n${promptText}` : promptText, '--session-id', job.sessionId]
 // A T3 chat starts fresh, so a hand-off gives it the job's first prompt and points it at the work
 // the job's session already did.
 export const t3HistoryNote = (path) => path
@@ -1592,7 +1595,7 @@ function headlessTurn(job, messages, text, draft = '') {
   }
   // A later turn resumes the job's conversation. A job that never saved one (a request handed straight
   // to a T3 Code chat, or a run that died before saving) starts it now, with the job's first prompt.
-  const input = claudeInput(job, promptText, Boolean(text || messages || job.lowered), () => `${prompt(job.hit, job.permalink, true, otherJobsNote(allJobs().map(({ job: j }) => j), job.hit.key), runner)}${incidentNote(job.hit)}${readLearning()}`)
+  const input = claudeInput(job, promptText, Boolean(text || messages || job.lowered), () => `${prompt(job.hit, job.permalink, true, otherJobsNote(allJobs().map(({ job: j }) => j), job.hit.key), runner)}${incidentNote(job.hit)}${loomNote(job.hit.text)}${readLearning()}`)
   const run = claude([...input, '--dangerously-skip-permissions', '--output-format', 'json', '--json-schema', resultSchema(model)], RUN_TIMEOUT_MS, model)
   let result = null
   try { result = JSON.parse(run.stdout) } catch {}

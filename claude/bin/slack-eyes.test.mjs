@@ -1560,7 +1560,7 @@ test('a T3 job archived before it ever ran headless starts its conversation, wit
   assert.equal(resumable(job, home), false)
   const fresh = claudeInput(job, 'NEW MESSAGES', true, () => 'FIRST PROMPT', home)
   assert.deepEqual([fresh[0], fresh[2], fresh[3]], ['-p', '--session-id', job.sessionId])
-  assert.match(fresh[1], /^FIRST PROMPT\n\nNEW MESSAGES$/)
+  assert.match(fresh[1], /^FIRST PROMPT\n[^]*what follows wins:\n\nNEW MESSAGES$/)
   // Once that turn saved it, the next one resumes it, with no first prompt again.
   mkdirT3(joinT3(home, '.claude/projects/-Users-x-repo'), { recursive: true })
   writeT3(joinT3(home, `.claude/projects/-Users-x-repo/${job.sessionId}.jsonl`), '{}\n')
