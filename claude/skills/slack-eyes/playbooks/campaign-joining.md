@@ -81,11 +81,18 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   Requirements. A terms save re-checks the hold (`lib/api/contracts/held-release.ts`, #10610, live
   2026-11-17). Removing a platform from the campaign also releases held creators
   (`campaigns-leftovers-update.usecase.ts`), but then nobody can add it.
-- **Invite-link sign-ups are decided on Applicants, not Requests** (#10964, live 2026-11-19): job
-  picker "Via invite link", `/campaigns?tab=applicants&jobId=invite-link`. Handles added after the
-  accept are approved at once (except a handle another creator holds, or after a rejected one). Direct
-  invites and handle requests stay in Requests. The creator row's "Review request" opened Requests for
-  invite-link rows until #11121.
+- **Invite-link sign-ups are decided on Applicants, not Requests** (#10964, live 2026-11-19):
+  `Filters → Campaign → Invites → Signed invites` (at the bottom of the Campaign dropdown, not under
+  the individual campaign name), or direct URL `/applicants?jobId=invite-link`
+  (`components/applicants/applicants-job-picker.tsx:66`, `applicants-view.tsx:300`). Connecting
+  OAuth socials in Settings while a signed invite still has `awaitingBrandApproval: true` does not
+  attach them or create Requests rows (`attachConnectionToHeldContracts` in
+  `lib/campaign-join/attach-account.ts` only attaches to `activationBlockedBy: 'accounts'`). Also note:
+  Postgres `contracts.open_application_job_id` is not mirrored (null on open applications too); check
+  `job_applications` and Firestore `contractsv2.openApplicationJobId` to separate listing applications
+  from invite-link sign-ups. Handles added after the accept go through the campaign's review rule.
+  Direct invites (auto-accept on) and handle requests stay in Requests. The creator row's "Review
+  request" opens `/applicants?jobId=invite-link` (`campaign-creator-actions.tsx:1098`).
 - **The Join row's accounts are a preview, not part of the request.** The Requests tab shows a
   pending join row (`platform` null) with the creator's connected accounts (#10528, #10713). Approving
   it approves the contract only: `approve-core.ts` skips `applyHandleRequestToProfiles` for a join.
@@ -107,10 +114,6 @@ refused some of these tables and joins in three runs, and Firestore paths in fiv
   brand sent still auto-approve. A typed handle on a direct invite is approved before the background
   existence check runs (`verifyHandleInBackground`), so a handle that does not exist can still pass.
   Answer "is this new" from `git log -L` on that block and the live prod commit (mise, 11-20).
-- **Invite-link sign-ups are decided on Applicants, not Requests** (#10964, 11-19): a pending join from
-  an invite link is left out of Requests (`isPendingInviteLinkApplication`,
-  `lib/api/applications/handle-requests-applicants.ts`) and listed under "Via invite link" on
-  `/campaigns?tab=applicants`.
 - **`reviewed_by` like `invite_<hash>` is a brand team member's account**, made from a team invite
   (`inviteProvisioningUid`, `lib/api/team/team-invite-claim.ts`). It is not a creator invite.
 - **Handle removal.** Approval retires the handle (`retired_at` on `contract_social_profiles`); an
