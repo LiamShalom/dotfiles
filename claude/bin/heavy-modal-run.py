@@ -537,7 +537,8 @@ find . \\( -name node_modules -o -name .git -o -name .next -o -name .turbo -o -n
   cp -P "$f" "{REMOTE_OUT}/wd-changed/$f" 2>/dev/null || true
 done
 {{
-  git ls-files -d -z 2>/dev/null || true
+  touch /tmp/heavy-deleted.before
+  git ls-files -d -z 2>/dev/null | perl -0ne 'BEGIN {{ open my $b, "<", shift or die; local $/ = "\\0"; $before{{$_}} = 1 while <$b> }} print unless $before{{$_}}' /tmp/heavy-deleted.before || true
   if [ -f /tmp/heavy-untracked.before ]; then
     while IFS= read -r -d '' f; do
       [ -e "$f" ] || printf '%s\\0' "$f"
@@ -549,6 +550,8 @@ done
     return f"""set -uo pipefail
 cd {REMOTE_WD}
 git ls-files -o --exclude-standard -z > /tmp/heavy-untracked.before 2>/dev/null || true
+# Tracked files already missing before the job are not its deletions (see the collect step).
+git ls-files -d -z > /tmp/heavy-deleted.before 2>/dev/null || true
 touch {START_STAMP}
 printf '%s\\n' {q_mark} >&2
 cd {REMOTE_WD}/{q_subdir} || exit 1

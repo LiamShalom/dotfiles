@@ -34,6 +34,7 @@ const NODE_VERSION = 'v24.22.1'; // the Studio's ~/heavy-remote.noindex/node24
 const START_MARK = '\x01HEAVY-REMOTE-START';
 const LOG = path.join(HOME, '.claude', 'logs', 'heavy-remote.log');
 const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_COPY_BACK_DELETES = 200;
 // A job's install, checkout and builds take about 5 GB; the floor keeps the
 // Studio's own user from running out of disk.
 const MIN_DISK_GB = Number(process.env.HEAVY_REMOTE_MIN_DISK_GB || 10);
@@ -520,7 +521,15 @@ async function main() {
     }
     const deletedFile = path.join(back, 'wd-deleted');
     if (statOrNull(deletedFile)) {
-      for (const f of fs.readFileSync(deletedFile, 'utf8').split('\0').filter(Boolean)) {
+      const deleted = fs.readFileSync(deletedFile, 'utf8').split('\0').filter(Boolean);
+      // A job deletes a handful of files at most. A long list means the remote checkout was
+      // incomplete, and acting on it once wiped 44,313 files from a worktree (2026-12-17).
+      if (deleted.length > MAX_COPY_BACK_DELETES) {
+        log(`refused copy-back of ${deleted.length} deletions (over ${MAX_COPY_BACK_DELETES}); first: ${deleted.slice(0, 3).join(', ')}`);
+        process.stderr.write(`heavy: the remote run reported ${deleted.length} deleted files; none were deleted here\n`);
+        return { rc, copied };
+      }
+      for (const f of deleted) {
         const target2 = copyDestination('wd-changed', f, { root, outputs: [], home: HOME, mkdir: false });
         if (target2) fs.rmSync(target2, { force: true });
       }

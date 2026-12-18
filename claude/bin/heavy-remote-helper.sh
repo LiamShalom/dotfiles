@@ -256,8 +256,11 @@ run-locked)
 	done
 	[ -n "$sshpid" ] || fail "could not find the SSH session"
 	kill -0 "$sshpid" 2>/dev/null || fail "the MacBook disconnected"
-	# Untracked files before the job, to report the ones it deletes.
+	# Untracked files before the job, to report the ones it deletes. Tracked files
+	# already missing here (a partial checkout) are not the job's deletions: never
+	# send those back, or the MacBook worktree loses every file this side lacks.
 	(cd "$wd" && git ls-files -o --exclude-standard -z) >"$st/untracked.before"
+	(cd "$wd" && git ls-files -d -z) >"$st/deleted.before"
 	echo "heavy-remote: timing checkout=${t_checkout}s sync=${t_sync}s total=$((SECONDS - t0))s" >&2
 	touch "$out/.started"
 	stamp="$st/start-stamp"
@@ -309,7 +312,7 @@ run-locked)
 			"${CLONE[@]}" "$f" "$out/wd-changed/$f"
 		done
 	{
-		git ls-files -d -z
+		git ls-files -d -z | perl -0ne 'BEGIN { open my $b, "<", shift or die; local $/ = "\0"; $before{$_} = 1 while <$b> } print unless $before{$_}' "$st/deleted.before"
 		while IFS= read -r -d '' f; do [ -e "$f" ] || printf '%s\0' "$f"; done <"$st/untracked.before"
 	} >"$out/wd-deleted"
 	exit "$rc"
