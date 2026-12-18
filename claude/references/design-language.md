@@ -50,6 +50,9 @@ decision before the polish: the wrong form, or an invented lookalike, fails howe
     error" (10-22); after a cancelled sign-in, show only the way forward (11-24).
 15. **Make one feature one screen; never put the same action on two tabs.** "it can be compressed into
     one screen" (12-07).
+16. **List the original first in any list of alternates of one thing (clips, versions, cuts), and
+    let it be picked to go back.** Clips tab with only the extra clips: "this is just 5 clips there
+    is no original" (12-18).
 
 ## B. Reuse
 
