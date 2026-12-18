@@ -1074,6 +1074,14 @@ export function transcriptOf(job, home = HOME) {
   }
   return null
 }
+// Whether the job's own Claude conversation was saved, so a turn can resume it.
+export const resumable = (job, home = HOME) => Boolean(job.sessionId && transcriptOf({ sessionId: job.sessionId }, home))
+// How a headless Claude turn starts: a later turn resumes the job's conversation; when the job never
+// saved one (a request handed straight to a T3 Code chat, or a run that died first), it starts it now,
+// after the job's first prompt (`opening`).
+export const claudeInput = (job, promptText, later, opening, home = HOME) => later && resumable(job, home)
+  ? ['-p', promptText, '--resume', job.sessionId]
+  : ['-p', later ? `${opening()}\n\n${promptText}` : promptText, '--session-id', job.sessionId]
 // A T3 chat starts fresh, so a hand-off gives it the job's first prompt and points it at the work
 // the job's session already did.
 export const t3HistoryNote = (path) => path
@@ -1133,7 +1141,7 @@ function handOff(file, { reason, failure, question, summary, raised }) {
       // instead, or (an old Session Board chat in a turn) waits for a later check.
       let live = null
       try {
-        agentsCache = null
+        agentsCache = t3Cache = null
         live = boardAgentOf(job, backgroundAgents())
       } catch {}
       const how = handOffRoute(live)
@@ -1582,9 +1590,9 @@ function headlessTurn(job, messages, text, draft = '') {
     if (raiseAsked(job)) return { out: failure ? null : result.structured_output ?? null, failure: null, raised: true, ran: true, cost: undefined }
     return { out: failure ? null : result.structured_output ?? null, failure: failure ?? (result.structured_output ? null : 'no result'), cost: undefined }
   }
-  const input = (text || messages || job.lowered)
-    ? ['-p', promptText, '--resume', job.sessionId]
-    : ['-p', promptText, '--session-id', job.sessionId]
+  // A later turn resumes the job's conversation. A job that never saved one (a request handed straight
+  // to a T3 Code chat, or a run that died before saving) starts it now, with the job's first prompt.
+  const input = claudeInput(job, promptText, Boolean(text || messages || job.lowered), () => `${prompt(job.hit, job.permalink, true, otherJobsNote(allJobs().map(({ job: j }) => j), job.hit.key), runner)}${incidentNote(job.hit)}${readLearning()}`)
   const run = claude([...input, '--dangerously-skip-permissions', '--output-format', 'json', '--json-schema', resultSchema(model)], RUN_TIMEOUT_MS, model)
   let result = null
   try { result = JSON.parse(run.stdout) } catch {}
@@ -1947,7 +1955,8 @@ export function archivedPlan(job, archive, now = Date.now()) {
     turns: 0,
     // The board conversation ran on Opus; switching model mid-conversation loses its cache too.
     ...(job.boardId && { model: 'opus' }),
-    lowered: { archived: true, ...(isT3Id(job.boardId) && { t3Thread: job.boardId }) },
+    // A T3 chat Liam archived or settled is still there to read; a deleted one is not.
+    lowered: { archived: true, ...(isT3Id(job.boardId) && archive?.ids?.has?.(job.boardId) && { t3Thread: job.boardId }) },
     archivedAt: now,
     deliveryFailures: 0,
   }
@@ -1999,8 +2008,10 @@ const backgroundAgents = () => {
   return agentsCache
 }
 // T3 has no list of every chat (archived ones drop out), so each open job's T3 chat is read by id.
-const t3Agents = () => [...new Set(allJobs().filter(({ job }) => !['archived', 'closed'].includes(job.status)).map(({ job }) => job.boardId).filter(isT3Id))]
-  .map(t3Agent).filter(Boolean)
+// Read once per check (each read takes about a second), and again after anything that changes the chats.
+let t3Cache = null
+const t3Agents = () => (t3Cache ??= [...new Set(allJobs().filter(({ job }) => !['archived', 'closed'].includes(job.status)).map(({ job }) => job.boardId).filter(isT3Id))]
+  .map(t3Agent).filter(Boolean))
 
 // How new thread messages reach a job's Session Board chat. A sleeping chat is resumed with them
 // as its prompt. A running one gets them typed in, as the board types a prompt, but only while it
@@ -2050,7 +2061,7 @@ function deliverToBoard(file, messages) {
     const name = job.name || sessionName(job.hit.text, job.hit.kind, job.channelName)
     if (runnerOf(job) === 'agy') {
       const id = toBoardAgy(name, { text, resumeId: job.conversationId ?? null, sessionId: job.sessionId })
-      agentsCache = null
+      agentsCache = t3Cache = null
       updateJob(file, {
         boardId: id,
         formerBoardIds: [...new Set([...(job.formerBoardIds ?? []), job.boardId])].filter((b) => b && b !== id),
@@ -2060,7 +2071,7 @@ function deliverToBoard(file, messages) {
       // next message reaches the new chat and not the old one again.
       const id = toBoard(name, ['--resume', agent.sessionId ?? job.sessionId, text])
       if (!id) throw new Error('claude --bg printed no id')
-      agentsCache = null
+      agentsCache = t3Cache = null
       let resumed = null
       try { resumed = backgroundAgents().find((a) => a.id === id) } catch {}
       const sessionId = resumed?.sessionId ?? job.sessionId
@@ -2552,7 +2563,7 @@ export const postedKey = ({ channel, threadTs }) => `posted-${channel}-${threadT
 // session), and the board gives the chat its Slack button and "Move to Headless".
 async function adoptSession(sessionId, place) {
   if (!sessionId || !TS_RE.test(place.threadTs ?? '') || !ID_RE.test(place.channel ?? '')) return null
-  agentsCache = null
+  agentsCache = t3Cache = null
   const agent = backgroundAgents().find((a) => a.sessionId === sessionId) ?? null
   if (!adoptablePost(place.channel, agent)) return null
   const key = postedKey(place)
@@ -2718,7 +2729,7 @@ export async function lowerJob(file) {
     const job = readJob(file)
     let agent = null
     if (job.boardId) {
-      agentsCache = null
+      agentsCache = t3Cache = null
       agent = boardAgentOf(job, backgroundAgents()) ?? null
     }
     plan = lowerPlan(job, agent)
