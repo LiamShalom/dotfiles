@@ -18,8 +18,10 @@
 # is a Release build with file-by-file Swift: it behaves like the build that ships, though it is
 # not compiled the way the App Store build is. --debug builds Debug (debug-only code paths on).
 #
-# Delivery: when the iPhone is paired with this Mac and reachable (same Wi-Fi), the app is installed
-# with devicectl, no tap. Otherwise an install page goes up on this Mac's Tailscale address and the person
+# Delivery: a paired iPhone this Mac can reach gets the app with devicectl, no tap. A test iPhone on a
+# cable goes first, then Liam's own phone on the same Wi-Fi; one that refuses the install (not in the
+# profiles, Developer Mode off) is skipped. When none takes it,
+# an install page goes up on this Mac's Tailscale address and the person
 # taps Install there (the page stops serving 72 hours after the last build; IOS_PHONE_SERVE_HOURS
 # changes that when the page is first started). --no-deliver stops after the signed build.
 #
@@ -58,7 +60,7 @@ while [ $# -gt 0 ]; do
     --release) release=1; shift ;;
     --no-deliver) deliver=0; shift ;;
     --helper) helper=1; shift ;;
-    -h|--help) sed -n '2,31p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) ref="$1"; shift ;;
   esac
@@ -253,7 +255,8 @@ deliver_app() {
   [ -d /Applications/Xcode-27.app ] && dctl=(env DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer xcrun devicectl)
   devices=$(mktemp)
   "${dctl[@]}" list devices --json-output "$devices" >/dev/null 2>&1 || true
-  udid=$(python3 -I - "$devices" <<'PY'
+  # One line per candidate, a cable-connected iPhone (a test phone) first, then Liam's own over Wi-Fi.
+  candidates=$(python3 -I - "$devices" <<'PY'
 import json, sys
 try:
     rows = json.load(open(sys.argv[1]))["result"]["devices"]
@@ -264,32 +267,38 @@ ok = [d for d in rows
       and d.get("hardwareProperties", {}).get("deviceType") == "iPhone"
       and d.get("connectionProperties", {}).get("pairingState") == "paired"
       and d.get("connectionProperties", {}).get("transportType") in ("wired", "localNetwork")]
-print(ok[0]["hardwareProperties"]["udid"] if ok else "")
+ok.sort(key=lambda d: d["connectionProperties"]["transportType"] != "wired")
+for d in ok:
+    print(d["hardwareProperties"]["udid"], d.get("deviceProperties", {}).get("name", "iPhone"), sep="\t")
 PY
-  )
+  ) || true
+  rm -f "$devices"
   # lockState is the lightest call (about 20 s over Wi-Fi here); "info details" gathers everything and
   # can pass 30 s even with the phone in reach. Two tries: after the phone sleeps, the first call can
   # land on the old tunnel while it is torn down (RSD heartbeat timeout); the second opens a new one.
   phone_answers() {
-    "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1 ||
-      "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1
+    "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1 </dev/null ||
+      "${dctl[@]}" device info lockState --device "$udid" --timeout 60 --quiet >/dev/null 2>&1 </dev/null
   }
-  if [ -n "$udid" ] && ! phone_answers; then
-    echo "ios-phone-push: the paired iPhone did not answer (off this Wi-Fi or asleep); using the install page" >&2
-    udid=""
-  fi
-  rm -f "$devices"
-  if [ -n "$udid" ]; then
+  # A phone that is not in the signing profiles or has Developer Mode off refuses the install: try
+  # the next one.
+  while IFS=$'\t' read -r udid phone_name; do
+    [ -n "$udid" ] || continue
+    if ! phone_answers; then
+      echo "ios-phone-push: $phone_name did not answer (off this Wi-Fi or asleep)" >&2
+      continue
+    fi
     install_started=$SECONDS
-    if "${dctl[@]}" device install app --device "$udid" "$app" --quiet; then
+    if "${dctl[@]}" device install app --device "$udid" "$app" --quiet </dev/null; then
       # Not opened: several chats push builds, and opening would pull the person out of whatever app
       # they are in each time.
-      step "installed on the iPhone in $((SECONDS - install_started)) s; $((SECONDS - started)) s in total"
-      via="installed on the iPhone"
+      step "installed on $phone_name in $((SECONDS - install_started)) s; $((SECONDS - started)) s in total"
+      via="installed on the iPhone \"$phone_name\""
       return 0
     fi
-    echo "ios-phone-push: the direct install failed; putting the build on the install page instead" >&2
-  fi
+    echo "ios-phone-push: the direct install on $phone_name failed" >&2
+  done <<<"$candidates"
+  echo "ios-phone-push: no paired iPhone took the build; using the install page" >&2
   publish "$app" index "SideShift $version ($number)" \
     "$label at ${sha:0:9}, $config build, $(date '+%b %-d, %-I:%M %p')" "$subject" \
     "Safari shows nothing after you tap Install in the pop-up. Go to the Home Screen: the SideShift icon shows the download, then the new build. If iOS says SideShift is already installed, the copy on the phone came from TestFlight or the App Store: this page cannot replace that one."
@@ -314,7 +323,7 @@ advance() {
   find "$W/notices" -type f -mtime +7 -delete 2>/dev/null || true
   # The note goes first: Liam can reply in that chat as soon as the build is recorded as on the phone.
   if [ "$(q field "$meta" owner)" != "${IOS_PHONE_PUSH_OWNER:-}" ]; then
-    note="Your queued iOS build ($label at ${sha:0:9}, build $number) went on Liam's phone at $(date '+%-I:%M %p') ($via); it had waited in the queue behind another chat's build. Tell him it is there now if he has not said he saw it."
+    note="Your queued iOS build ($label at ${sha:0:9}, build $number) went on a phone at $(date '+%-I:%M %p') ($via); it had waited in the queue behind another chat's build. Tell him it is there now if he has not said he saw it."
     mkdir -p "$W/notices"
     for session in $(python3 -I -c 'import json,sys; print(" ".join(json.loads(sys.argv[1]).get("owner",{}).get("sessions") or []))' "$meta"); do
       printf '%s\n' "$note" >"$W/notices/$session"

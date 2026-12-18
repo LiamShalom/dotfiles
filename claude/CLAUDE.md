@@ -316,7 +316,9 @@ I test the iOS app in two places. Not in TestFlight.
   the current commit; pass a ref for another one; the commit does not need to be pushed). It
   builds a Release build signed for my phone on this Mac. My phone is paired with this Mac over
   Wi-Fi, so when it is on the same Wi-Fi the build installs itself, no tap ("installed on the
-  iPhone" in the output). When the phone is out of reach it goes to the install page
+  iPhone" in the output, with the phone's name). A test iPhone plugged into the Mac by cable gets
+  the build first, my phone is the fallback: tell me which phone it is on. When no phone is in
+  reach it goes to the install page
   `https://liams-macbook-pro-3.taile3f7ef.ts.net:8443/` instead. About 2 minutes after a small
   change, 4 to 5 for the first build of a branch far from the last one. It builds a commit, never
   the working tree, and it runs only on this Mac (the signing key is here).
