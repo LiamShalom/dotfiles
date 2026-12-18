@@ -571,6 +571,20 @@ Board. Wherever this file or a skill says to show me something in Session Board'
   ~/.claude/bin/agent-signin.mjs [--as creator] <url>`. It opens the page in your chat's agent
   Chrome window, signed in, without Session Board. That tab is yours, not mine.
 
+### In T3 Code
+
+When `T3CODE_THREAD_ID` is set, I'm looking at T3 Code, not Session Board. Wherever this file or a
+skill says to show me something with `board-browser.mjs` or `open`, use T3's own tools
+(`mcp__t3-code__*`) instead; the `open-to-pane` hook refuses the board ones there:
+
+- **A page** (a preview, a sign-in, 2FA, consent, a local server): `preview_open` with its `url`.
+- **A file:** an HTML page or an image goes inline with `html_render` (check it with
+  `html_preview`); anything else I must read goes in `send_to_user`.
+- **A UI design round:** `board-canvas.mjs` works as usual, through its canvas server; show the
+  canvas with `preview_open` and the URL it prints. `read` gets back what I drew.
+- **An iOS simulator or Android emulator:** `device_list`, then `device_open` (the final iOS
+  check still goes to my phone with `ios-phone-push`).
+
 ## Heavy commands and shared resources
 
 Many agents share this Mac's memory, so a hook (`~/.claude/hooks/heavy-gate.sh`) rewrites heavy

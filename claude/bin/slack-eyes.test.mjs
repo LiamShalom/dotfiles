@@ -1473,3 +1473,103 @@ test('--headless preserves gemini-4-neon-high on agy jobs', () => {
   assert.equal(plan.fields.model, 'gemini-4-neon-high')
   assert.equal(plan.remove, 'agy-1a2b3c4d')
 })
+
+import { isT3Id, t3AgentFrom, boardDelivery, withT3Closed, transcriptOf, t3HistoryNote, T3_NOTE, claudeInput, resumable } from './slack-eyes.mjs'
+import { mkdirSync as mkdirT3, writeFileSync as writeT3 } from 'node:fs'
+import { join as joinT3 } from 'node:path'
+
+const T3_ID = 'mcp:87a335d9-806d-4bcd-ac81-14d55a476a32'
+const t3Show = (over = {}) => ({ thread: { threadId: T3_ID, title: 'acme: broken page', status: 'completed', activeRunId: null, archived: false, settled: false, ...over } })
+
+test('T3 thread ids are what `t3 thread start` prints, and nothing else', () => {
+  assert.equal(isT3Id(T3_ID), true)
+  assert.equal(isT3Id('agy-1234abcd'), false)
+  assert.equal(isT3Id('0a1b2c3d'), false)
+  assert.equal(isT3Id(null), false)
+})
+
+test('a T3 thread reads as a live chat: busy while a run is active, gone once archived', () => {
+  assert.deepEqual(
+    { ...t3AgentFrom(T3_ID, t3Show()) },
+    { id: T3_ID, provider: 't3', kind: 'background', pid: 1, status: 'idle', archived: false, settled: false, name: 'acme: broken page' },
+  )
+  assert.equal(t3AgentFrom(T3_ID, t3Show({ status: 'running', activeRunId: 'run:1' })).status, 'busy')
+  assert.equal(t3AgentFrom(T3_ID, t3Show({ archived: true })).pid, undefined)
+  assert.equal(t3AgentFrom(T3_ID, null), null)
+})
+
+test('messages go to a T3 chat at once, busy or not: T3 queues them behind its turn', () => {
+  assert.equal(boardDelivery(t3AgentFrom(T3_ID, t3Show())), 'type')
+  assert.equal(boardDelivery(t3AgentFrom(T3_ID, t3Show({ status: 'running', activeRunId: 'run:1' }))), 'type')
+  assert.equal(boardDelivery({ id: T3_ID, provider: 't3', pid: 1, status: 'busy', unreachable: 'service down' }), 'wait')
+  assert.equal(boardDelivery(t3AgentFrom(T3_ID, t3Show({ archived: true }))), 'gone')
+  assert.equal(handOffRoute(t3AgentFrom(T3_ID, t3Show({ status: 'running', activeRunId: 'run:1' }))), 'type')
+})
+
+test('a T3 chat Liam archived or settled counts as an archived board chat; an open one does not', () => {
+  const job = boardJob({ boardId: T3_ID })
+  const none = { sessions: new Set(), ids: new Set() }
+  assert.equal(isArchived(job, withT3Closed(none, [t3AgentFrom(T3_ID, t3Show())])), false)
+  assert.equal(isArchived(job, withT3Closed(none, [t3AgentFrom(T3_ID, t3Show({ archived: true }))])), true)
+  assert.equal(isArchived(job, withT3Closed(none, [t3AgentFrom(T3_ID, t3Show({ settled: true }))])), true)
+  // Session Board's own archive still counts for the chats left there.
+  assert.equal(isArchived(boardJob(), withT3Closed({ sessions: new Set(), ids: new Set(['b1']) }, [])), true)
+})
+
+test('after a T3 chat is archived, the headless turn is told to read what that chat did', () => {
+  const plan = archivedPlan(boardJob({ boardId: T3_ID }), { sessions: new Set(), ids: new Set([T3_ID]) })
+  assert.equal(plan.boardId, null)
+  assert.deepEqual(plan.lowered, { archived: true, t3Thread: T3_ID })
+  const text = loweredPrompt(plan.lowered)
+  assert.match(text, /T3 Code chat/)
+  assert.match(text, new RegExp(`thread show ${T3_ID} --messages 40`))
+  assert.doesNotMatch(loweredPrompt({ archived: true }), /T3/)
+})
+
+test('--headless leaves a T3 chat in T3, and refuses while it is in a turn', () => {
+  const idle = lowerPlan(boardJob({ boardId: T3_ID }), t3AgentFrom(T3_ID, t3Show()))
+  assert.equal(idle.stop, null)
+  assert.equal(idle.remove, null)
+  assert.match(idle.kept, /archive it there/)
+  assert.equal(idle.fields.lowered.t3Thread, T3_ID)
+  const busy = lowerPlan(boardJob({ boardId: T3_ID }), t3AgentFrom(T3_ID, t3Show({ status: 'running', activeRunId: 'run:1' })))
+  assert.equal(busy.fields, undefined)
+  assert.match(busy.message, /stop it there/)
+})
+
+test('a hand-off chat in T3 is pointed at the job session transcript', () => {
+  const home = mkdtempSync(joinT3(tmpdir(), 'se-t3-'))
+  mkdirT3(joinT3(home, '.claude/projects/-Users-x-repo'), { recursive: true })
+  writeT3(joinT3(home, '.claude/projects/-Users-x-repo/s-old.jsonl'), '{}\n')
+  assert.equal(transcriptOf(boardJob(), home), joinT3(home, '.claude/projects/-Users-x-repo/s-old.jsonl'))
+  const agyDir = joinT3(home, '.gemini/antigravity-cli/brain/conv-1/.system_generated/logs')
+  mkdirT3(agyDir, { recursive: true })
+  writeT3(joinT3(agyDir, 'transcript.jsonl'), '{}\n')
+  assert.equal(transcriptOf(boardJob({ runner: 'agy', conversationId: 'conv-1' }), home), joinT3(agyDir, 'transcript.jsonl'))
+  assert.equal(transcriptOf(boardJob({ sessionId: 'missing' }), home), null)
+  assert.match(t3HistoryNote('/x/s.jsonl'), /\/x\/s\.jsonl/)
+  assert.match(t3HistoryNote(null), /could not be found/)
+  assert.match(T3_NOTE, /preview_open/)
+})
+
+test('a T3 job archived before it ever ran headless starts its conversation, with the job\'s first prompt', () => {
+  const home = mkdtempSync(joinT3(tmpdir(), 'se-t3-resume-'))
+  // A request handed straight to T3: its session id was never used, so there is nothing to resume.
+  const plan = archivedPlan(boardJob({ boardId: T3_ID, sessionId: 's-new', reason: 'request' }), { sessions: new Set(), ids: new Set([T3_ID]) })
+  const job = boardJob({ ...plan, sessionId: plan.sessionId ?? 's-new' })
+  assert.equal(resumable(job, home), false)
+  const fresh = claudeInput(job, 'NEW MESSAGES', true, () => 'FIRST PROMPT', home)
+  assert.deepEqual([fresh[0], fresh[2], fresh[3]], ['-p', '--session-id', job.sessionId])
+  assert.match(fresh[1], /^FIRST PROMPT\n[^]*what follows wins:\n\nNEW MESSAGES$/)
+  // Once that turn saved it, the next one resumes it, with no first prompt again.
+  mkdirT3(joinT3(home, '.claude/projects/-Users-x-repo'), { recursive: true })
+  writeT3(joinT3(home, `.claude/projects/-Users-x-repo/${job.sessionId}.jsonl`), '{}\n')
+  assert.deepEqual(claudeInput(job, 'MORE', true, () => 'FIRST PROMPT', home), ['-p', 'MORE', '--resume', job.sessionId])
+  // A first turn starts with its own prompt as before.
+  assert.deepEqual(claudeInput(boardJob({ sessionId: 's-first' }), 'WHOLE PROMPT', false, () => 'unused', home), ['-p', 'WHOLE PROMPT', '--session-id', 's-first'])
+})
+
+test('a deleted T3 chat is not offered to the headless turn to read', () => {
+  const plan = archivedPlan(boardJob({ boardId: T3_ID }), { sessions: new Set(), ids: new Set() })
+  assert.deepEqual(plan.lowered, { archived: true })
+})
