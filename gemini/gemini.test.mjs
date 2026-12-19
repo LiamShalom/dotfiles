@@ -438,3 +438,17 @@ test('push-preview-reminder points T3 Code chats at T3 preview instead of board-
   assert.match(claudeMsg, /mcp__t3-code__preview_open/);
   assert.doesNotMatch(claudeMsg, /board-browser/);
 });
+
+test('postgres MCP server key stays short enough for Antigravity 64-char tool name limit', () => {
+  const mcpPath = join(process.env.HOME, '.gemini', 'config', 'plugins', 'claude-harness', 'mcp_config.json');
+  const { mcpServers } = JSON.parse(readFileSync(mcpPath, 'utf8'));
+  assert.ok(mcpServers['postgres-ro'], 'expected postgres-ro MCP server');
+  assert.equal(mcpServers['cloud-sql-postgres-read-replica'], undefined);
+  const toolsYaml = readFileSync(join(process.env.HOME, 'sideshift-monorepo', 'mcp', 'cloud-sql-postgres', 'read-replica.tools.yaml'), 'utf8');
+  const toolNames = [...toolsYaml.matchAll(/^kind:\s*tool\r?\nname:\s*([a-z0-9_]+)\s*$/gm)].map((m) => m[1]);
+  assert.ok(toolNames.length >= 9, `expected >= 9 Postgres tools, got ${toolNames.length}`);
+  for (const name of toolNames) {
+    const full = `mcp_claude-harness_postgres-ro_${name}`;
+    assert.ok(full.length <= 64, `${full} (${full.length} chars) exceeds 64-char Antigravity limit`);
+  }
+});

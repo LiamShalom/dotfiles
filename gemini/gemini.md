@@ -71,7 +71,7 @@ From Slack :eyes: runs (2026-12-11):
 - **A check you did not run did not pass.** Name a test, typecheck, build or check as passing only
   when its output from after your last edit is in this chat. Re-run after edits; `finish-judge`
   sends you back for this.
-- **Read live data with MCP tools** (`cloud-sql-postgres-read-replica`, `sideshift-firestore`), not
+- **Read live data with MCP tools** (`postgres-ro`, `sideshift-firestore`), not
   ad-hoc `tsx` Postgres scripts. Any script must close its pool and exit; lingering tasks hang `agy`.
 - **Leave no background task running when you call `finish`.** Stop servers, watchers, and test runs.
 - **Never run `vitest -u`**, and always pass exact test file paths (unbounded ran 13,857 files).

@@ -242,7 +242,9 @@ function main() {
   }
   const readReplicaCfg = join(monorepo, 'mcp', 'cloud-sql-postgres', 'read-replica.tools.yaml');
   if (existsSync(readReplicaCfg) && existsSync('/opt/homebrew/bin/toolbox')) {
-    mcpServers['cloud-sql-postgres-read-replica'] = {
+    // Keep the server key short: agy prefixes plugin MCP tools with `mcp_<plugin>_<server>_<tool>`
+    // and rejects names over 64 chars (longest Postgres tool is `list_installed_extensions`, 25 chars).
+    mcpServers['postgres-ro'] = {
       command: 'bash',
       args: ['-c', `unset GOOGLE_APPLICATION_CREDENTIALS && exec /opt/homebrew/bin/toolbox --config ${readReplicaCfg} --disable-reload --stdio`],
       env: {
