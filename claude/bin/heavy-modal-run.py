@@ -13,8 +13,8 @@ Closes the four parity gaps vs the Nebius SSH backend:
      input tarballs from heavy-remote.mjs so remote paths map cleanly back to
      the MacBook worktree and output roots.
 
-The snapshot comes from the team's shared Modal Dict (rebuilt by the
-sideshift-dev-overflow-cron app) whenever it is newer than local state.json.
+The snapshot is this Mac's own (heavy-modal build-snapshot, rebuilt on a timer) and holds
+main's full history, so git-history jobs from a branch of any age can run.
 The delta also carries the git index (added and removed tracked paths), so
 `git ls-files` in the VM matches the worktree.
 """
@@ -22,7 +22,6 @@ The delta also carries the git index (added and removed tracked paths), so
 from __future__ import annotations
 
 import argparse
-import calendar
 import fcntl
 import hashlib
 import io
@@ -57,11 +56,6 @@ DEFAULT_POOL_SIZE = int(os.environ.get("MODAL_WARM_POOL_SIZE", "8"))
 DEFAULT_IDLE_TIMEOUT = int(os.environ.get("MODAL_IDLE_TIMEOUT", "300"))
 DEFAULT_MAX_CPU = float(os.environ.get("MODAL_MAX_CPU", "32.0"))
 DEFAULT_MAX_MEM = int(os.environ.get("MODAL_MAX_MEM", "65536"))
-SHARED_DICT = "sideshift-dev-overflow-state"
-CRON_APP_NAME = "sideshift-dev-overflow-cron"
-STATE_CACHE_TTL = 120
-DRIFT_REFRESH_FILES = int(os.environ.get("MODAL_DRIFT_REFRESH_FILES", "150"))
-DRIFT_REFRESH_COOLDOWN_SECS = 1800
 
 REMOTE_WD = "/workspace"
 REMOTE_OUT = "/tmp/heavy-out"
@@ -90,85 +84,29 @@ def remote_node_options(local: str | None) -> str:
     return " ".join(shlex.quote(t) for t in kept)
 
 
-def _created_epoch(state: dict) -> float:
-    if state.get("created_epoch"):
-        try:
-            return float(state["created_epoch"])
-        except (TypeError, ValueError):
-            pass
+def load_state(path: Path = STATE_PATH) -> dict:
+    """This Mac's snapshot state (heavy-modal build-snapshot writes it atomically)."""
     try:
-        return float(calendar.timegm(time.strptime(state.get("created_at", ""), "%Y-%m-%dT%H:%M:%SZ")))
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def load_state(path: Path = STATE_PATH, force_refresh: bool = False) -> dict:
-    """Local state.json, replaced by the team's shared snapshot (Modal Dict, rebuilt by the
-    sideshift-dev-overflow-cron app) when that one is newer. Checked at most every STATE_CACHE_TTL."""
-    local: dict | None = None
-    age = float("inf")
-    if path.exists():
-        try:
-            local = json.loads(path.read_text())
-            age = time.time() - path.stat().st_mtime
-        except (OSError, ValueError):
-            local = None
-    if local and age < STATE_CACHE_TTL and not force_refresh:
-        return local
-
-    profile = (local or {}).get("profile") or os.environ.get("MODAL_PROFILE") or "sideshift"
-    env_name = (local or {}).get("environment") or os.environ.get("MODAL_OVERFLOW_ENV", "dev-overflow")
-    os.environ.setdefault("MODAL_PROFILE", profile)
-    try:
-        import modal
-
-        remote = modal.Dict.from_name(SHARED_DICT, environment_name=env_name).get("latest")
-    except Exception:
-        remote = None
-    if isinstance(remote, dict) and remote.get("snapshot_image_id"):
-        if not local or (
-            remote["snapshot_image_id"] != local.get("snapshot_image_id")
-            and _created_epoch(remote) > _created_epoch(local)
-        ):
-            merged = {"profile": profile, **remote}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(merged, indent=2) + "\n")
-            return merged
-    if local:
-        try:
-            path.touch()
-        except OSError:
-            pass
-        return local
-    raise SystemExit(
-        f"No Modal snapshot state at {path} or in Modal Dict {SHARED_DICT}. "
-        "Run `heavy-modal build-snapshot` or `heavy-modal use-snapshot <id>`."
-    )
-
-
-def maybe_request_snapshot_refresh(env_name: str, delta_files: int) -> None:
-    """A large delta means the snapshot is far behind: ask the shared cron app to rebuild it
-    (fire and forget, at most once per cooldown). The next load_state picks the new one up."""
-    if delta_files < DRIFT_REFRESH_FILES:
-        return
-    stamp = LOCKS_DIR / "snapshot-refresh.stamp"
-    try:
-        last = float(stamp.read_text().strip() or "0") if stamp.exists() else 0.0
+        return json.loads(path.read_text())
     except (OSError, ValueError):
-        last = 0.0
-    if time.time() - last < DRIFT_REFRESH_COOLDOWN_SECS:
-        return
-    try:
-        import modal
+        raise SystemExit(f"No Modal snapshot state at {path}. Run `heavy-modal build-snapshot`.")
 
-        modal.Function.from_name(CRON_APP_NAME, "refresh_snapshot", environment_name=env_name).spawn()
-    except Exception:
-        return
-    try:
-        LOCKS_DIR.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(str(time.time()))
-    except OSError:
-        pass
+
+def snapshot_has_commit(root: Path, state: dict, sha: str) -> bool:
+    """True when the snapshot's /workspace already holds commit sha: with full history, exactly the
+    ancestors of base_sha; a shallow snapshot only reliably holds base_sha itself."""
+    base_sha = state.get("base_sha", "")
+    if not base_sha:
+        return False
+    if sha == base_sha:
+        return True
+    if state.get("history") != "full":
+        return False
+    return subprocess.run(
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", sha, base_sha],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
 
 
 def needs_git_history(script: str, extra_refs: list[str]) -> bool:
@@ -599,42 +537,30 @@ def run_job(args: argparse.Namespace) -> int:
     bundle_refs: list[tuple[str, str]] = []
     if git_hist:
         bundle_bytes, head_sha, bundle_refs = build_git_bundle(root, base_sha, extra_refs)
-        # The snapshot's history can be a single commit (the shared cron clones --depth 1), so a
-        # bundle only applies when base_sha is its sole prerequisite. Merge commits on main whose
-        # second parent is an old branch commit add prerequisites no shallow snapshot has.
-        # Refuse before booting a VM, so heavy-remote falls back at once.
+        # The bundle carries only commits the snapshot lacks: each of its prerequisites, and each
+        # ref it does not carry, must already be in the snapshot. Refuse before booting a VM, so
+        # heavy-remote falls back at once instead of failing inside it.
         header = bundle_bytes.split(b"\n\n", 1)[0].decode("utf-8", "replace").splitlines()
-        missing = [ln[1:41] for ln in header if ln.startswith("-") and ln[1:41] != base_sha]
+        missing = [ln[1:41] for ln in header if ln.startswith("-") and not snapshot_has_commit(root, state, ln[1:41])]
         if missing:
             raise RuntimeError(
-                f"git history bundle needs {len(missing)} commit(s) the shallow snapshot lacks "
+                f"git history bundle needs {len(missing)} commit(s) the snapshot lacks "
                 f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
             )
+        carried = {ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)}
         for ref_name, commit_sha in bundle_refs:
-            if not base_sha or subprocess.run(
-                ["git", "-C", str(root), "merge-base", "--is-ancestor", base_sha, commit_sha],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            ).returncode != 0:
+            if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha):
                 raise RuntimeError(
-                    f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is not based on snapshot base "
-                    f"{base_sha[:10]}; git history jobs need a branch rebased on it"
+                    f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is neither in the bundle nor in the "
+                    f"snapshot (base {base_sha[:10]}); run this history job on the Studio or locally"
                 )
         # When git history is synced to HEAD, delta is uncommitted files relative to HEAD.
         # Keep .env.local out of the code delta so warm slots can reuse last_digest after scrubbing it.
         delta = build_delta_tar(root, "", None)
     else:
-        try:
-            delta = build_delta_tar(root, base_sha, None)
-        except RuntimeError as e:
-            # The snapshots furthest behind are the ones that most need the rebuild.
-            if "delta too large" in str(e):
-                maybe_request_snapshot_refresh(env_name, DRIFT_REFRESH_FILES)
-            raise
+        delta = build_delta_tar(root, base_sha, None)
     tar_bytes, packed_paths, deleted_paths, index_add, index_del, digest = delta
     diff_s = time.monotonic() - t_diff
-    if not git_hist:
-        maybe_request_snapshot_refresh(env_name, len(packed_paths))
 
     # Also check lockfile/packages drift against base_sha even when git_hist=True.
     drift_packed = list(packed_paths)

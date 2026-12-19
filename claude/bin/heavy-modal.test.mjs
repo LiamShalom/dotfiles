@@ -49,7 +49,7 @@ test('heavy-modal-run.py helpers: drift detection, git history detection, and gi
   g('commit', '-am', 'branch commit');
 
   const pyScript = `
-import json, sys
+import json, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, ${JSON.stringify(here)})
 import importlib.util
@@ -72,6 +72,17 @@ assert d3 == {"needs_install": True, "needs_build_packages": True, "ephemeral": 
 
 d4 = hmr.classify_drift(["packages/data-repos/src/x.ts"], [], "npm run build:packages", False, False)
 assert d4 == {"needs_install": False, "needs_build_packages": False, "ephemeral": True}, d4
+
+root = Path(${JSON.stringify(gitRepo)})
+tip = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+full = {"base_sha": tip, "history": "full"}
+assert hmr.snapshot_has_commit(root, full, ${JSON.stringify(baseSha)}) is True, "full history holds base's ancestors"
+assert hmr.snapshot_has_commit(root, full, tip) is True
+shallow = {"base_sha": tip}
+assert hmr.snapshot_has_commit(root, shallow, tip) is True
+assert hmr.snapshot_has_commit(root, shallow, ${JSON.stringify(baseSha)}) is False, "shallow holds only base_sha"
+old = {"base_sha": ${JSON.stringify(baseSha)}, "history": "full"}
+assert hmr.snapshot_has_commit(root, old, tip) is False, "a descendant of base is not in the snapshot"
 
 bundle, head_sha, refs = hmr.build_git_bundle(Path(${JSON.stringify(gitRepo)}), ${JSON.stringify(baseSha)}, [])
 assert len(bundle) > 0, "expected non-empty bundle for commit above base_sha"

@@ -2,7 +2,8 @@
 """Build or register a pre-baked SideShift Modal Filesystem Snapshot.
 
 Adapted for heavy-remote:
-  - Uses --depth=50 so git merge-base / agent-preflight work cleanly on recent branches
+  - Clones main's full history by default, so git-history jobs (agent-preflight, --base) from a
+    branch of any age find every commit their bundle builds on (--depth N for a shallow clone)
   - Installs zsh alongside bash so heavy-remote commands run in the same shell
   - Records lockfile and packages/ hashes so heavy-modal-run knows when to rebuild
   - Supports --use-existing <im-...> to adopt a shared snapshot from dev-overflow
@@ -60,7 +61,10 @@ def stream_exec(sb, cmd: str, label: str, env: dict[str, str] | None = None) -> 
 
 def save_state(state: dict) -> None:
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2) + "\n")
+    # Jobs read the state while a timed rebuild replaces it: never let them see a partial file.
+    tmp = STATE_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    os.replace(tmp, STATE_PATH)
     print(f"[snapshot] Saved state to {STATE_PATH}")
     print(json.dumps(state, indent=2))
 
@@ -112,11 +116,13 @@ def build_snapshot(env_name: str, app_name: str, profile: str, depth: int) -> No
         memory=(2048, 65536),
         timeout=1800,
     )
+    depth_arg = f"--depth={depth} " if depth > 0 else ""
+    history = f"depth-{depth}" if depth > 0 else "full"
     try:
         stream_exec(
             sb,
             f"""
-            git clone --depth={depth} --single-branch --branch main \
+            git clone {depth_arg}--no-tags --single-branch --branch main \
               "https://x-access-token:${{GH_BUILD_TOKEN}}@github.com/{REPO}.git" /workspace
             cd /workspace
             git remote set-url origin "https://github.com/{REPO}.git"
@@ -124,7 +130,7 @@ def build_snapshot(env_name: str, app_name: str, profile: str, depth: int) -> No
             git rev-parse HEAD > /workspace/.modal-base-sha
             echo "Cloned SHA: $(cat /workspace/.modal-base-sha)"
             """,
-            f"Clone sideshift-monorepo (main, depth={depth})",
+            f"Clone sideshift-monorepo (main, {history} history)",
             env={"GH_BUILD_TOKEN": gh_token},
         )
 
@@ -164,7 +170,10 @@ def build_snapshot(env_name: str, app_name: str, profile: str, depth: int) -> No
                 "base_sha": base_sha,
                 "lock_hash": lock_hash,
                 "packages_hash": packages_hash,
+                "history": history,
+                "built_by": "heavy-modal-build",
                 "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "created_epoch": time.time(),
                 "build_seconds": round(time.monotonic() - t_start, 1),
             }
         )
@@ -182,7 +191,7 @@ def main() -> None:
     p.add_argument("--env", default=ENV_NAME, help="Modal environment name (default: dev-overflow)")
     p.add_argument("--app", default=APP_NAME, help="Modal app name (default: sideshift-dev-overflow)")
     p.add_argument("--profile", default=PROFILE, help="Modal profile name (default: sideshift)")
-    p.add_argument("--depth", type=int, default=50, help="Git clone depth for merge-base support (default: 50)")
+    p.add_argument("--depth", type=int, default=0, help="Git clone depth; 0 (default) clones main's full history")
     args = p.parse_args()
 
     if args.use_existing:
