@@ -88,6 +88,67 @@ print("OK")
   }
 });
 
+test('build_delta_tar packs a large delta and fails closed on an oversized tracked file', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-delta-'));
+  const gitRepo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(gitRepo, 'many'), { recursive: true });
+  const g = (...args) => spawnSync('git', ['-C', gitRepo, ...args], { encoding: 'utf8' });
+  g('init', '-b', 'main');
+  g('config', 'user.email', 'test@sideshift.app');
+  g('config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(gitRepo, 'big.bin'), 'small\n');
+  g('add', '-A');
+  g('commit', '-m', 'base');
+  const baseSha = g('rev-parse', 'HEAD').stdout.trim();
+  // A branch behind main differs from the snapshot in thousands of files: well over the old 1500 cap.
+  for (let i = 0; i < 3000; i++) fs.writeFileSync(path.join(gitRepo, 'many', `f${i}.ts`), `export const v = ${i};\n`);
+  g('add', '-A');
+  g('commit', '-m', 'many files');
+
+  const pyScript = `
+import importlib.util, io, os, tarfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("hmr", ${JSON.stringify(path.join(here, 'heavy-modal-run.py'))})
+hmr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hmr)
+root = Path(${JSON.stringify(gitRepo)})
+
+tar_bytes, packed, deleted, ia, idel, digest = hmr.build_delta_tar(root, ${JSON.stringify(baseSha)}, None)
+assert len(packed) == 3000, len(packed)
+with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tf:
+    names = tf.getnames()
+    assert len(names) == 3000, len(names)
+    assert tf.extractfile("many/f2999.ts").read() == b"export const v = 2999;\\n"
+
+hmr.MAX_FILE_BYTES = 1024
+(root / "untracked.bin").write_bytes(b"x" * 4096)
+_, packed, *_ = hmr.build_delta_tar(root, ${JSON.stringify(baseSha)}, None)
+assert "untracked.bin" not in packed and len(packed) == 3000, len(packed)
+
+(root / "big.bin").write_bytes(b"x" * 4096)
+try:
+    hmr.build_delta_tar(root, ${JSON.stringify(baseSha)}, None)
+    raise SystemExit("expected oversized tracked file to fail closed")
+except RuntimeError as e:
+    assert "delta too large" in str(e) and "big.bin" in str(e), e
+
+hmr.MAX_DELTA_FILES = 100
+try:
+    hmr.build_delta_tar(root, ${JSON.stringify(baseSha)}, None)
+    raise SystemExit("expected file cap to refuse")
+except RuntimeError as e:
+    assert "delta too large" in str(e), e
+print("OK")
+`;
+  try {
+    const r = spawnSync('python3', ['-c', pyScript], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(r.stdout.trim(), 'OK');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test(
   'heavy-remote routes to Modal, rewrites paths, uploads inputs, and copies outputs back',
   { skip: !fs.existsSync(path.join(repo, '.git')) && 'no monorepo checkout' },

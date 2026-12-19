@@ -48,8 +48,11 @@ BASE_DIR = Path(
 STATE_PATH = Path(os.environ.get("HEAVY_MODAL_STATE", str(BASE_DIR / "state.json")))
 LOCKS_DIR = BASE_DIR / "locks"
 MAX_FILE_BYTES = 25 * 1024 * 1024
-MAX_DELTA_FILES = int(os.environ.get("MODAL_MAX_DELTA_FILES", "1500"))
-MAX_DELTA_BYTES = int(os.environ.get("MODAL_MAX_DELTA_BYTES", str(50 * 1024 * 1024)))
+# A branch cut from an older main differs from the snapshot in every file main changed since:
+# a few days behind is ~5k files / ~80 MB raw, weeks behind ~26k files / ~180 MB raw (46 MB gzipped).
+# Sandbox writes have no size limit, so these caps only stop pathological worktrees.
+MAX_DELTA_FILES = int(os.environ.get("MODAL_MAX_DELTA_FILES", "60000"))
+MAX_DELTA_BYTES = int(os.environ.get("MODAL_MAX_DELTA_BYTES", str(768 * 1024 * 1024)))
 DEFAULT_POOL_SIZE = int(os.environ.get("MODAL_WARM_POOL_SIZE", "8"))
 DEFAULT_IDLE_TIMEOUT = int(os.environ.get("MODAL_IDLE_TIMEOUT", "300"))
 DEFAULT_MAX_CPU = float(os.environ.get("MODAL_MAX_CPU", "32.0"))
@@ -264,8 +267,9 @@ def build_delta_tar(
 
     if len(changed) + len(deleted) > MAX_DELTA_FILES:
         raise RuntimeError(
-            f"delta too large for Modal snapshot ({len(changed) + len(deleted)} files > {MAX_DELTA_FILES}); refresh snapshot or use Nebius"
+            f"delta too large for Modal snapshot ({len(changed) + len(deleted)} files > {MAX_DELTA_FILES})"
         )
+    tracked = base_tracked | local_tracked
 
     buf = io.BytesIO()
     packed_paths: list[str] = []
@@ -287,6 +291,11 @@ def build_delta_tar(
             except OSError:
                 continue
             if st.st_size > MAX_FILE_BYTES:
+                # Skipping a tracked file would leave the snapshot's stale copy in place.
+                if rel in tracked:
+                    raise RuntimeError(
+                        f"delta too large for Modal snapshot ({rel} is {st.st_size // (1024 * 1024)} MB > {MAX_FILE_BYTES // (1024 * 1024)} MB)"
+                    )
                 continue
             data = full.read_bytes()
             total_raw += len(data)
