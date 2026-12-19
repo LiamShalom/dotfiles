@@ -25,6 +25,15 @@ if [ -n "$transcript" ] && [ -f "$transcript" ]; then
   fi
 fi
 
-cat <<'JSON'
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Do not publish a claude.ai Artifact for a page the operator looks at or approves. Write it as a local .html file and open it in Session Board's pane: `node ~/session-board/scripts/board-browser.mjs <file.html> \"<what to look at>\"` (in the Claude desktop app: SendUserFile). Publish an Artifact only when the operator's latest message asks for one, a link to share, or a page for someone else."}}
+# Where the operator looks depends on the host: a T3 Code chat has its own panels, and
+# open-to-pane.sh refuses board-browser there.
+if [ -n "${T3CODE_THREAD_ID:-}" ]; then
+  show="Write it as a local .html file and show it with T3's own tools (mcp__t3-code__*, load them with ToolSearch if deferred): html_render with the page (check it with html_preview first), or preview_open with the URL of a page a server serves"
+elif [ "${CLAUDE_CODE_ENTRYPOINT:-}" = "claude-desktop" ]; then
+  show="Write it as a local .html file and show it with SendUserFile (display \\\"render\\\")"
+else
+  show="Write it as a local .html file and open it in Session Board's pane: \`node ~/session-board/scripts/board-browser.mjs <file.html> \\\"<what to look at>\\\"\`"
+fi
+cat <<JSON
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Do not publish a claude.ai Artifact for a page the operator looks at or approves. $show. Publish an Artifact only when the operator's latest message asks for one, a link to share, or a page for someone else."}}
 JSON

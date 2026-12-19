@@ -24,4 +24,15 @@ check allow ""        "write it up so I can share it with the team"
 # Non-publish actions always pass.
 check allow "read"    "open the ss"
 check allow "list"    "open the ss"
+# The deny names the pane of the host the session runs in (T3 Code refuses board-browser).
+where() { # expected-substring env...
+  local want=$1; shift
+  jq -nc '{type:"user",origin:{kind:"human"},message:{role:"user",content:"open the ss"}}' > "$tmp/w.jsonl"
+  out=$(jq -nc --arg t "$tmp/w.jsonl" '{tool_name:"Artifact",transcript_path:$t,tool_input:{}}' \
+    | env -u T3CODE_THREAD_ID -u CLAUDE_CODE_ENTRYPOINT "$@" bash "$hook" | jq -r .hookSpecificOutput.permissionDecisionReason)
+  if printf '%s' "$out" | grep -qF "$want"; then echo "ok   names $want"; else echo "FAIL want $want in: $out"; fail=1; fi
+}
+where "html_render"    T3CODE_THREAD_ID=mcp:test CLAUDE_CODE_ENTRYPOINT=t3-code
+where "SendUserFile"   CLAUDE_CODE_ENTRYPOINT=claude-desktop
+where "board-browser"  CLAUDE_CODE_ENTRYPOINT=cli
 exit $fail
