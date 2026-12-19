@@ -1,17 +1,18 @@
 // node --test ~/dotfiles/gemini/gemini.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, chmodSync, mkdirSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { splitRules, partitionClaudeRules, agyTools } from './sync.mjs';
+import { spawnSync } from 'node:child_process';
+import { splitRules, partitionClaudeRules, agyTools, syncT3Profiles } from './sync.mjs';
 import { checkReturnSummary, checkSummaryFormat, RETURN_SUMMARY_TAG } from './return-summary-check.mjs';
 
 // The adapter reads CLAUDE_HOOKS_DIR at import, so point it at stand-in hooks first.
 const hooks = mkdtempSync(join(tmpdir(), 'agy-hooks-'));
 process.env.CLAUDE_HOOKS_DIR = hooks;
 const hook = (name, script) => { writeFileSync(join(hooks, name), script); chmodSync(join(hooks, name), 0o755); };
-const { handle, claudeTool, agyToClaudeTranscript, adaptAskCheckForAgy } = await import('./claude-hook.mjs');
+const { handle, claudeTool, agyToClaudeTranscript, adaptAskCheckForAgy, isT3Session } = await import('./claude-hook.mjs');
 
 test('splitRules keeps every byte under the cap and loses nothing', () => {
   const text = ['# Top', ...Array.from({ length: 30 }, (_, i) => `## Section ${i}\n${'word '.repeat(300)}`)].join('\n');
@@ -361,4 +362,79 @@ test('stop: adapts ask-check.sh single-line echo and enforces return-summary-che
   ];
   writeFileSync(path, goodTranscript.map((l) => JSON.stringify(l)).join('\n'));
   assert.deepEqual(handle('stop', { conversationId: 'c2', transcriptPath: path, fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }), {});
+});
+
+test('syncT3Profiles links claude-harness into every T3 Antigravity profile idempotently', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-t3-'));
+  const pluginDir = join(dir, '.gemini', 'config', 'plugins', 'claude-harness');
+  mkdirSync(pluginDir, { recursive: true });
+  const profileA = join(dir, '.t3', 'userdata', 'providers', 'antigravity', 'aaaa1111');
+  const profileB = join(dir, '.t3', 'userdata', 'providers', 'antigravity', 'bbbb2222');
+  mkdirSync(join(profileA, 'config'), { recursive: true });
+  mkdirSync(join(profileB, 'config'), { recursive: true });
+
+  const log1 = [];
+  const linked = syncT3Profiles({ home: dir, out: pluginDir, t3Home: join(dir, '.t3'), dryRun: false, log: log1 });
+  assert.equal(linked.length, 2);
+  assert.equal(log1.length, 2);
+  assert.equal(readlinkSync(join(profileA, 'config', 'plugins', 'claude-harness')), pluginDir);
+  assert.equal(readlinkSync(join(profileB, 'config', 'plugins', 'claude-harness')), pluginDir);
+
+  const log2 = [];
+  syncT3Profiles({ home: dir, out: pluginDir, t3Home: join(dir, '.t3'), dryRun: false, log: log2 });
+  assert.deepEqual(log2, []);
+});
+
+test('isT3Session detects T3CODE_THREAD_ID and T3 Antigravity GEMINI_HOME', () => {
+  assert.equal(isT3Session({}), false);
+  assert.equal(isT3Session({ GEMINI_HOME: '/Users/x/.gemini' }), false);
+  assert.equal(isT3Session({ T3CODE_THREAD_ID: 'mcp:1234' }), true);
+  assert.equal(isT3Session({ GEMINI_HOME: '/Users/x/.t3/userdata/providers/antigravity/abc123' }), true);
+});
+
+test('open-to-pane gives Antigravity t3-code MCP instructions inside T3 Code', () => {
+  const openToPane = new URL('../claude/hooks/open-to-pane.mjs', import.meta.url).pathname;
+  const payload = JSON.stringify({ tool_input: { command: 'node ~/session-board/scripts/board-browser.mjs https://example.com "check"' } });
+  const agyRes = spawnSync(process.execPath, [openToPane], {
+    input: payload, encoding: 'utf8',
+    env: { ...process.env, T3CODE_THREAD_ID: 'mcp:test', AGY_HOOK: '1' },
+  });
+  const agyOut = JSON.parse(agyRes.stdout);
+  assert.equal(agyOut.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(agyOut.hookSpecificOutput.permissionDecisionReason, /call_mcp_tool/);
+  assert.match(agyOut.hookSpecificOutput.permissionDecisionReason, /tool_call/);
+  assert.doesNotMatch(agyOut.hookSpecificOutput.permissionDecisionReason, /ToolSearch/);
+
+  const claudeRes = spawnSync(process.execPath, [openToPane], {
+    input: payload, encoding: 'utf8',
+    env: { ...process.env, T3CODE_THREAD_ID: 'mcp:test', AGY_HOOK: '' },
+  });
+  const claudeOut = JSON.parse(claudeRes.stdout);
+  assert.equal(claudeOut.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(claudeOut.hookSpecificOutput.permissionDecisionReason, /ToolSearch/);
+});
+
+test('push-preview-reminder points T3 Code chats at T3 preview instead of board-browser', () => {
+  const script = new URL('../claude/hooks/push-preview-reminder.sh', import.meta.url).pathname;
+  const payload = JSON.stringify({
+    cwd: '/Users/liamshalom/sideshift-monorepo',
+    tool_input: { command: 'git push origin feat/ui' },
+    tool_response: { stdout: '', stderr: '' },
+  });
+  const agyRes = spawnSync('bash', [script], {
+    input: payload, encoding: 'utf8',
+    env: { ...process.env, T3CODE_THREAD_ID: 'mcp:test', AGY_HOOK: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' },
+  });
+  const agyMsg = JSON.parse(agyRes.stdout).hookSpecificOutput.additionalContext;
+  assert.match(agyMsg, /T3 Code's preview/);
+  assert.match(agyMsg, /tool_call preview_open/);
+  assert.doesNotMatch(agyMsg, /board-browser/);
+
+  const claudeRes = spawnSync('bash', [script], {
+    input: payload, encoding: 'utf8',
+    env: { ...process.env, T3CODE_THREAD_ID: 'mcp:test', AGY_HOOK: '', CLAUDE_CODE_ENTRYPOINT: 'cli' },
+  });
+  const claudeMsg = JSON.parse(claudeRes.stdout).hookSpecificOutput.additionalContext;
+  assert.match(claudeMsg, /mcp__t3-code__preview_open/);
+  assert.doesNotMatch(claudeMsg, /board-browser/);
 });

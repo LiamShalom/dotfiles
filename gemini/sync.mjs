@@ -6,7 +6,7 @@
 // hook also runs it, so the next agy chat picks changes up. Writes only files whose content changed.
 //
 // Usage: node ~/dotfiles/gemini/sync.mjs [--check]   (--check: print what would change, write nothing)
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, readlinkSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, statSync, readlinkSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -29,14 +29,36 @@ function put(rel, content, mode = 0o644) {
   rmSync(file, { force: true });
   writeFileSync(file, content, { mode });
 }
-function link(rel, target) {
-  const file = join(OUT, rel);
-  try { if (lstatSync(file).isSymbolicLink() && readlinkSync(file) === target) return; } catch {}
-  changes.push(`link ${rel} -> ${target}`);
-  if (check) return;
+function linkAt(file, target, label = file, dryRun = check, log = changes) {
+  try { if (lstatSync(file).isSymbolicLink() && readlinkSync(file) === target) return false; } catch {}
+  log.push(`link ${label} -> ${target}`);
+  if (dryRun) return true;
   mkdirSync(dirname(file), { recursive: true });
   rmSync(file, { recursive: true, force: true });
   symlinkSync(target, file);
+  return true;
+}
+function link(rel, target) {
+  linkAt(join(OUT, rel), target, rel);
+}
+
+// T3 Code runs Antigravity with GEMINI_HOME set to ~/.t3/userdata/providers/antigravity/<hash> and
+// symlinks skills/AGENTS.md/mcp_config.json from ~/.gemini, but not config/plugins. Link the
+// generated claude-harness plugin into every T3 Antigravity profile so T3 chats get the same
+// rules, skills, subagents, MCP servers, and hooks (and T3's UI discovers its skills).
+export function syncT3Profiles({ home = HOME, out = OUT, t3Home = process.env.T3CODE_HOME ?? join(home, '.t3'), dryRun = check, log = changes } = {}) {
+  const root = join(t3Home, 'userdata', 'providers', 'antigravity');
+  if (!existsSync(root)) return [];
+  const linked = [];
+  for (const name of readdirSync(root).sort()) {
+    if (name.startsWith('.')) continue;
+    const profileDir = join(root, name);
+    try { if (!statSync(profileDir).isDirectory()) continue; } catch { continue; }
+    const dest = join(profileDir, 'config', 'plugins', 'claude-harness');
+    linkAt(dest, out, `t3/${name.slice(0, 12)}/config/plugins/claude-harness`, dryRun, log);
+    linked.push(dest);
+  }
+  return linked;
 }
 function prune(relDir, keep) {
   const dir = join(OUT, relDir);
@@ -106,6 +128,26 @@ const ON_DEMAND_H2 = [
     match: /^## SideShift test credentials\b/,
     file: '30-test-credentials.md',
     description: 'Rules for SideShift test credentials via .codex/with-test-secrets, 1Password Agent-Test vault, and Keychain.',
+  },
+  {
+    match: /^## Testing: no permission needed\b/,
+    file: '30-testing.md',
+    description: 'Rules for testing, creating/changing test data in production, spending up to $10, prod-pg-write, and never using personal accounts.',
+  },
+  {
+    match: /^## Materials I give you: full autonomy\b/,
+    file: '30-materials.md',
+    description: 'Standing permission to open links, files, artifacts or docs the operator shares without asking.',
+  },
+  {
+    match: /^## Managing your own context\b/,
+    file: '30-context.md',
+    description: 'Rules for managing context across compaction and multi-step work.',
+  },
+  {
+    match: /^## Learning from my corrections\b/,
+    file: '30-corrections.md',
+    description: 'Rules for learning from operator corrections with the correct skill and logging to learning/ledger.md.',
   },
 ];
 
@@ -223,6 +265,8 @@ function main() {
       Stop: adapter('stop', 200),
     },
   }, null, 2) + '\n');
+
+  syncT3Profiles();
 
   if (check) console.log(changes.length ? changes.join('\n') : 'up to date');
   else if (process.stdout.isTTY) console.log(changes.length ? changes.join('\n') : 'up to date');

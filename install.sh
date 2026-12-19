@@ -181,6 +181,13 @@ if [ -d "$HOME/sideshift-monorepo/.claude/skills/pr-approve" ]; then
 	echo "linked   ~/.codex/skills/pr-approve -> monorepo pr-approve skill"
 fi
 
+# --- Antigravity (agy) + T3 Code plugin sync ---------------------------------
+if command -v node >/dev/null 2>&1 && [ -f "$DOTFILES_DIR/gemini/sync.mjs" ]; then
+	node "$DOTFILES_DIR/gemini/sync.mjs" >/dev/null &&
+		echo "ok       ~/.gemini/config/plugins/claude-harness (+ T3 profiles)" ||
+		echo "FAILED   gemini/sync.mjs"
+fi
+
 # --- Lock-free process list --------------------------------------------------
 # perf-guard and agent-reaper read processes through Session Board's procs helper (ps hangs under
 # load). Build a copy from the board's source for when the installed board is older than --long.

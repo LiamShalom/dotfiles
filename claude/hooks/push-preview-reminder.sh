@@ -22,6 +22,12 @@ IFS=$'\t' read -r dir cmd out <<< "$parsed"
 
 if [ "${CLAUDE_CODE_ENTRYPOINT:-}" = "claude-desktop" ]; then
   how="in the desktop app's browser pane (mcp__Claude_Browser__preview_start; a simulator: mcp__Claude_Code_iOS_Simulator__control attach)"
+elif [ -n "${T3CODE_THREAD_ID:-}" ]; then
+  if [ "${AGY_HOOK:-}" = "1" ]; then
+    how="in T3 Code's preview (call_mcp_tool on server t3-code -> tool_call preview_open; a simulator: device_list then device_open)"
+  else
+    how="in T3 Code's preview (mcp__t3-code__preview_open; a simulator: mcp__t3-code__device_list then mcp__t3-code__device_open)"
+  fi
 else
   how="with board-browser.mjs"
 fi

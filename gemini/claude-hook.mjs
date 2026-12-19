@@ -45,10 +45,17 @@ export function claudeTool(call) {
   }
 }
 
+export function isT3Session(env = process.env) {
+  if (env.T3CODE_THREAD_ID) return true;
+  const geminiHome = env.GEMINI_HOME ?? '';
+  return /(?:^|[\\/])\.t3[\\/]userdata[\\/]providers[\\/]antigravity(?:[\\/]|$)/.test(geminiHome);
+}
+
 function run([bin, file], input) {
+  const t3Env = isT3Session() ? { T3CODE_THREAD_ID: process.env.T3CODE_THREAD_ID || 't3-antigravity' } : {};
   const res = spawnSync(bin, [join(HOOKS, file)], {
     input: JSON.stringify(input), encoding: 'utf8', timeout: 170_000, maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'cli', AGY_HOOK: '1' },
+    env: { ...process.env, ...t3Env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'cli', AGY_HOOK: '1' },
   });
   let json = null;
   try { json = res.stdout?.trim() ? JSON.parse(res.stdout) : null; } catch {}

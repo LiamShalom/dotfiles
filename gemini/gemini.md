@@ -17,7 +17,8 @@ to real people, large UI approval, large feature PR merges, or a credential/sign
 | Agent tool, `skeptical-verifier`, "spawn a subagent" | `invoke_subagent`; `skeptical-verifier` is installed (always pass `Model: "pro"`, never `inherit`) |
 | Skill tool, `/<skill-name>` | Activate the skill; skills from `~/.claude/skills` are installed |
 | EnterWorktree | `git worktree add .claude/worktrees/<name> -b <type/short-description> origin/main`, then work there |
-| Artifact tool, ReportFindings, Workflow, ScheduleWakeup | Unavailable; write a local file and open it with `board-browser.mjs` |
+| Artifact tool, ReportFindings, Workflow, ScheduleWakeup | Unavailable; in T3 Code use `t3-code` MCP (`html_render` / `send_to_user`), else open a local file with `board-browser.mjs` |
+| `mcp__t3-code__*` (in T3 Code) | `call_mcp_tool` on server `t3-code`: `tool_search` to inspect schemas, `tool_call` with `{ name, arguments }` to run (`preview_open`, `html_render`, `html_preview`, `send_to_user`, `device_list`, `device_open`) |
 | `/code-review` before a monorepo merge | `node ~/dotfiles/gemini/agy-code-review.mjs <pr>` (headless Claude `/code-review high`, `--fix` on branch) |
 | `/pr-approve` and other Claude slash commands | Run the script or repo runbook (`.claude/commands/*.md`, `.claude/skills/*/SKILL.md`) |
 | Slack MCP read tools (`slack_read_thread`, `slack_read_channel`) | `~/.claude/bin/slack-as-liam conversations.replies channel=<id> ts=<ts>` or `conversations.history channel=<id> limit=20` |
@@ -27,13 +28,18 @@ to real people, large UI approval, large feature PR merges, or a credential/sign
 reminders, Stop checks, `finish-judge`, return-summary check). Do not assume Claude-only hooks or
 connector creds exist here, and do not mint Firebase sessions (the runtime guard is not loaded).
 
-## Session Board & merging
+## T3 Code, Session Board & merging
 
 For anything visual or reviewable (Vercel preview, local HTML review/approval page, `board-canvas.mjs`
-round, screenshot/PDF/Markdown report, iOS sim/Android emu, sign-in/2FA handoff), **open it in
-Session Board's pane** (`node ~/session-board/scripts/board-browser.mjs <url | file> "<what to look at>"`
-or `--simulator <device>`) in the same turn, screenshot the tab via `chrome-devtools` or CDP to
-confirm rendering, and report only what `board-browser.mjs` printed.
+round, screenshot/PDF/Markdown report, iOS sim/Android emu, sign-in/2FA handoff):
+
+- **In T3 Code** (`t3-code` MCP server present / `T3CODE_THREAD_ID` set): use `t3-code` MCP tools
+  (`preview_open`, `html_render` after `html_preview`, `send_to_user`, `device_list` + `device_open`)
+  via `call_mcp_tool` (`tool_search` / `tool_call`). Never call `board-browser.mjs` or `open` there.
+- **On Session Board** (outside T3 Code): open it in Session Board's pane
+  (`node ~/session-board/scripts/board-browser.mjs <url | file> "<what to look at>"` or
+  `--simulator <device>`) in the same turn, screenshot the tab via `chrome-devtools` or CDP to
+  confirm rendering, and report only what `board-browser.mjs` printed.
 
 To merge a monorepo PR under the merge rules: run `node ~/dotfiles/gemini/agy-code-review.mjs <pr>`,
 fix real bugs, check the diff against the ask, push, let CI pass, then run

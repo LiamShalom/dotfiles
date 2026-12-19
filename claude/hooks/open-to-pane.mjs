@@ -50,13 +50,17 @@ function desktopDeny() {
 }
 
 function t3Deny() {
+  const isAgy = process.env.AGY_HOOK === '1'
+  const toolHint = isAgy
+    ? 'Use T3\'s `t3-code` MCP server (`call_mcp_tool` with `ServerName: "t3-code"`, `ToolName: "tool_search"` to inspect schemas and `ToolName: "tool_call"` with `{ name, arguments }` to run them).'
+    : 'Use T3\'s own tools (mcp__t3-code__*, load them with ToolSearch if deferred).'
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
         permissionDecisionReason:
-          'This session is a T3 Code chat: the operator looks at T3 Code, not Session Board, so board-browser.mjs and `open` do not reach them. Use T3\'s own tools (mcp__t3-code__*, load them with ToolSearch if deferred). A web page (preview, sign-in, consent, a local server, a canvas URL that board-canvas.mjs printed) -> preview_open with the url; for a sign-in or code the operator must type, say in chat what to do in that preview tab and wait. A file: an HTML page, screenshot or image -> html_render with the page, or an <img> of the image by its absolute path (check it with html_preview first); any other file or text the operator must read -> send_to_user with its content. An iOS simulator or Android emulator -> device_list, then device_open. A design round -> board-canvas.mjs as usual, then preview_open with the url it prints.',
+          `This session is a T3 Code chat: the operator looks at T3 Code, not Session Board, so board-browser.mjs and \`open\` do not reach them. ${toolHint} A web page (preview, sign-in, consent, a local server, a canvas URL that board-canvas.mjs printed) -> preview_open with the url; for a sign-in or code the operator must type, say in chat what to do in that preview tab and wait. A file: an HTML page, screenshot or image -> html_render with the page, or an <img> of the image by its absolute path (check it with html_preview first); any other file or text the operator must read -> send_to_user with its content. An iOS simulator or Android emulator -> device_list, then device_open. A design round -> board-canvas.mjs as usual, then preview_open with the url it prints.`,
       },
     }),
   )
