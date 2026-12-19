@@ -109,6 +109,40 @@ def snapshot_has_commit(root: Path, state: dict, sha: str) -> bool:
     ).returncode == 0
 
 
+def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bundle_refs: list[tuple[str, str]]) -> None:
+    """The bundle carries only commits the snapshot lacks: each of its prerequisites, and each ref
+    it does not carry, must already be in the snapshot. Raise before a VM boots, so heavy-remote
+    falls back at once instead of failing inside it."""
+    base_sha = state.get("base_sha", "")
+    header = bundle_bytes.split(b"\n\n", 1)[0].decode("utf-8", "replace").splitlines()
+    missing = [ln[1:41] for ln in header if ln.startswith("-") and not snapshot_has_commit(root, state, ln[1:41])]
+    if missing:
+        raise RuntimeError(
+            f"git history bundle needs {len(missing)} commit(s) the snapshot lacks "
+            f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
+        )
+    carried = {ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)}
+
+    def in_pack(commit_sha: str) -> bool:
+        # A --base given as a raw sha or HEAD~N is not listed as a bundle ref, and the VM's fetch keeps
+        # only what the listed refs reach: it arrives only as an ancestor of a listed ref.
+        return any(
+            subprocess.run(
+                ["git", "-C", str(root), "merge-base", "--is-ancestor", commit_sha, tip],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode == 0
+            for tip in carried
+        )
+
+    for ref_name, commit_sha in bundle_refs:
+        if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha) and not in_pack(commit_sha):
+            raise RuntimeError(
+                f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is neither in the bundle nor in the "
+                f"snapshot (base {base_sha[:10]}); run this history job on the Studio or locally"
+            )
+
+
 def needs_git_history(script: str, extra_refs: list[str]) -> bool:
     """True when the command needs real git commits/refs (e.g. agent-preflight)."""
     if extra_refs:
@@ -537,23 +571,7 @@ def run_job(args: argparse.Namespace) -> int:
     bundle_refs: list[tuple[str, str]] = []
     if git_hist:
         bundle_bytes, head_sha, bundle_refs = build_git_bundle(root, base_sha, extra_refs)
-        # The bundle carries only commits the snapshot lacks: each of its prerequisites, and each
-        # ref it does not carry, must already be in the snapshot. Refuse before booting a VM, so
-        # heavy-remote falls back at once instead of failing inside it.
-        header = bundle_bytes.split(b"\n\n", 1)[0].decode("utf-8", "replace").splitlines()
-        missing = [ln[1:41] for ln in header if ln.startswith("-") and not snapshot_has_commit(root, state, ln[1:41])]
-        if missing:
-            raise RuntimeError(
-                f"git history bundle needs {len(missing)} commit(s) the snapshot lacks "
-                f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
-            )
-        carried = {ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)}
-        for ref_name, commit_sha in bundle_refs:
-            if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha):
-                raise RuntimeError(
-                    f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is neither in the bundle nor in the "
-                    f"snapshot (base {base_sha[:10]}); run this history job on the Studio or locally"
-                )
+        check_bundle_fits_snapshot(root, state, bundle_bytes, bundle_refs)
         # When git history is synced to HEAD, delta is uncommitted files relative to HEAD.
         # Keep .env.local out of the code delta so warm slots can reuse last_digest after scrubbing it.
         delta = build_delta_tar(root, "", None)

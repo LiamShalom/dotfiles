@@ -4,7 +4,7 @@
 // Commands:
 //   heavy-modal auth                            authenticate the sideshift Modal profile
 //   heavy-modal use-snapshot <im-...> [sha]     adopt an existing snapshot in dev-overflow
-//   heavy-modal build-snapshot [--depth 50]     build a fresh SideShift filesystem snapshot
+//   heavy-modal build-snapshot [--depth N]      build a fresh snapshot (full main history unless --depth)
 //   heavy-modal status                          show snapshot + warm pool state
 //   heavy-modal stop-pool                       terminate all warm microVMs now
 import { spawnSync } from 'node:child_process';

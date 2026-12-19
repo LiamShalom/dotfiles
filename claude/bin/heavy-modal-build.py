@@ -127,8 +127,8 @@ def build_snapshot(env_name: str, app_name: str, profile: str, depth: int) -> No
             cd /workspace
             git remote set-url origin "https://github.com/{REPO}.git"
             git update-ref refs/remotes/origin/main HEAD
-            git rev-parse HEAD > /workspace/.modal-base-sha
-            echo "Cloned SHA: $(cat /workspace/.modal-base-sha)"
+            git rev-parse HEAD > /workspace/.git/modal-base-sha
+            echo "Cloned SHA: $(cat /workspace/.git/modal-base-sha)"
             """,
             f"Clone sideshift-monorepo (main, {history} history)",
             env={"GH_BUILD_TOKEN": gh_token},
@@ -142,17 +142,17 @@ def build_snapshot(env_name: str, app_name: str, profile: str, depth: int) -> No
             npm run build:packages
             npx tsc --noEmit -p tsconfig.json || true
             ls -lh .next/cache/tsconfig.tsbuildinfo || true
-            sha256sum package-lock.json .npmrc 2>/dev/null | sha256sum | cut -c1-20 > /workspace/.modal-lock-hash
-            git ls-files -s packages | sha256sum | cut -c1-20 > /workspace/.modal-packages-hash
+            sha256sum package-lock.json .npmrc 2>/dev/null | sha256sum | cut -c1-20 > /workspace/.git/modal-lock-hash
+            git ls-files -s packages | sha256sum | cut -c1-20 > /workspace/.git/modal-packages-hash
             rm -rf /root/.npm /tmp/*
             """,
             "npm ci + build:packages + pre-bake TS7 cache",
             env={"NODE_OPTIONS": "--max-old-space-size=12288", "CI": "true"},
         )
 
-        base_sha = sb.exec("cat", "/workspace/.modal-base-sha").stdout.read().strip()
-        lock_hash = sb.exec("cat", "/workspace/.modal-lock-hash").stdout.read().strip()
-        packages_hash = sb.exec("cat", "/workspace/.modal-packages-hash").stdout.read().strip()
+        base_sha = sb.exec("cat", "/workspace/.git/modal-base-sha").stdout.read().strip()
+        lock_hash = sb.exec("cat", "/workspace/.git/modal-lock-hash").stdout.read().strip()
+        packages_hash = sb.exec("cat", "/workspace/.git/modal-packages-hash").stdout.read().strip()
 
         t_snap = time.monotonic()
         print("[snapshot] Taking Modal Filesystem Snapshot...", flush=True)

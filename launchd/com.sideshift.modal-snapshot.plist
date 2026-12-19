@@ -3,22 +3,22 @@
 <!-- Rebuilds heavy's own Modal snapshot (main, full git history, deps installed) every hour, so
      Modal jobs start close to main. See claude/bin/heavy-modal-build.py. A failed build leaves the
      previous snapshot in use (state.json is replaced only on success; snapshots expire after 7 days).
-     Install: cp to ~/Library/LaunchAgents/ and `launchctl bootstrap gui/$(id -u) <plist>`. -->
+     install.sh renders __HOME__ and loads it. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>com.sideshift.modal-snapshot</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/liamshalom/.config/sideshift/modal-overflow/.venv/bin/python</string>
-		<string>/Users/liamshalom/dotfiles/claude/bin/heavy-modal-build.py</string>
+		<string>__HOME__/.config/sideshift/modal-overflow/.venv/bin/python</string>
+		<string>__HOME__/dotfiles/claude/bin/heavy-modal-build.py</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 		<key>HOME</key>
-		<string>/Users/liamshalom</string>
+		<string>__HOME__</string>
 		<key>PYTHONUNBUFFERED</key>
 		<string>1</string>
 	</dict>
@@ -29,8 +29,8 @@
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardOutPath</key>
-	<string>/Users/liamshalom/.claude/logs/modal-snapshot.log</string>
+	<string>__HOME__/.claude/logs/modal-snapshot.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/liamshalom/.claude/logs/modal-snapshot.log</string>
+	<string>__HOME__/.claude/logs/modal-snapshot.log</string>
 </dict>
 </plist>

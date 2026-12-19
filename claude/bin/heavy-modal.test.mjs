@@ -99,6 +99,101 @@ print("OK")
   }
 });
 
+test('history gate: a branch behind base runs on a full-history snapshot, and its bundle checks out there', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-gate-'));
+  const gitRepo = path.join(tmp, 'repo');
+  fs.mkdirSync(gitRepo, { recursive: true });
+  const g = (...args) => {
+    const r = spawnSync('git', ['-C', gitRepo, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  g('init', '-b', 'main');
+  g('config', 'user.email', 'test@sideshift.app');
+  g('config', 'user.name', 'Test');
+  const commit = (file, msg) => {
+    fs.writeFileSync(path.join(gitRepo, file), `${msg}\n`);
+    g('add', file);
+    g('commit', '-m', msg);
+    return g('rev-parse', 'HEAD');
+  };
+  commit('a.txt', 'm1');
+  const m2 = commit('a.txt', 'm2');
+  commit('a.txt', 'm3');
+  const base = commit('b.txt', 'm4 snapshot base');
+  g('update-ref', 'refs/remotes/origin/main', base);
+  // A branch cut from m2, two commits of its own, then main merged in at m3: far behind base.
+  g('checkout', '-q', '-b', 'feat', m2);
+  commit('c.txt', 'b1');
+  g('merge', '-q', '--no-edit', `${base}~1`);
+  const head = commit('c.txt', 'b2');
+  // A raw-sha --base that descends from base is packed but not listed as a ref.
+  g('checkout', '-q', '-b', 'ahead', base);
+  const ahead = commit('d.txt', 'a1');
+  g('checkout', '-q', 'feat');
+  // The VM: a full-history clone of main at base.
+  const vm = path.join(tmp, 'vm');
+  spawnSync('git', ['clone', '-q', '--no-local', '--single-branch', '--branch', 'main', gitRepo, vm]);
+  spawnSync('git', ['-C', vm, 'reset', '-q', '--hard', base]);
+
+  const pyScript = `
+import importlib.util, subprocess
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("hmr", ${JSON.stringify(path.join(here, 'heavy-modal-run.py'))})
+hmr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hmr)
+root = Path(${JSON.stringify(gitRepo)})
+full = {"base_sha": ${JSON.stringify(base)}, "history": "full"}
+shallow = {"base_sha": ${JSON.stringify(base)}}
+
+bundle, head_sha, refs = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [])
+assert head_sha == ${JSON.stringify(head)}
+hmr.check_bundle_fits_snapshot(root, full, bundle, refs)
+try:
+    hmr.check_bundle_fits_snapshot(root, shallow, bundle, refs)
+    raise SystemExit("a shallow snapshot must refuse a branch behind base")
+except RuntimeError as e:
+    assert "snapshot lacks" in str(e), e
+
+vm = ${JSON.stringify(vm)}
+Path(vm, "delta.bundle").write_bytes(bundle)
+# The runner's VM setup: both fetches, then the detached checkout.
+subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta.bundle", "refs/*:refs/heavy-fetch/*"], check=True)
+subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta.bundle", "HEAD:refs/heavy/head"], check=True)
+subprocess.run(["git", "-C", vm, "checkout", "-q", "-f", "--detach", head_sha], check=True)
+tree = lambda d, rev: subprocess.check_output(["git", "-C", str(d), "rev-parse", rev + "^{tree}"], text=True).strip()
+assert tree(vm, "HEAD") == tree(root, "HEAD"), "VM checked out a different tree"
+mb = lambda d: subprocess.check_output(["git", "-C", str(d), "merge-base", "HEAD", ${JSON.stringify(base)}], text=True).strip()
+assert mb(vm) == mb(root)
+
+# A raw-sha --base the listed refs reach (HEAD~1, the merge) arrives with HEAD: accepted.
+parent = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD~1"], text=True).strip()
+bundle2, _, refs2 = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [parent])
+assert any(sha == parent for _, sha in refs2)
+hmr.check_bundle_fits_snapshot(root, full, bundle2, refs2)
+# A raw-sha --base on another branch is packed but no listed ref reaches it, so the VM never keeps it: refused.
+bundle3, _, refs3 = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [${JSON.stringify(ahead)}])
+try:
+    hmr.check_bundle_fits_snapshot(root, full, bundle3, refs3)
+    raise SystemExit("an unreachable raw-sha ref must be refused")
+except RuntimeError as e:
+    assert "neither in the bundle nor in the snapshot" in str(e), e
+Path(vm, "delta3.bundle").write_bytes(bundle3)
+subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta3.bundle", "refs/*:refs/heavy-fetch3/*"], check=True)
+subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta3.bundle", "HEAD:refs/heavy/head3"], check=True)
+has = subprocess.run(["git", "-C", vm, "cat-file", "-e", ${JSON.stringify(ahead)} + "^{commit}"]).returncode == 0
+assert not has, "the refusal is needed: the VM does not keep an unlisted, unreachable commit"
+print("OK")
+`;
+  try {
+    const r = spawnSync('python3', ['-c', pyScript], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(r.stdout.trim(), 'OK');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('build_delta_tar packs a large delta and fails closed on an oversized tracked file', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-delta-'));
   const gitRepo = path.join(tmp, 'repo');
