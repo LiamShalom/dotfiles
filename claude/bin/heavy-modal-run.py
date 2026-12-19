@@ -109,7 +109,9 @@ def snapshot_has_commit(root: Path, state: dict, sha: str) -> bool:
     ).returncode == 0
 
 
-def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bundle_refs: list[tuple[str, str]]) -> None:
+def check_bundle_fits_snapshot(
+    root: Path, state: dict, bundle_bytes: bytes, bundle_refs: list[tuple[str, str]], cut: list[str] | None = None
+) -> None:
     """The bundle carries only commits the snapshot lacks: each of its prerequisites, and each ref
     it does not carry, must already be in the snapshot. Raise before a VM boots, so heavy-remote
     falls back at once instead of failing inside it."""
@@ -123,8 +125,11 @@ def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bun
         )
     listed = [ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)]
     prereqs = [ln[1:41] for ln in header if ln.startswith("-")]
-    # Commits the pack really holds: reachable from a listed ref, not from a prerequisite. A listed
-    # sha can be a tag object whose commit sits below the cut, so listing alone proves nothing.
+    if cut is None:
+        cut = bundle_cut(root, base_sha)
+    # Commits the pack really holds: exactly what git bundle create walked, the listed refs minus the
+    # cut. A bundle can have no prerequisite lines (only a tag object above the cut), so the header
+    # alone does not bound the walk; a listed sha can be a tag whose commit sits below the cut.
     carried: set[str] = set()
     peeled: list[str] = []
     if listed:
@@ -137,7 +142,7 @@ def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bun
         carried = set(
             subprocess.run(
                 ["git", "-C", str(root), "rev-list", "--stdin"],
-                input="\n".join([*listed, *[f"^{p}" for p in prereqs]]) + "\n",
+                input="\n".join([*listed, *[f"^{p}" for p in prereqs], *cut]) + "\n",
                 capture_output=True,
                 text=True,
                 check=True,
@@ -326,7 +331,28 @@ def _prune_dead_temp_refs(root: Path) -> None:
         subprocess.run(["git", "-C", str(root), "update-ref", "-d", ref], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[bytes, str, list[tuple[str, str]]]:
+def bundle_cut(root: Path, base_sha: str) -> list[str]:
+    """The negative revs the bundle is cut at: what it leaves out because the snapshot has it."""
+    if base_sha and subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{base_sha}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        return [f"^{base_sha}"]
+    # Snapshot is slightly ahead of local origin/main; keep a shallow window around origin/main.
+    chk = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "-q", "--verify", "refs/remotes/origin/main~20^{commit}"],
+        capture_output=True,
+        text=True,
+    )
+    if chk.returncode == 0 and chk.stdout.strip():
+        return [f"^{chk.stdout.strip()}"]
+    return []
+
+
+def build_git_bundle(
+    root: Path, base_sha: str, extra_refs: list[str], cut: list[str] | None = None
+) -> tuple[bytes, str, list[tuple[str, str]]]:
     """Create a small git bundle carrying HEAD, origin/main, and --base refs above base_sha.
 
     Returns (bundle_bytes, head_sha, [(ref_name, commit_sha), ...]).
@@ -388,25 +414,7 @@ def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[
                 add_ref(lead_full, lead_full, True)
             add_ref(ref, f"refs/heavy/base-{hashlib.sha256(ref.encode()).hexdigest()[:8]}", False)
 
-        # Exclude commits already in the snapshot so the bundle stays tiny (a few KB).
-        neg_args: list[str] = []
-        if base_sha:
-            chk = subprocess.run(
-                ["git", "-C", str(root), "cat-file", "-e", f"{base_sha}^{{commit}}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if chk.returncode == 0:
-                neg_args = [f"^{base_sha}"]
-        if not neg_args:
-            # Snapshot is slightly ahead of local origin/main; keep a shallow window around origin/main.
-            chk = subprocess.run(
-                ["git", "-C", str(root), "rev-parse", "-q", "--verify", "refs/remotes/origin/main~20^{commit}"],
-                capture_output=True,
-                text=True,
-            )
-            if chk.returncode == 0 and chk.stdout.strip():
-                neg_args = [f"^{chk.stdout.strip()}"]
+        neg_args = bundle_cut(root, base_sha) if cut is None else cut
 
         # Build explicit bundle refs so remote fetch can map them deterministically.
         cmd = ["git", "-C", str(root), "bundle", "create", str(bundle_path), *want_args, *neg_args]
@@ -647,8 +655,9 @@ def run_job(args: argparse.Namespace) -> int:
         except subprocess.TimeoutExpired:
             pass
     if git_hist:
-        bundle_bytes, head_sha, bundle_refs = build_git_bundle(root, base_sha, extra_refs)
-        check_bundle_fits_snapshot(root, state, bundle_bytes, bundle_refs)
+        cut = bundle_cut(root, base_sha)
+        bundle_bytes, head_sha, bundle_refs = build_git_bundle(root, base_sha, extra_refs, cut)
+        check_bundle_fits_snapshot(root, state, bundle_bytes, bundle_refs, cut)
         # When git history is synced to HEAD, delta is uncommitted files relative to HEAD.
         # Keep .env.local out of the code delta so warm slots can reuse last_digest after scrubbing it.
         delta = build_delta_tar(root, "", None)

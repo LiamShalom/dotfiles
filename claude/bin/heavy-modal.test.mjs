@@ -214,6 +214,12 @@ assert list(case("annotated tag", ["vann"]))[0] is True
 # part): the bundle holds the tag object but not its commit.
 git(root, "checkout", "-q", "ahead")
 assert list(case("annotated tag below base", ["vold"])) == [True, False]
+# HEAD below base, origin/main at base, tag below base: the bundle holds only the tag object and has
+# no prerequisite lines, so only the real cut says its commit is not carried.
+git(root, "checkout", "-q", "--detach", ${JSON.stringify(m2)})
+tag_only, _, _ = hmr.build_git_bundle(root, base, ["vold"])
+assert not [ln for ln in tag_only.split(b"\\n\\n", 1)[0].splitlines() if ln.startswith(b"-")], "expected no prerequisites"
+assert list(case("tag-only bundle, HEAD below base", ["vold"])) == [True, False]
 git(root, "checkout", "-q", "feat")
 # main~1 against a VM whose main is older: the bundle syncs main, so main~1 matches.
 assert list(case("main~1", ["main~1"]))[0] is True
