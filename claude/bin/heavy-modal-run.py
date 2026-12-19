@@ -121,7 +121,15 @@ def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bun
             f"git history bundle needs {len(missing)} commit(s) the snapshot lacks "
             f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
         )
-    carried = {ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)}
+    listed = [ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)]
+    carried: set[str] = set()
+    if listed:
+        peeled = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", *[f"{sha}^{{commit}}" for sha in listed]],
+            capture_output=True,
+            text=True,
+        )
+        carried = set(listed) | set(peeled.stdout.split())
     for ref_name, commit_sha in bundle_refs:
         if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha):
             raise RuntimeError(
@@ -281,6 +289,28 @@ def build_delta_tar(
     return tar_bytes, packed_paths, sorted(deleted), index_add, index_del, digest
 
 
+TEMP_REF_PREFIX = "refs/heavy-bundle/"
+
+
+def _prune_dead_temp_refs(root: Path) -> None:
+    """Delete temporary bundle refs left by a job that was killed mid-bundle (named <pid>-...)."""
+    out = subprocess.run(
+        ["git", "-C", str(root), "for-each-ref", "--format=%(refname)", TEMP_REF_PREFIX],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    for ref in out:
+        try:
+            pid = int(ref[len(TEMP_REF_PREFIX):].split("-", 1)[0])
+            os.kill(pid, 0)
+            continue
+        except ProcessLookupError:
+            pass
+        except (ValueError, PermissionError):
+            continue
+        subprocess.run(["git", "-C", str(root), "update-ref", "-d", ref], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[bytes, str, list[tuple[str, str]]]:
     """Create a small git bundle carrying HEAD, origin/main, and --base refs above base_sha.
 
@@ -296,6 +326,16 @@ def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[
     # --base given as a raw sha or HEAD~N gets a temporary local ref, so the bundle lists everything
     # it carries and check_bundle_fits_snapshot can trust its header.
     temp_refs: list[str] = []
+    _prune_dead_temp_refs(root)
+
+    def symbolic(expr: str) -> str:
+        r = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--symbolic-full-name", expr],
+            capture_output=True,
+            text=True,
+        )
+        out = r.stdout.strip()
+        return out if r.returncode == 0 and out.startswith("refs/") and "\n" not in out else ""
 
     def add_ref(local_expr: str, remote_ref: str, named: bool) -> None:
         r = subprocess.run(
@@ -309,45 +349,50 @@ def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[
             if named:
                 want_args.append(local_expr)
                 return
-            temp = f"refs/heavy-bundle/{os.getpid()}-{len(temp_refs)}-{hashlib.sha256(os.urandom(8)).hexdigest()[:8]}"
-            subprocess.run(["git", "-C", str(root), "update-ref", temp, sha], check=True)
+            temp = f"{TEMP_REF_PREFIX}{os.getpid()}-{len(temp_refs)}-{hashlib.sha256(os.urandom(8)).hexdigest()[:8]}"
             temp_refs.append(temp)
+            subprocess.run(["git", "-C", str(root), "update-ref", temp, sha], check=True)
             want_args.append(temp)
-
-    add_ref("refs/remotes/origin/main", "refs/remotes/origin/main", True)
-    for ref in extra_refs:
-        sym = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--symbolic-full-name", ref],
-            capture_output=True,
-            text=True,
-        )
-        named = sym.returncode == 0 and sym.stdout.strip().startswith("refs/")
-        target_ref = sym.stdout.strip() if named else f"refs/heavy/base-{hashlib.sha256(ref.encode()).hexdigest()[:8]}"
-        add_ref(sym.stdout.strip() if named else ref, target_ref, named)
-
-    # Exclude commits already in the snapshot so the bundle stays tiny (a few KB).
-    neg_args: list[str] = []
-    if base_sha:
-        chk = subprocess.run(
-            ["git", "-C", str(root), "cat-file", "-e", f"{base_sha}^{{commit}}"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if chk.returncode == 0:
-            neg_args = [f"^{base_sha}"]
-    if not neg_args:
-        # Snapshot is slightly ahead of local origin/main; keep a shallow window around origin/main.
-        chk = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "-q", "--verify", "refs/remotes/origin/main~20^{commit}"],
-            capture_output=True,
-            text=True,
-        )
-        if chk.returncode == 0 and chk.stdout.strip():
-            neg_args = [f"^{chk.stdout.strip()}"]
 
     with tempfile.NamedTemporaryFile(suffix=".bundle", delete=False) as tf:
         bundle_path = Path(tf.name)
     try:
+        add_ref("refs/remotes/origin/main", "refs/remotes/origin/main", True)
+        for ref in extra_refs:
+            if "@{" in ref:
+                # The VM has no reflog, so main@{1} would name a different commit there.
+                raise RuntimeError(f"--base {ref} uses a reflog the Modal VM lacks; run this job on the Studio or locally")
+            full = symbolic(ref)
+            if full:
+                add_ref(full, full, True)
+                continue
+            # main~2 resolves against the VM's own main: send that ref too, so it matches this checkout.
+            lead = re.match(r"[^~^:]+", ref)
+            lead_full = symbolic(lead.group(0)) if lead and lead.group(0) != "HEAD" else ""
+            if lead_full:
+                add_ref(lead_full, lead_full, True)
+            add_ref(ref, f"refs/heavy/base-{hashlib.sha256(ref.encode()).hexdigest()[:8]}", False)
+
+        # Exclude commits already in the snapshot so the bundle stays tiny (a few KB).
+        neg_args: list[str] = []
+        if base_sha:
+            chk = subprocess.run(
+                ["git", "-C", str(root), "cat-file", "-e", f"{base_sha}^{{commit}}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if chk.returncode == 0:
+                neg_args = [f"^{base_sha}"]
+        if not neg_args:
+            # Snapshot is slightly ahead of local origin/main; keep a shallow window around origin/main.
+            chk = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "-q", "--verify", "refs/remotes/origin/main~20^{commit}"],
+                capture_output=True,
+                text=True,
+            )
+            if chk.returncode == 0 and chk.stdout.strip():
+                neg_args = [f"^{chk.stdout.strip()}"]
+
         # Build explicit bundle refs so remote fetch can map them deterministically.
         cmd = ["git", "-C", str(root), "bundle", "create", str(bundle_path), *want_args, *neg_args]
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -570,6 +615,22 @@ def run_job(args: argparse.Namespace) -> int:
     bundle_bytes = b""
     head_sha = ""
     bundle_refs: list[tuple[str, str]] = []
+    if base_sha and subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{base_sha}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode != 0:
+        # The hourly snapshot can be newer than this checkout's last fetch. If the fetch fails, the
+        # bundle and delta steps below refuse the job and heavy-remote falls back.
+        try:
+            subprocess.run(
+                ["git", "-C", str(root), "fetch", "-q", "origin", "main"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            pass
     if git_hist:
         bundle_bytes, head_sha, bundle_refs = build_git_bundle(root, base_sha, extra_refs)
         check_bundle_fits_snapshot(root, state, bundle_bytes, bundle_refs)

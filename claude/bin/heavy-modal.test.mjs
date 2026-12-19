@@ -130,6 +130,10 @@ test('history gate: a branch behind base runs on a full-history snapshot, and it
   // A raw-sha --base on another branch, above base.
   g('checkout', '-q', '-b', 'ahead', base);
   const ahead = commit('d.txt', 'a1');
+  g('tag', '-a', 'vann', '-m', 'annotated', ahead);
+  // Local main moves past the snapshot's main, so main~1 differs between here and a VM that does not sync it.
+  g('checkout', '-q', 'main');
+  commit('b.txt', 'm5 local only');
   g('checkout', '-q', 'feat');
 
   const pyScript = `
@@ -151,11 +155,13 @@ def fresh_vm(depth):
     """A new snapshot stand-in: main at base, full history or depth 1."""
     n[0] += 1
     vm = Path(${JSON.stringify(tmp)}, f"vm{n[0]}")
-    args = ["git", "clone", "-q", "--no-local", "--single-branch", "--branch", "main"]
-    if depth:
-        args += ["--depth", "1"]
-    subprocess.run([*args, "file://" + str(root), str(vm)], check=True, capture_output=True)
-    git(vm, "reset", "-q", "--hard", base)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(vm)], check=True)
+    fetch = ["fetch", "-q", "--no-tags"] + (["--depth", "1"] if depth else []) + ["file://" + str(root), base]
+    git(vm, *fetch)
+    # As heavy-modal-build leaves it: main and origin/main both at base.
+    git(vm, "update-ref", "refs/heads/main", base)
+    git(vm, "update-ref", "refs/remotes/origin/main", base)
+    git(vm, "checkout", "-q", "-f", "main")
     return vm
 
 def run_vm_setup(vm, bundle, refs, head_sha):
@@ -182,9 +188,16 @@ def case(name, extra):
     bundle, head_sha, refs = hmr.build_git_bundle(root, base, extra)
     for state, depth in ((full, 0), (shallow, 1)):
         accepted = gate(state, bundle, refs)
-        vm_ok = run_vm_setup(fresh_vm(depth), bundle, refs, head_sha)
+        vm = fresh_vm(depth)
+        vm_ok = run_vm_setup(vm, bundle, refs, head_sha)
         # The gate must accept exactly the jobs whose VM setup succeeds.
         assert accepted == vm_ok, f"{name} history={state.get('history')}: gate={accepted} vm={vm_ok}"
+        if accepted:
+            # ...and every --base must name the same commit in the VM as here.
+            for expr in extra:
+                here_sha = git(root, "rev-parse", expr + "^{commit}").stdout.strip()
+                vm_sha = git(vm, "rev-parse", expr + "^{commit}", check=False).stdout.strip()
+                assert here_sha == vm_sha, f"{name}: --base {expr} is {here_sha[:10]} here but {vm_sha[:10]} in the VM"
         yield accepted
 
 # A branch behind base with main merged in: runs on full history, falls back on a shallow snapshot.
@@ -194,7 +207,20 @@ assert list(case("raw sha above base", [${JSON.stringify(ahead)}]))[0] is True
 # HEAD~1 (the merge) as a raw sha, and m2 below base as a raw sha.
 list(case("HEAD~1", ["HEAD~1"]))
 assert list(case("raw sha below base", [${JSON.stringify(m2)}])) == [True, False]
-# Temporary bundle refs are removed.
+# An annotated tag: the bundle lists the tag object, the gate compares the commit it points to.
+assert list(case("annotated tag", ["vann"]))[0] is True
+# main~1 against a VM whose main is older: the bundle syncs main, so main~1 matches.
+assert list(case("main~1", ["main~1"]))[0] is True
+# A reflog form cannot be reproduced in the VM: refused before a bundle exists.
+try:
+    hmr.build_git_bundle(root, base, ["main@{1}"])
+    raise SystemExit("a reflog --base must be refused")
+except RuntimeError as e:
+    assert "reflog" in str(e), e
+# Temporary bundle refs are removed, and one left by a dead process is pruned.
+assert git(root, "for-each-ref", "refs/heavy-bundle").stdout == ""
+git(root, "update-ref", "refs/heavy-bundle/999999-0-deadbeef", base)
+hmr.build_git_bundle(root, base, [])
 assert git(root, "for-each-ref", "refs/heavy-bundle").stdout == ""
 print("OK")
 `;
