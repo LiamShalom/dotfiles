@@ -131,6 +131,7 @@ test('history gate: a branch behind base runs on a full-history snapshot, and it
   g('checkout', '-q', '-b', 'ahead', base);
   const ahead = commit('d.txt', 'a1');
   g('tag', '-a', 'vann', '-m', 'annotated', ahead);
+  g('tag', '-a', 'vold', '-m', 'annotated below base', m2);
   // Local main moves past the snapshot's main, so main~1 differs between here and a VM that does not sync it.
   g('checkout', '-q', 'main');
   commit('b.txt', 'm5 local only');
@@ -209,6 +210,11 @@ list(case("HEAD~1", ["HEAD~1"]))
 assert list(case("raw sha below base", [${JSON.stringify(m2)}])) == [True, False]
 # An annotated tag: the bundle lists the tag object, the gate compares the commit it points to.
 assert list(case("annotated tag", ["vann"]))[0] is True
+# An annotated tag below base, from a branch cut from base (so the shallow snapshot takes the HEAD
+# part): the bundle holds the tag object but not its commit.
+git(root, "checkout", "-q", "ahead")
+assert list(case("annotated tag below base", ["vold"])) == [True, False]
+git(root, "checkout", "-q", "feat")
 # main~1 against a VM whose main is older: the bundle syncs main, so main~1 matches.
 assert list(case("main~1", ["main~1"]))[0] is True
 # A reflog form cannot be reproduced in the VM: refused before a bundle exists.

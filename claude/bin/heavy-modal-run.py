@@ -122,15 +122,30 @@ def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bun
             f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
         )
     listed = [ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)]
+    prereqs = [ln[1:41] for ln in header if ln.startswith("-")]
+    # Commits the pack really holds: reachable from a listed ref, not from a prerequisite. A listed
+    # sha can be a tag object whose commit sits below the cut, so listing alone proves nothing.
     carried: set[str] = set()
+    peeled: list[str] = []
     if listed:
         peeled = subprocess.run(
             ["git", "-C", str(root), "rev-parse", *[f"{sha}^{{commit}}" for sha in listed]],
             capture_output=True,
             text=True,
+            check=True,
+        ).stdout.split()
+        carried = set(
+            subprocess.run(
+                ["git", "-C", str(root), "rev-list", "--stdin"],
+                input="\n".join([*listed, *[f"^{p}" for p in prereqs]]) + "\n",
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.split()
         )
-        carried = set(listed) | set(peeled.stdout.split())
-    for ref_name, commit_sha in bundle_refs:
+    # The VM's refs/* fetch fails outright if any listed ref's commit is missing there.
+    targets = [("bundle ref", sha) for sha in peeled] + [(ref, sha) for ref, sha in bundle_refs]
+    for ref_name, commit_sha in targets:
         if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha):
             raise RuntimeError(
                 f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is neither in the bundle nor in the "
