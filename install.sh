@@ -112,6 +112,7 @@ LINKS=(
 	"claude/bin/slack-eyes.mjs:.claude/bin/slack-eyes.mjs"
 	"claude/bin/slack-channel-kind.mjs:.claude/bin/slack-channel-kind.mjs"
 	"claude/bin/csm-eyes.mjs:.claude/bin/csm-eyes.mjs"
+	"claude/bin/t3-auto-update.mjs:.claude/bin/t3-auto-update.mjs"
 	"claude/bin/loom-read.mjs:.claude/bin/loom-read"
 	"claude/bin/board-priority.mjs:.claude/bin/board-priority.mjs"
 	"claude/bin/perf-guard.mjs:.claude/bin/perf-guard.mjs"

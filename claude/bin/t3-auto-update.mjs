@@ -4,7 +4,9 @@
 // cuts off an agent mid-turn. So this runs a few times a night (launchd): when a newer release is out
 // it installs it without a restart (`t3 update` with no terminal and no --yes leaves the service on
 // its old version), checks again that no thread in any project is working, and only then restarts
-// the service. A restart skipped because threads were busy happens on a later run.
+// the service. A restart skipped because threads were busy happens on a later run. It also starts
+// the service whenever it finds it installed but not running, so a failed restart cannot leave
+// slack-eyes without T3 for long.
 //
 //   t3-auto-update.mjs            update if newer, restart only when idle
 //   t3-auto-update.mjs --check    print what it would do, change nothing
@@ -19,6 +21,7 @@ const DB = join(homedir(), '.t3/userdata/statev2.sqlite')
 // Written by the running server: the version it is actually running, not just the one installed.
 const RUNTIME = join(homedir(), '.t3/userdata/server-runtime.json')
 const SERVICE_LABEL = 'com.t3tools.t3code.service' // the LaunchAgent `t3 service install` creates
+const SERVICE_PLIST = join(homedir(), 'Library/LaunchAgents', `${SERVICE_LABEL}.plist`)
 // States in which a thread has nothing running (from the CLI's own idle set, plus `idle`).
 const IDLE = new Set(['idle', 'completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'])
 const checkOnly = process.argv.includes('--check')
@@ -39,16 +42,43 @@ function installedVersion() {
   return semver(run(T3, ['--version']))
 }
 
-// The version the background service is running now. Throws when no running service owns ~/.t3.
+// The version the background service is running now, or null when no server is running.
+// Throws when a server that is not the background service (the desktop app's own) owns ~/.t3.
 function serviceVersion() {
+  if (!existsSync(RUNTIME)) return null
   const record = JSON.parse(readFileSync(RUNTIME, 'utf8'))
-  if (record.serviceManaged !== true) throw new Error(`the server on port ${record.port} is not the background service`)
   try {
     process.kill(record.pid, 0)
   } catch {
-    throw new Error(`the background service (pid ${record.pid}) is not running`)
+    return null
   }
+  if (record.serviceManaged !== true) throw new Error(`the server on port ${record.port} (pid ${record.pid}) is not the background service`)
   return semver(record.serverVersion)
+}
+
+// Loads the service's LaunchAgent if it is not loaded, then starts it if it is not running.
+// Without -k, kickstart does nothing to a service that is already running.
+function startService() {
+  const target = `gui/${process.getuid()}/${SERVICE_LABEL}`
+  try {
+    run('launchctl', ['print', target])
+  } catch {
+    run('launchctl', ['bootstrap', `gui/${process.getuid()}`, SERVICE_PLIST])
+  }
+  run('launchctl', ['kickstart', target])
+}
+
+// Polls for up to a minute until the service runs `want` (or any version when `want` is null).
+async function waitForService(want) {
+  let running = null
+  for (let i = 0; i < 30; i++) {
+    await sleep(2000)
+    try {
+      running = serviceVersion()
+    } catch {}
+    if (running && (!want || running === want)) break
+  }
+  return running
 }
 
 async function latestVersion() {
@@ -70,11 +100,12 @@ const newer = (a, b) => {
 
 // Every working thread the service knows, across projects.
 function busyThreads() {
-  const roots = run('sqlite3', ['-readonly', `file:${DB}?mode=ro`, 'select workspace_root from projection_projects where deleted_at is null'])
+  // By id, not folder: a project whose folder moved would otherwise fail this read on every run.
+  const ids = run('sqlite3', ['-readonly', `file:${DB}?mode=ro`, 'select project_id from projection_projects where deleted_at is null'])
     .split('\n').map((s) => s.trim()).filter(Boolean)
   const busy = []
-  for (const root of roots) {
-    const threads = JSON.parse(run(T3, ['thread', 'list', '--project', root, '--json']))
+  for (const id of ids) {
+    const threads = JSON.parse(run(T3, ['thread', 'list', '--project', id, '--json']))
     for (const t of threads) {
       if (!IDLE.has(t.status) || (t.pendingBackgroundTasks ?? []).length > 0) busy.push(`${t.title} (${t.status})`)
     }
@@ -94,7 +125,16 @@ function whyNotRestart() {
 
 async function main() {
   if (!existsSync(T3)) return log('no t3 command installed; nothing to update')
-  const have = serviceVersion()
+  if (!existsSync(SERVICE_PLIST)) return log('no T3 background service installed; nothing to update')
+  let have = serviceVersion()
+  if (!have) {
+    if (checkOnly) return log('the service is not running; a real run would start it')
+    log('the service is not running; starting it')
+    startService()
+    have = await waitForService(null)
+    if (!have) throw new Error('the service did not start within a minute')
+    log(`started: the service runs ${have}`)
+  }
   // T3_AUTO_UPDATE_PRETEND_LATEST lets a --check run act as if that release were out (for testing).
   const pretend = checkOnly && process.env.T3_AUTO_UPDATE_PRETEND_LATEST
   const want = pretend ? semver(pretend) : await latestVersion()
@@ -116,20 +156,23 @@ async function main() {
   const why = whyNotRestart()
   if (why) return log(`${want} installed; the service (on ${have}) restarts on a later run: ${why}`)
   log(`restarting the service ${have} -> ${want}`)
-  process.stdout.write(run(T3, ['service', 'restart'], 2 * 60_000))
-  // `t3 service restart` reloads the LaunchAgent, but launchd can leave it pending ("speculative
-  // spawn") instead of starting it: seen on 2026-12-18, the service stayed down until kickstarted.
-  // Without -k, kickstart does nothing to a service that is already running.
-  run('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`])
-  let running = null
-  for (let i = 0; i < 30 && running !== want; i++) {
-    await sleep(2000)
-    try {
-      running = serviceVersion()
-    } catch {}
+  let restartError = null
+  try {
+    process.stdout.write(run(T3, ['service', 'restart'], 2 * 60_000))
+  } catch (error) {
+    restartError = error
   }
-  if (running !== want) throw new Error(`service restarted but runs ${running ?? 'nothing'}, expected ${want}`)
-  log(`updated: the service runs ${want}`)
+  // Always, even when the restart failed or timed out: `t3 service restart` can leave the LaunchAgent
+  // unloaded, or loaded but pending ("speculative spawn", seen 2026-12-18: down until kickstarted).
+  try {
+    startService()
+  } catch (error) {
+    log(`starting the service failed: ${error.message}`)
+  }
+  const running = await waitForService(want)
+  const restartNote = restartError ? ` (t3 service restart failed: ${restartError.message})` : ''
+  if (running !== want) throw new Error(`after the restart the service runs ${running ?? 'nothing'}, expected ${want}${restartNote}`)
+  log(`updated: the service runs ${want}${restartNote}`)
 }
 
 main().catch((error) => {
