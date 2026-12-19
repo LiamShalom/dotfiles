@@ -122,21 +122,8 @@ def check_bundle_fits_snapshot(root: Path, state: dict, bundle_bytes: bytes, bun
             f"(e.g. {missing[0][:10]}); run this history job on the Studio or locally"
         )
     carried = {ln[:40] for ln in header[1:] if re.match(r"^[0-9a-f]{40} ", ln)}
-
-    def in_pack(commit_sha: str) -> bool:
-        # A --base given as a raw sha or HEAD~N is not listed as a bundle ref, and the VM's fetch keeps
-        # only what the listed refs reach: it arrives only as an ancestor of a listed ref.
-        return any(
-            subprocess.run(
-                ["git", "-C", str(root), "merge-base", "--is-ancestor", commit_sha, tip],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            ).returncode == 0
-            for tip in carried
-        )
-
     for ref_name, commit_sha in bundle_refs:
-        if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha) and not in_pack(commit_sha):
+        if commit_sha not in carried and not snapshot_has_commit(root, state, commit_sha):
             raise RuntimeError(
                 f"{ref_name.rsplit('/', 1)[-1]} ({commit_sha[:10]}) is neither in the bundle nor in the "
                 f"snapshot (base {base_sha[:10]}); run this history job on the Studio or locally"
@@ -305,26 +292,38 @@ def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[
 
     refs: list[tuple[str, str]] = [("refs/heavy/head", head_sha)]
     want_args: list[str] = ["HEAD"]
+    # git bundle lists only named refs, and the VM keeps what its fetch of the listed refs needs. A
+    # --base given as a raw sha or HEAD~N gets a temporary local ref, so the bundle lists everything
+    # it carries and check_bundle_fits_snapshot can trust its header.
+    temp_refs: list[str] = []
 
-    def add_ref(local_expr: str, remote_ref: str) -> None:
+    def add_ref(local_expr: str, remote_ref: str, named: bool) -> None:
         r = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "-q", "--verify", f"{local_expr}^{{commit}}"],
             capture_output=True,
             text=True,
         )
         if r.returncode == 0 and r.stdout.strip():
-            refs.append((remote_ref, r.stdout.strip()))
-            want_args.append(local_expr)
+            sha = r.stdout.strip()
+            refs.append((remote_ref, sha))
+            if named:
+                want_args.append(local_expr)
+                return
+            temp = f"refs/heavy-bundle/{os.getpid()}-{len(temp_refs)}-{hashlib.sha256(os.urandom(8)).hexdigest()[:8]}"
+            subprocess.run(["git", "-C", str(root), "update-ref", temp, sha], check=True)
+            temp_refs.append(temp)
+            want_args.append(temp)
 
-    add_ref("refs/remotes/origin/main", "refs/remotes/origin/main")
+    add_ref("refs/remotes/origin/main", "refs/remotes/origin/main", True)
     for ref in extra_refs:
         sym = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--symbolic-full-name", ref],
             capture_output=True,
             text=True,
         )
-        target_ref = sym.stdout.strip() if (sym.returncode == 0 and sym.stdout.strip().startswith("refs/")) else f"refs/heavy/base-{hashlib.sha256(ref.encode()).hexdigest()[:8]}"
-        add_ref(ref, target_ref)
+        named = sym.returncode == 0 and sym.stdout.strip().startswith("refs/")
+        target_ref = sym.stdout.strip() if named else f"refs/heavy/base-{hashlib.sha256(ref.encode()).hexdigest()[:8]}"
+        add_ref(sym.stdout.strip() if named else ref, target_ref, named)
 
     # Exclude commits already in the snapshot so the bundle stays tiny (a few KB).
     neg_args: list[str] = []
@@ -360,6 +359,8 @@ def build_git_bundle(root: Path, base_sha: str, extra_refs: list[str]) -> tuple[
         return bundle_path.read_bytes(), head_sha, refs
     finally:
         bundle_path.unlink(missing_ok=True)
+        for temp in temp_refs:
+            subprocess.run(["git", "-C", str(root), "update-ref", "-d", temp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def reset_dirty_paths(sb, dirty_paths: list[str]) -> None:

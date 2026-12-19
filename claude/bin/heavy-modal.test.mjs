@@ -127,62 +127,75 @@ test('history gate: a branch behind base runs on a full-history snapshot, and it
   commit('c.txt', 'b1');
   g('merge', '-q', '--no-edit', `${base}~1`);
   const head = commit('c.txt', 'b2');
-  // A raw-sha --base that descends from base is packed but not listed as a ref.
+  // A raw-sha --base on another branch, above base.
   g('checkout', '-q', '-b', 'ahead', base);
   const ahead = commit('d.txt', 'a1');
   g('checkout', '-q', 'feat');
-  // The VM: a full-history clone of main at base.
-  const vm = path.join(tmp, 'vm');
-  spawnSync('git', ['clone', '-q', '--no-local', '--single-branch', '--branch', 'main', gitRepo, vm]);
-  spawnSync('git', ['-C', vm, 'reset', '-q', '--hard', base]);
 
   const pyScript = `
-import importlib.util, subprocess
+import importlib.util, shutil, subprocess
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("hmr", ${JSON.stringify(path.join(here, 'heavy-modal-run.py'))})
 hmr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hmr)
 root = Path(${JSON.stringify(gitRepo)})
-full = {"base_sha": ${JSON.stringify(base)}, "history": "full"}
-shallow = {"base_sha": ${JSON.stringify(base)}}
+base = ${JSON.stringify(base)}
+full = {"base_sha": base, "history": "full"}
+shallow = {"base_sha": base}
+n = [0]
 
-bundle, head_sha, refs = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [])
-assert head_sha == ${JSON.stringify(head)}
-hmr.check_bundle_fits_snapshot(root, full, bundle, refs)
-try:
-    hmr.check_bundle_fits_snapshot(root, shallow, bundle, refs)
-    raise SystemExit("a shallow snapshot must refuse a branch behind base")
-except RuntimeError as e:
-    assert "snapshot lacks" in str(e), e
+def git(d, *a, check=True):
+    return subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True, check=check)
 
-vm = ${JSON.stringify(vm)}
-Path(vm, "delta.bundle").write_bytes(bundle)
-# The runner's VM setup: both fetches, then the detached checkout.
-subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta.bundle", "refs/*:refs/heavy-fetch/*"], check=True)
-subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta.bundle", "HEAD:refs/heavy/head"], check=True)
-subprocess.run(["git", "-C", vm, "checkout", "-q", "-f", "--detach", head_sha], check=True)
-tree = lambda d, rev: subprocess.check_output(["git", "-C", str(d), "rev-parse", rev + "^{tree}"], text=True).strip()
-assert tree(vm, "HEAD") == tree(root, "HEAD"), "VM checked out a different tree"
-mb = lambda d: subprocess.check_output(["git", "-C", str(d), "merge-base", "HEAD", ${JSON.stringify(base)}], text=True).strip()
-assert mb(vm) == mb(root)
+def fresh_vm(depth):
+    """A new snapshot stand-in: main at base, full history or depth 1."""
+    n[0] += 1
+    vm = Path(${JSON.stringify(tmp)}, f"vm{n[0]}")
+    args = ["git", "clone", "-q", "--no-local", "--single-branch", "--branch", "main"]
+    if depth:
+        args += ["--depth", "1"]
+    subprocess.run([*args, "file://" + str(root), str(vm)], check=True, capture_output=True)
+    git(vm, "reset", "-q", "--hard", base)
+    return vm
 
-# A raw-sha --base the listed refs reach (HEAD~1, the merge) arrives with HEAD: accepted.
-parent = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD~1"], text=True).strip()
-bundle2, _, refs2 = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [parent])
-assert any(sha == parent for _, sha in refs2)
-hmr.check_bundle_fits_snapshot(root, full, bundle2, refs2)
-# A raw-sha --base on another branch is packed but no listed ref reaches it, so the VM never keeps it: refused.
-bundle3, _, refs3 = hmr.build_git_bundle(root, ${JSON.stringify(base)}, [${JSON.stringify(ahead)}])
-try:
-    hmr.check_bundle_fits_snapshot(root, full, bundle3, refs3)
-    raise SystemExit("an unreachable raw-sha ref must be refused")
-except RuntimeError as e:
-    assert "neither in the bundle nor in the snapshot" in str(e), e
-Path(vm, "delta3.bundle").write_bytes(bundle3)
-subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta3.bundle", "refs/*:refs/heavy-fetch3/*"], check=True)
-subprocess.run(["git", "-C", vm, "fetch", "-q", "--no-tags", "delta3.bundle", "HEAD:refs/heavy/head3"], check=True)
-has = subprocess.run(["git", "-C", vm, "cat-file", "-e", ${JSON.stringify(ahead)} + "^{commit}"]).returncode == 0
-assert not has, "the refusal is needed: the VM does not keep an unlisted, unreachable commit"
+def run_vm_setup(vm, bundle, refs, head_sha):
+    """run_job's VM setup verbatim: both fetches (errors ignored), update-ref per ref, then checkout."""
+    if bundle:
+        Path(vm, "delta.bundle").write_bytes(bundle)
+        git(vm, "fetch", "-q", "--no-tags", "delta.bundle", "refs/*:refs/heavy-fetch/*", check=False)
+        git(vm, "fetch", "-q", "--no-tags", "delta.bundle", "HEAD:refs/heavy/head", check=False)
+    ok = True
+    for ref_name, sha in refs:
+        if ref_name != "refs/heavy/head":
+            ok &= git(vm, "update-ref", ref_name, sha, check=False).returncode == 0
+    ok &= git(vm, "checkout", "-q", "-f", "--detach", head_sha, check=False).returncode == 0
+    return ok
+
+def gate(state, bundle, refs):
+    try:
+        hmr.check_bundle_fits_snapshot(root, state, bundle, refs)
+        return True
+    except RuntimeError:
+        return False
+
+def case(name, extra):
+    bundle, head_sha, refs = hmr.build_git_bundle(root, base, extra)
+    for state, depth in ((full, 0), (shallow, 1)):
+        accepted = gate(state, bundle, refs)
+        vm_ok = run_vm_setup(fresh_vm(depth), bundle, refs, head_sha)
+        # The gate must accept exactly the jobs whose VM setup succeeds.
+        assert accepted == vm_ok, f"{name} history={state.get('history')}: gate={accepted} vm={vm_ok}"
+        yield accepted
+
+# A branch behind base with main merged in: runs on full history, falls back on a shallow snapshot.
+assert list(case("behind branch", [])) == [True, False]
+# A raw-sha --base on another branch above base: the bundle names it, so the VM keeps it.
+assert list(case("raw sha above base", [${JSON.stringify(ahead)}]))[0] is True
+# HEAD~1 (the merge) as a raw sha, and m2 below base as a raw sha.
+list(case("HEAD~1", ["HEAD~1"]))
+assert list(case("raw sha below base", [${JSON.stringify(m2)}])) == [True, False]
+# Temporary bundle refs are removed.
+assert git(root, "for-each-ref", "refs/heavy-bundle").stdout == ""
 print("OK")
 `;
   try {
